@@ -15,6 +15,7 @@ import {
   safeName,
   looks,
   validateClip,
+  type CaptionStyle,
   type MediaAsset,
   type Clip,
   type EditorProject,
@@ -29,6 +30,14 @@ import {
   saveProject,
   deleteProject,
 } from "../../../lib/video-editor/storage";
+import {
+  captionStyles,
+  captionStyle as readCaptionStyle,
+  activeCaption,
+  webvtt,
+} from "../../../lib/video-editor/captions";
+import { SubtitleTools } from "./subtitles";
+import { ExportResult } from "./export-result";
 import { StudioIcon } from "./icons";
 import { useStudioDevice } from "./device";
 import { ScreenCapture } from "./capture";
@@ -58,6 +67,9 @@ export function VideoEditor({
     [busy, setBusy] = useState(""),
     [progress, setProgress] = useState(0),
     [captions, setCaptions] = useState(true),
+    [subtitleStyle, setSubtitleStyle] = useState<CaptionStyle>("classic"),
+    [captionMode, setCaptionMode] = useState<"manual" | "ai">("manual"),
+    [exported, setExported] = useState<File | null>(null),
     [consent, setConsent] = useState(false),
     [language, setLanguage] = useState("spanish");
   const { mobile, canCapture } = useStudioDevice();
@@ -83,7 +95,7 @@ export function VideoEditor({
   const active = clips.find((c) => c.id === activeId),
     asset = assets.find((a) => a.id === active?.assetId),
     total = projectDuration(clips),
-    currentCue = asset?.cues.find((c) => c.start <= time && c.end > time);
+    currentText = activeCaption(asset?.cues ?? [], time);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -176,10 +188,16 @@ export function VideoEditor({
   }
   function validateTrims() {
     const invalid = editor.current?.querySelector<HTMLInputElement>(
-      ".ve-trim input:invalid",
+      ".ve-trim input:invalid, .ve-subtitle-times input:invalid",
     );
     if (invalid) {
-      if (mobile && !inspectorOpen) {
+      if (mobile && invalid.closest(".ve-subtitle-times") && !panelOpen) {
+        setInspectorOpen(false);
+        setTab("subtitulos");
+        setPanelOpen(true);
+        return false;
+      }
+      if (mobile && !invalid.closest(".ve-subtitle-times") && !inspectorOpen) {
         setPanelOpen(false);
         setInspectorOpen(true);
         return false;
@@ -316,6 +334,8 @@ export function VideoEditor({
         version: 1,
         name,
         aspect,
+        captionStyle: subtitleStyle,
+        captionsVisible: captions,
         clips,
         assets: assets.map(({ url: _url, ...a }) => a),
       });
@@ -378,6 +398,8 @@ export function VideoEditor({
       setClips(p.clips);
       setName(p.name);
       setAspect(p.aspect);
+      setSubtitleStyle(readCaptionStyle(p.captionStyle));
+      setCaptions(p.captionsVisible !== false);
       if (p.clips[0]) choose(p.clips[0]);
       else setActiveId("");
       setDirty(false);
@@ -483,6 +505,7 @@ export function VideoEditor({
           operation.current = false;
           setDirty(true);
           setTab("subtitulos");
+          setCaptionMode("manual");
           setMessage(
             cues.length
               ? "Subtítulos listos. Revisa y corrige el texto antes de exportar."
@@ -533,12 +556,16 @@ export function VideoEditor({
         (p) => {
           if (alive.current) setProgress(p);
         },
+        subtitleStyle,
       );
       if (alive.current) {
-        download(
-          blob,
+        const file = new File(
+          [blob],
           `${safeName(name)}${suffix}.${blob.type.includes("mp4") ? "mp4" : "webm"}`,
+          { type: blob.type.split(";")[0] },
         );
+        download(file, file.name);
+        setExported(file);
         setMessage("Video exportado. Tu montaje sigue disponible para editar.");
       }
     } catch (e) {
@@ -683,6 +710,15 @@ export function VideoEditor({
           </button>
         </div>
       )}
+      {exported && (
+        <ExportResult
+          file={exported}
+          disabled={!!busy}
+          onClose={() => setExported(null)}
+          onMessage={setMessage}
+          onError={setError}
+        />
+      )}
       <div className="ve-workbench">
         {mobile && (panelOpen || inspectorOpen) && (
           <button
@@ -791,7 +827,7 @@ export function VideoEditor({
                     onClick={() => setCapture(true)}
                   >
                     <StudioIcon name="screen" size={17} />
-                    Capturar pantalla o ventana
+                    Capturar pantalla, ventana o pestaña
                   </button>
                   {!canCapture && (
                     <p className="ve-hint ve-mobile-capture-note">
@@ -940,51 +976,111 @@ export function VideoEditor({
               )}
               {(tab === "subtitulos" || tab === "clips") && (
                 <>
-                  <span className="ve-ai-badge">✦ IA EN TU EQUIPO</span>
+                  <span className="ve-ai-badge">
+                    {tab === "clips" || captionMode === "ai"
+                      ? "✦ IA EN TU EQUIPO"
+                      : "SUBTÍTULOS · TU ESTILO"}
+                  </span>
                   <h2>
                     {tab === "clips"
                       ? "De un video a varios clips"
                       : "Tu voz, en palabras"}
                   </h2>
-                  <p className="ve-hint">
-                    Transcribe el clip seleccionado para crear subtítulos y
-                    sugerir cortes por frases. Puedes editar todo antes de
-                    exportar.
-                  </p>
-                  <label className="ve-field">
-                    Idioma
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
+                  {tab === "subtitulos" && (
+                    <div
+                      className="ve-caption-modes"
+                      aria-label="Cómo crear los subtítulos"
                     >
-                      <option value="spanish">Español</option>
-                      <option value="english">English</option>
-                      <option value="portuguese">Português</option>
-                    </select>
-                  </label>
-                  <label className="ve-check">
-                    <input
-                      type="checkbox"
-                      checked={consent}
-                      onChange={(e) => setConsent(e.target.checked)}
-                    />
-                    Permitir descargar el modelo de voz local (aprox. 80 MB la
-                    primera vez). Tu audio se procesa en este equipo.
-                  </label>
-                  <button
-                    type="button"
-                    className="ve-primary ve-wide"
-                    disabled={!active || asset?.kind !== "video" || !consent}
-                    onClick={() => void transcribe()}
-                  >
-                    ✦ Generar subtítulos con IA
-                  </button>
+                      <button
+                        type="button"
+                        aria-pressed={captionMode === "manual"}
+                        onClick={() => setCaptionMode("manual")}
+                      >
+                        Manual / archivo
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={captionMode === "ai"}
+                        onClick={() => setCaptionMode("ai")}
+                      >
+                        Automáticos con IA
+                      </button>
+                    </div>
+                  )}
                   <p className="ve-hint">
-                    Máximo 2 minutos por tramo. Puedes cancelar; la velocidad
-                    depende de tu equipo. Revisa los nombres propios.
+                    {tab === "clips" || captionMode === "ai"
+                      ? "Transcribe el clip seleccionado. Revisa y corrige el resultado antes de exportar."
+                      : "Importa un archivo SRT/VTT o escribe tus subtítulos, sin descargar modelos ni usar IA."}
                   </p>
+                  {(tab === "clips" || captionMode === "ai") && (
+                    <>
+                      <label className="ve-field">
+                        Idioma
+                        <select
+                          value={language}
+                          onChange={(e) => setLanguage(e.target.value)}
+                        >
+                          <option value="spanish">Español</option>
+                          <option value="english">English</option>
+                          <option value="portuguese">Português</option>
+                        </select>
+                      </label>
+                      <label className="ve-check">
+                        <input
+                          type="checkbox"
+                          checked={consent}
+                          onChange={(e) => setConsent(e.target.checked)}
+                        />
+                        Permitir descargar el modelo de voz local (aprox. 80 MB
+                        la primera vez). Tu audio se procesa en este equipo.
+                      </label>
+                      <button
+                        type="button"
+                        className="ve-primary ve-wide"
+                        disabled={
+                          !active || asset?.kind !== "video" || !consent
+                        }
+                        onClick={() => void transcribe()}
+                      >
+                        ✦ Generar subtítulos con IA
+                      </button>
+                      <p className="ve-hint">
+                        Máximo 2 minutos por tramo. Puedes cancelar; la
+                        velocidad depende de tu equipo. Revisa los nombres
+                        propios.
+                      </p>
+                    </>
+                  )}
                   {tab === "subtitulos" && (
                     <>
+                      <div
+                        className="ve-caption-presets"
+                        aria-label="Estilo de subtítulos"
+                      >
+                        {(
+                          Object.entries(captionStyles) as [
+                            CaptionStyle,
+                            (typeof captionStyles)[CaptionStyle],
+                          ][]
+                        ).map(([id, theme]) => (
+                          <button
+                            type="button"
+                            key={id}
+                            aria-pressed={subtitleStyle === id}
+                            onClick={() => {
+                              setSubtitleStyle(id);
+                              setDirty(true);
+                            }}
+                          >
+                            <span data-caption-style={id}>Tu historia</span>
+                            <small>{theme.name}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <p className="ve-hint">
+                        El estilo se aplica al video. SRT y VTT conservan texto
+                        y tiempos.
+                      </p>
                       <label className="ve-check">
                         <input
                           type="checkbox"
@@ -1011,36 +1107,34 @@ export function VideoEditor({
                       >
                         ↓ Descargar subtítulos .srt
                       </button>
-                      <div className="ve-cues">
-                        {asset?.cues.map((cue, i) => (
-                          <label className="ve-cue" key={`${i}:${cue.start}`}>
-                            <span>
-                              {seconds(cue.start)} — {seconds(cue.end)}
-                            </span>
-                            <textarea
-                              maxLength={500}
-                              rows={2}
-                              value={cue.text}
-                              onChange={(e) => {
-                                const text = e.target.value;
-                                setAssets((as) =>
-                                  as.map((a) =>
-                                    a.id === asset.id
-                                      ? {
-                                          ...a,
-                                          cues: a.cues.map((c, index) =>
-                                            index === i ? { ...c, text } : c,
-                                          ),
-                                        }
-                                      : a,
-                                  ),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
+                      <button
+                        type="button"
+                        disabled={!captionsForTimeline(clips, assets).length}
+                        onClick={() =>
+                          download(
+                            new Blob(
+                              [webvtt(captionsForTimeline(clips, assets))],
+                              { type: "text/vtt;charset=utf-8" },
+                            ),
+                            `${safeName(name)}.vtt`,
+                          )
+                        }
+                      >
+                        Descargar subtítulos .vtt
+                      </button>
+                      <SubtitleTools
+                        key={asset?.id ?? "none"}
+                        asset={asset}
+                        start={Math.max(active?.start ?? 0, time)}
+                        end={active?.end ?? 0}
+                        onError={setError}
+                        onChange={(id, cues) => {
+                          setAssets((as) =>
+                            as.map((a) => (a.id === id ? { ...a, cues } : a)),
+                          );
+                          setDirty(true);
+                        }}
+                      />
                     </>
                   )}
                   {tab === "clips" && (
@@ -1179,9 +1273,12 @@ export function VideoEditor({
                   {active.title && (
                     <span className="ve-title-overlay">{active.title}</span>
                   )}
-                  {captions && currentCue && (
-                    <span className="ve-caption-overlay">
-                      {currentCue.text}
+                  {captions && currentText && (
+                    <span
+                      className="ve-caption-overlay"
+                      data-caption-style={subtitleStyle}
+                    >
+                      {currentText}
                     </span>
                   )}
                 </>

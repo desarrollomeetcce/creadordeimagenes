@@ -1,3 +1,10 @@
+## 28/11/2026 · Sección, subtítulos y compartir
+
+- `npm run test:editor`:14/14; `npm test`:393/393; TypeScript y build de producción correctos. Tests adicionales cubren importación SRT/VTT, límites/formato/tiempos, texto seguro, estilos compatibles y cues vacíos/solapados.
+- `tests/browser/video-editor.mjs` sobre build final: importa SRT real, preview Destacado, descarga VTT leída, color amarillo confirmado en canvas de exportación, File correcto entregado al doble de Web Share y preset restaurado desde IndexedDB. Mantiene montaje/audio/FFprobe y división de imagen. Arrastre real en preview bloquea antes de marcar y produce PNG320×180; grabación posterior redimensiona fuente y FFmpeg verifica color hasta el borde derecho. Cero errores de página. Recuperación móvil del tiempo de subtítulo inválido abre el panel correcto.
+- `tests/browser/pulpo-studio-mobile.mjs`: instalación/guía HTTP, Android/iPhone emulados, foco/Escape/paneles, upload desde Estilo, campos16px, ausencia de captura en móvil, sin desbordamientos/errores. Dos scripts contra localhost3185; evidencia `/tmp/video-editor.mjs.final.log`, `/tmp/pulpo-studio-mobile.mjs.final.log`, capturas `/tmp/estudio-editor-qa-ho63rH` y `/tmp/pulpo-studio-devices-LRRA9x`. Inspección visual de sección y subtítulos móvil correcta.
+- Identidad/API/selector de pantalla/compartir son dobles explícitos; archivos, arrastre, canvas, MediaRecorder, IndexedDB, FFmpeg y servidor compilado son reales. No se certifica el selector nativo de Windows/Mac ni compartir en teléfonos físicos, transcripción con pesos reales o despliegue productivo. No se usan cuentas/medios reales ni proveedores facturables.
+
 ## 28/11/2026 · Pulpo Studio responsive e instalación
 
 - `npm test`:393/393; `npm run test:editor`:10/10; tipos y build correctos. Se mantienen controles de acceso/archivos y versión local anteriores.

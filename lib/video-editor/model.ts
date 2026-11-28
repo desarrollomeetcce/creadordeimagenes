@@ -1,3 +1,4 @@
+export type CaptionStyle = "classic" | "accent" | "clean";
 export type Cue = { start: number; end: number; text: string };
 export type MediaAsset = {
   id: string;
@@ -23,6 +24,8 @@ export type EditorProject = {
   aspect: "16:9" | "9:16" | "1:1";
   clips: Clip[];
   assets: Omit<MediaAsset, "url">[];
+  captionStyle?: CaptionStyle;
+  captionsVisible?: boolean;
 };
 export const MAX_BYTES = 100 * 1024 * 1024;
 export const MAX_SECONDS = 300;
@@ -134,17 +137,19 @@ export function captionsForTimeline(
   assets: MediaAsset[],
 ): Cue[] {
   let offset = 0;
-  return clips.flatMap((c) => {
-    const base = offset;
-    offset += clipDuration(c);
-    return (assets.find((a) => a.id === c.assetId)?.cues ?? [])
-      .filter((q) => q.end > c.start && q.start < c.end)
-      .map((q) => ({
-        start: base + Math.max(0, q.start - c.start),
-        end: base + Math.min(clipDuration(c), q.end - c.start),
-        text: q.text,
-      }));
-  });
+  return clips
+    .flatMap((c) => {
+      const base = offset;
+      offset += clipDuration(c);
+      return (assets.find((a) => a.id === c.assetId)?.cues ?? [])
+        .filter((q) => q.text.trim() && q.end > c.start && q.start < c.end)
+        .map((q) => ({
+          start: base + Math.max(0, q.start - c.start),
+          end: base + Math.min(clipDuration(c), q.end - c.start),
+          text: q.text.replace(/\s+/g, " ").trim(),
+        }));
+    })
+    .sort((a, b) => a.start - b.start);
 }
 export function srt(cues: Cue[]) {
   const stamp = (n: number) => {

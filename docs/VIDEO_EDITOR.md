@@ -39,3 +39,20 @@ No se ha certificado todavía la transcripción real con pesos descargados en es
 ## Clonación de voz existente
 
 La consulta adicional del usuario se refiere a clonar su voz, no a reducir ruido. El sistema ya incluye **Ajustes IA → Conexiones → ElevenLabs → Clonar una voz autorizada**, con audio, nombre y consentimiento; servicio/plan y posible verificación del proveedor. Se revisaron la UI y la ruta existentes, sin crear voces ni realizar llamadas facturables. Esta actualización visual no añade narración clonada ni pistas de audio al montaje de Pulpo Studio, ni cambia permisos o claves de ese flujo.
+
+## Captura guiada y subtítulos · actualización 28/11/2026
+
+Capturar abre primero el selector nativo de pantalla, ventana o pestaña. Después se puede conservar todo lo compartido o elegir Seleccionar una sección y arrastrar sobre la vista previa. En modo sección, fotografiar/grabar permanece bloqueado hasta marcar un área válida; también admite porcentajes. El recorte usa coordenadas proporcionales incluso si cambia el tamaño de la ventana compartida; el archivo mantiene sus dimensiones iniciales. Cerrar detiene las pistas. La selección es dentro de la vista previa, no una superposición sobre otras aplicaciones del sistema.
+
+Subtítulos ofrece Manual / archivo y Automáticos con IA. El primero permite añadir/borrar texto, ajustar inicio/final y cargar SRT o WebVTT sin descargar IA. La importación acepta hasta256KiB,1000 entradas y500 caracteres por entrada, valida duración y trata el contenido como texto; ignora estilos/regiones/ajustes de WebVTT y no ejecuta HTML/CSS. Los tiempos editados pertenecen al video fuente; el montaje adapta recortes y desplazamientos. Las entradas vacías no se exportan y las simultáneas se combinan al dibujar.
+
+Tres estilos locales: Clásico, Destacado y Limpio, visibles en preview e incrustados en exportación. SRT/VTT descargados contienen texto y tiempos del montaje; no transportan esos estilos de imagen. Estilo y visibilidad se guardan como campos opcionales compatibles con proyectos anteriores, manteniendo IndexedDB versión1. La generación IA conserva descarga consentida y limitaciones de verificación anteriores.
+
+La última exportación permite descargar de nuevo y, si el dispositivo admite compartir ese archivo, Compartir video. Requiere pulsación explícita y el selector del sistema; cancelar conserva la descarga y no implica envío a ningún destinatario. Solo se conserva el último File en memoria hasta ocultarlo/reemplazarlo/salir. Sin dependencias, migraciones, nuevas consultas ni llamadas a proveedores por estas herramientas.
+
+Documentación oficial consultada el28/11/2026:
+
+- [getDisplayMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia): el navegador controla el selector y exige una acción del usuario; no se puede guardar autorización permanente ni ocultar fuentes mediante opciones.
+- [Element/Region Capture](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Capture_API/Element_Region_Capture): recorte de elementos DOM, sin equivaler a selección universal de cualquier aplicación; se mantiene canvas para la sección de pantalla/ventana/pestaña.
+- [WebVTT](https://developer.mozilla.org/en-US/docs/Web/API/WebVTT_API): formato de texto con tiempos; se implementa un subconjunto de texto limitado.
+- [Navigator.share](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share): disponibilidad variable, gesto explícito y comprobación canShare de archivos antes de ofrecer el botón.

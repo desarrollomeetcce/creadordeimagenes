@@ -172,3 +172,86 @@ test("WebM header parsing fails closed for truncated or malformed markers", () =
   ])
     assert.equal(firstWebmCluster(new Uint8Array(bytes)), null);
 });
+
+import {
+  parseSubtitleFile,
+  activeCaption,
+  captionStyle,
+  webvtt,
+} from "../lib/video-editor/captions";
+test("SRT and WebVTT import preserve text/timing, sort cues and ignore styling metadata", () => {
+  assert.deepEqual(
+    parseSubtitleFile(
+      "\ufeff1\r\n00:00:01,200 --> 00:00:02,500\r\n<i>Hola</i> mundo.\r\n\r\n2\r\n00:00:00,000 --> 00:00:01,000\r\nInicio",
+      3,
+    ),
+    [
+      { start: 0, end: 1, text: "Inicio" },
+      { start: 1.2, end: 2.5, text: "Hola mundo." },
+    ],
+  );
+  assert.deepEqual(
+    parseSubtitleFile(
+      "WEBVTT\n\nSTYLE\n::cue { color: red; }\n\nNOTE local\nno ejecutar\n\nprimero\n00:00.100 --> 00:01.000 align:center\nHola",
+      3,
+    ),
+    [{ start: 0.1, end: 1, text: "Hola" }],
+  );
+});
+test("subtitle import rejects malformed, oversized, empty and out-of-source cues atomically", () => {
+  for (const raw of [
+    "",
+    "1\n00:00:01,000 --> 00:00:00,500\nFinal antes de inicio",
+    "1\n00:61:00,000 --> 00:62:00,000\nMinutos inválidos",
+    "1\n00:00:03,040 --> 00:00:03,045\nFuera del video",
+    "1\n00:00:00,000 --> 00:00:04,000\nExceso",
+    "x".repeat(262145),
+  ])
+    assert.throws(() => parseSubtitleFile(raw, 3));
+  assert.throws(() =>
+    parseSubtitleFile(
+      Array.from(
+        { length: 1001 },
+        () => `1\n00:00:00,000 --> 00:00:01,000\nTexto`,
+      ).join("\n\n"),
+      3,
+    ),
+  );
+});
+test("overlapping captions remain visible together; blank manual cues are omitted from timeline files", () => {
+  assert.equal(
+    activeCaption(
+      [
+        { start: 0, end: 2, text: "Uno" },
+        { start: 1, end: 3, text: "Dos" },
+        { start: 1, end: 2, text: "" },
+      ],
+      1.5,
+    ),
+    "Uno Dos",
+  );
+  assert.deepEqual(
+    captionsForTimeline(
+      [{ ...clip, start: 0, end: 2 }],
+      [
+        {
+          ...asset,
+          cues: [
+            { start: 0, end: 1, text: "  " },
+            { start: 0, end: 1, text: "Hola\n\nmundo" },
+          ],
+        },
+      ],
+    ),
+    [{ start: 0, end: 1, text: "Hola mundo" }],
+  );
+});
+test("caption presets restore legacy safely and WebVTT exports portable escaped text", () => {
+  assert.equal(captionStyle(undefined), "classic");
+  assert.equal(captionStyle("__proto__"), "classic");
+  assert.equal(captionStyle("accent"), "accent");
+  assert.equal(
+    webvtt([{ start: 0.2, end: 2.005, text: "1 < 2 & listo" }]),
+    "WEBVTT\n\n1\n00:00:00.200 --> 00:00:02.005\n1 &lt; 2 &amp; listo\n",
+  );
+});

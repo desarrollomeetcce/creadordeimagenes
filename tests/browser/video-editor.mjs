@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -137,6 +137,50 @@ try {
       "saturate",
     ),
   );
+  await page.locator(".ve-clip").first().click();
+  await page.getByRole("button", { name: "Subtítulos", exact: true }).click();
+  await page.locator(".ve-subtitle-file").setInputFiles({
+    name: "ejemplo.srt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      "1\n00:00:00,000 --> 00:00:02,500\nSubtítulo de prueba\n",
+    ),
+  });
+  await page
+    .getByRole("textbox", { name: "Texto del subtítulo 1", exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: /Destacado/ }).click();
+  assert.equal(
+    await page
+      .locator(".ve-caption-overlay")
+      .getAttribute("data-caption-style"),
+    "accent",
+  );
+  const vttDownload = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Descargar subtítulos .vtt", exact: true })
+    .click();
+  const vttFile = await vttDownload;
+  const vttPath = path.join(artifacts, "subtitulos.vtt");
+  await vttFile.saveAs(vttPath);
+  assert.match(await readFile(vttPath, "utf8"), /^WEBVTT/);
+  await page.evaluate(() => {
+    window.__captionPaint = [];
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (String(text).includes("Subtítulo de prueba"))
+        window.__captionPaint.push(this.fillStyle);
+      return original.call(this, text, ...args);
+    };
+    navigator.canShare = (data) => Boolean(data.files?.length);
+    navigator.share = async (data) => {
+      window.__sharedFiles = data.files.map((file) => ({
+        name: file.name,
+        type: file.type,
+        size: file.size,
+      }));
+    };
+  });
   const endInput = page.getByLabel("Hasta (s)", { exact: false });
   await endInput.fill("");
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
@@ -148,7 +192,7 @@ try {
   await endInput.fill("2");
   await endInput.press("Tab");
   assert.equal(await endInput.inputValue(), "2");
-  await endInput.fill("5");
+  await endInput.fill("3");
   await endInput.press("Tab");
   await page
     .getByRole("button", { name: "Guardar proyecto", exact: false })
@@ -198,16 +242,37 @@ try {
   assert.ok(probe.streams.some((s) => s.codec_type === "audio"));
   assert.match(download.suggestedFilename(), /\.(mp4|webm)$/);
   await page.getByText("Video exportado.", { exact: false }).waitFor();
+  assert.ok(
+    await page.evaluate(() => window.__captionPaint.includes("#ffe277")),
+  );
+  await page
+    .getByRole("button", { name: "Compartir video", exact: true })
+    .click();
+  await page
+    .getByText("Acción de compartir finalizada.", { exact: false })
+    .waitFor();
+  const shared = await page.evaluate(() => window.__sharedFiles);
+  assert.equal(shared.length, 1);
+  assert.ok(shared[0].size > 0);
+  assert.match(shared[0].type, /^video\/(webm|mp4)$/);
+
   await page.screenshot({
     path: path.join(artifacts, "editor-desktop.png"),
     fullPage: true,
   });
   await page.getByRole("button", { name: "Subtítulos", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Automáticos con IA", exact: true })
+    .click();
   assert.ok(
     await page
       .getByRole("button", { name: "Generar subtítulos con IA", exact: false })
       .isDisabled(),
   );
+  await page
+    .getByRole("button", { name: "Manual / archivo", exact: true })
+    .click();
+  await page.locator(".ve-clip").last().click();
   const cursor = page.getByRole("slider", {
     name: "Posición dentro del clip",
     exact: true,
@@ -222,6 +287,12 @@ try {
   await page.waitForTimeout(1000);
   await page.getByText("Proyecto restaurado.", { exact: false }).waitFor();
   assert.equal(await page.locator(".ve-clip").count(), 2);
+  assert.equal(
+    await page
+      .getByRole("button", { name: /Destacado/ })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
   const oneClipDownload = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Exportar solo este clip", exact: false })
@@ -252,6 +323,8 @@ try {
     canvas.width = 640;
     canvas.height = 360;
     const ctx = canvas.getContext("2d");
+    window.__captureCanvas = canvas;
+    window.__captureContext = ctx;
     ctx.fillStyle = "#694db0";
     ctx.fillRect(0, 0, 640, 360);
     navigator.mediaDevices.getDisplayMedia = async () => {
@@ -265,19 +338,51 @@ try {
   });
   await page.getByRole("button", { name: "Medios", exact: true }).click();
   await page
-    .getByRole("button", { name: "Capturar pantalla o ventana", exact: false })
+    .getByRole("button", {
+      name: "Capturar pantalla, ventana o pestaña",
+      exact: false,
+    })
     .click();
   await page
-    .getByRole("button", { name: "Elegir pantalla o ventana", exact: true })
+    .getByRole("button", {
+      name: "Elegir pantalla, ventana o pestaña",
+      exact: true,
+    })
     .click();
   await page
     .getByRole("button", { name: "Tomar captura", exact: true })
     .waitFor();
   await page
-    .getByLabel("Grabar o capturar solo un área", { exact: false })
-    .check();
-  await page.locator(".ve-crop-fields input").nth(0).fill("10");
-  await page.locator(".ve-crop-fields input").nth(2).fill("50");
+    .getByRole("button", { name: "Seleccionar una sección", exact: false })
+    .click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Comenzar a grabar", exact: false })
+      .isDisabled(),
+    true,
+  );
+  const selection = await page.locator(".ve-capture-preview").boundingBox();
+  await page.mouse.move(
+    selection.x + selection.width * 0.1,
+    selection.y + selection.height * 0.15,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    selection.x + selection.width * 0.6,
+    selection.y + selection.height * 0.65,
+    { steps: 8 },
+  );
+  await page.mouse.up();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Comenzar a grabar", exact: false })
+      .isEnabled(),
+    true,
+  );
+  await page.screenshot({
+    path: path.join(artifacts, "seleccion-seccion.png"),
+    fullPage: false,
+  });
   await page
     .getByRole("button", { name: "Tomar captura", exact: true })
     .click();
@@ -288,7 +393,7 @@ try {
       .locator(".ve-asset-thumb img")
       .last()
       .evaluate((img) => [img.naturalWidth, img.naturalHeight]),
-    [320, 360],
+    [320, 180],
   );
 
   await page
@@ -298,15 +403,29 @@ try {
     .getByText("Proyecto guardado en este navegador y equipo.")
     .waitFor();
   await page
-    .getByRole("button", { name: "Capturar pantalla o ventana", exact: false })
+    .getByRole("button", {
+      name: "Capturar pantalla, ventana o pestaña",
+      exact: false,
+    })
     .click();
   await page
-    .getByRole("button", { name: "Elegir pantalla o ventana", exact: true })
+    .getByRole("button", {
+      name: "Elegir pantalla, ventana o pestaña",
+      exact: true,
+    })
     .click();
   await page
     .getByRole("button", { name: "Comenzar a grabar", exact: false })
     .click();
   await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    window.__captureCanvas.width = 320;
+    window.__captureCanvas.height = 180;
+    window.__captureContext.fillStyle = "#f1c96b";
+    window.__captureContext.fillRect(0, 0, 640, 360);
+  });
+  await page.waitForTimeout(600);
+
   await page
     .getByRole("button", { name: "Detener y usar grabación", exact: false })
     .click();
@@ -318,6 +437,35 @@ try {
       .locator(".ve-assets")
       .getByText("grabacion-", { exact: false })
       .count(),
+  );
+  const recordingDownload = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Descargar original", exact: true })
+    .last()
+    .click();
+  const recorded = await recordingDownload;
+  const recordedPath = path.join(artifacts, "recording-resized.webm");
+  await recorded.saveAs(recordedPath);
+  const pixel = execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-ss",
+    "1.55",
+    "-i",
+    recordedPath,
+    "-vf",
+    "crop=2:2:600:200",
+    "-frames:v",
+    "1",
+    "-f",
+    "rawvideo",
+    "-pix_fmt",
+    "rgb24",
+    "pipe:1",
+  ]);
+  assert.ok(
+    pixel.length >= 3 && pixel[0] > 200 && pixel[1] > 160 && pixel[2] < 150,
+    "Capture must keep the selected normalized region when the shared source resizes.",
   );
   await page
     .getByRole("button", { name: "Guardar proyecto", exact: false })
@@ -363,6 +511,26 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth + 2,
     ),
   );
+  await page.getByRole("button", { name: "Subtítulos", exact: true }).click();
+  const subtitleEnd = page.getByLabel("Final del subtítulo 1", { exact: true });
+  await subtitleEnd.fill("");
+  await page
+    .getByRole("button", { name: "Cerrar herramientas", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Herramientas del video", exact: true })
+    .waitFor();
+  assert.equal(await subtitleEnd.evaluate((el) => el.checkValidity()), false);
+  await subtitleEnd.fill("2.5");
+  await subtitleEnd.press("Tab");
+  await page.screenshot({
+    path: path.join(artifacts, "subtitulos-mobile.png"),
+    fullPage: false,
+  });
+  await page
+    .getByRole("button", { name: "Cerrar herramientas", exact: true })
+    .click();
   assert.deepEqual(errors, []);
   assert.ok(
     !requests.some(

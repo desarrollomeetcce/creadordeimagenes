@@ -6,10 +6,12 @@ import {
   MAX_BYTES,
   MAX_SECONDS,
   validateClip,
+  type CaptionStyle,
   type Clip,
   type MediaAsset,
   type EditorProject,
 } from "./model";
+import { captionStyles, activeCaption } from "./captions";
 import { eventReady, recordingMime, finalizeRecording } from "./media";
 function overlay(
   ctx: CanvasRenderingContext2D,
@@ -17,9 +19,11 @@ function overlay(
   w: number,
   h: number,
   subtitle = false,
+  style: CaptionStyle = "classic",
 ) {
   if (!text.trim()) return;
-  const font = Math.round(w * (subtitle ? 0.037 : 0.055));
+  const theme = captionStyles[style];
+  const font = Math.round(w * (subtitle ? theme.fontScale : 0.055));
   ctx.font = `700 ${font}px system-ui`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -35,15 +39,23 @@ function overlay(
   const shown = lines.slice(0, 4),
     lineHeight = font * 1.35,
     y = subtitle ? h * 0.83 - (shown.length * lineHeight) / 2 : h * 0.14;
-  ctx.fillStyle = "rgba(0,0,0,.7)";
+  ctx.fillStyle = subtitle ? theme.background : "rgba(0,0,0,.7)";
   ctx.fillRect(
     w * 0.06,
     y - lineHeight / 2,
     w * 0.88,
     shown.length * lineHeight + 10,
   );
-  ctx.fillStyle = "#fff";
-  shown.forEach((l, i) => ctx.fillText(l, w / 2, y + i * lineHeight, w * 0.84));
+  ctx.fillStyle = subtitle ? theme.color : "#fff";
+  shown.forEach((l, i) => {
+    if (subtitle && theme.outline) {
+      ctx.strokeStyle = "#111019";
+      ctx.lineWidth = Math.max(2, w * 0.004);
+      ctx.lineJoin = "round";
+      ctx.strokeText(l, w / 2, y + i * lineHeight, w * 0.84);
+    }
+    ctx.fillText(l, w / 2, y + i * lineHeight, w * 0.84);
+  });
 }
 export async function exportVideo(
   clips: Clip[],
@@ -52,6 +64,7 @@ export async function exportVideo(
   captions: boolean,
   signal: AbortSignal,
   progress: (value: number) => void,
+  style: CaptionStyle = "classic",
 ) {
   const total = projectDuration(clips);
   if (
@@ -187,10 +200,8 @@ export async function exportVideo(
           ctx.filter = "none";
           overlay(ctx, clip.title, w, h);
           if (captions) {
-            const cue = asset.cues.find(
-              (c) => c.start <= clip.start + t && c.end > clip.start + t,
-            );
-            if (cue) overlay(ctx, cue.text, w, h, true);
+            const text = activeCaption(asset.cues, clip.start + t);
+            if (text) overlay(ctx, text, w, h, true, style);
           }
           progress(Math.min(99, Math.floor(((elapsed + t) / total) * 100)));
           animation = requestAnimationFrame(draw);

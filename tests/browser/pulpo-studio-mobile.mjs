@@ -190,7 +190,7 @@ try {
       assert.equal(
         await page
           .getByRole("button", {
-            name: "Capturar pantalla o ventana",
+            name: "Capturar pantalla, ventana o pestaña",
             exact: false,
           })
           .isDisabled(),

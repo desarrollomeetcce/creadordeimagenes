@@ -4,6 +4,7 @@ import {
   recordingMime,
   finalizeRecording,
 } from "../../../lib/video-editor/media";
+import { StudioIcon } from "./icons";
 import { MAX_BYTES, MAX_SECONDS } from "../../../lib/video-editor/model";
 type Region = { x: number; y: number; w: number; h: number };
 const full: Region = { x: 0, y: 0, w: 1, h: 1 };
@@ -27,8 +28,18 @@ export function ScreenCapture({
     [recording, setRecording] = useState(false),
     [region, setRegion] = useState<Region>(full),
     [area, setArea] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [areaSelected, setAreaSelected] = useState(false),
+    [sourceName, setSourceName] = useState("");
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const drawnRegion = useRef<Region | null>(null);
+  function selectMode(next: boolean) {
+    setArea(next);
+    setAreaSelected(false);
+    setRegion(full);
+    drawnRegion.current = null;
+    setError("");
+  }
   function cleanup() {
     cancelAnimationFrame(frame.current);
     clearTimeout(timeout.current);
@@ -79,7 +90,19 @@ export function ScreenCapture({
         },
         { once: true },
       );
+      const surface = media.getVideoTracks()[0].getSettings().displaySurface;
+      setSourceName(
+        (
+          {
+            browser: "Pestaña",
+            window: "Ventana",
+            monitor: "Pantalla",
+          } as Record<string, string>
+        )[surface ?? ""] ?? "Contenido compartido",
+      );
       setReady(true);
+      setAreaSelected(false);
+      drawnRegion.current = null;
       setRegion(full);
     } catch (e) {
       setError(
@@ -95,6 +118,10 @@ export function ScreenCapture({
     const video = preview.current!;
     if (!video.videoWidth || !video.videoHeight)
       throw new Error("Espera a que aparezca la vista previa.");
+    if (area && !areaSelected)
+      throw new Error(
+        "Primero arrastra sobre la vista previa para marcar la sección que quieres guardar.",
+      );
     const r = area ? region : full;
     if (r.w < 0.03 || r.h < 0.03) throw new Error("Marca un área más grande.");
     const sw = Math.round(video.videoWidth * r.w),
@@ -109,8 +136,8 @@ export function ScreenCapture({
         video,
         video.videoWidth * r.x,
         video.videoHeight * r.y,
-        sw,
-        sh,
+        video.videoWidth * r.w,
+        video.videoHeight * r.h,
         0,
         0,
         canvas.width,
@@ -248,27 +275,64 @@ export function ScreenCapture({
       <header>
         <div>
           <span className="ve-kicker">TU PANTALLA, A TU MANERA</span>
-          <h2 id="capture-title">Capturar pantalla</h2>
+          <h2 id="capture-title">Tu pantalla. Solo la parte que quieras.</h2>
         </div>
         <button type="button" aria-label="Cerrar captura" onClick={onClose}>
-          ×
+          <StudioIcon name="close" />
         </button>
       </header>
       <p>
-        Elige pantalla, ventana o pestaña en el selector del sistema. Luego
-        graba todo o marca solo una parte. El audio disponible depende del
-        sistema y de la opción compartida.
+        Primero elige una pantalla, ventana o pestaña en el selector del
+        navegador. Después decide si quieres guardar todo o dibujar una sección.
+        El audio depende de la fuente que compartas.
       </p>
+      <div className="ve-capture-steps">
+        <span data-active={!ready}>
+          <b>1</b>Elige qué compartir
+        </span>
+        <span data-active={ready}>
+          <b>2</b>Completo o una sección
+        </span>
+      </div>
+      {ready && !recording && (
+        <div className="ve-capture-modes" aria-label="Zona que se guardará">
+          <button
+            type="button"
+            aria-pressed={!area}
+            onClick={() => selectMode(false)}
+          >
+            <StudioIcon name="screen" />
+            <span>
+              <strong>Todo lo compartido</strong>
+              <small>La pantalla, ventana o pestaña elegida.</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={area}
+            onClick={() => selectMode(true)}
+          >
+            <StudioIcon name="sliders" />
+            <span>
+              <strong>Seleccionar una sección</strong>
+              <small>Arrastra un recuadro sobre la vista previa.</small>
+            </span>
+          </button>
+        </div>
+      )}
       <div
         className="ve-capture-preview"
         data-ready={ready}
+        data-area={area && ready && !recording}
         onPointerDown={(e) => {
-          if (!area || recording) return;
+          if (!ready || !area || recording || e.button !== 0) return;
           const r = e.currentTarget.getBoundingClientRect();
           drag.current = {
-            x: (e.clientX - r.left) / r.width,
-            y: (e.clientY - r.top) / r.height,
+            x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+            y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
           };
+          drawnRegion.current = null;
+          setAreaSelected(false);
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
@@ -277,14 +341,20 @@ export function ScreenCapture({
           const r = e.currentTarget.getBoundingClientRect(),
             x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
             y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-          setRegion({
+          const next = {
             x: Math.min(x, from.x),
             y: Math.min(y, from.y),
             w: Math.abs(x - from.x),
             h: Math.abs(y - from.y),
-          });
+          };
+          drawnRegion.current = next;
+          setRegion(next);
         }}
         onPointerUp={() => {
+          const selected = drawnRegion.current;
+          setAreaSelected(
+            !!selected && selected.w >= 0.03 && selected.h >= 0.03,
+          );
           drag.current = null;
         }}
         onPointerCancel={() => {
@@ -293,6 +363,12 @@ export function ScreenCapture({
       >
         <video ref={preview} muted playsInline />
         {!ready && <span>Tu vista previa aparecerá aquí</span>}
+        {ready && area && !areaSelected && !drag.current && (
+          <div className="ve-selection-prompt">
+            Arrastra desde una esquina hasta la otra para seleccionar tu
+            sección.
+          </div>
+        )}
         {ready && area && (
           <div
             className="ve-crop"
@@ -302,22 +378,25 @@ export function ScreenCapture({
               width: `${region.w * 100}%`,
               height: `${region.h * 100}%`,
             }}
-          />
+          >
+            <span>
+              {areaSelected
+                ? "Se guardará solo este recuadro"
+                : "Marca tu sección"}
+            </span>
+          </div>
         )}
       </div>
       {ready && !recording && (
         <>
-          <label className="ve-check">
-            <input
-              type="checkbox"
-              checked={area}
-              onChange={(e) => {
-                setArea(e.target.checked);
-                setRegion(full);
-              }}
-            />
-            Grabar o capturar solo un área · arrastra sobre la vista previa
-          </label>
+          <p className="ve-capture-choice" role="status">
+            {sourceName} ·{" "}
+            {area
+              ? areaSelected
+                ? "Se guardará únicamente la sección marcada."
+                : "Marca una sección para habilitar la captura y la grabación."
+              : "Se guardará todo lo compartido."}
+          </p>
           {area && (
             <div className="ve-crop-fields">
               {(["x", "y", "w", "h"] as const).map((key, i) => (
@@ -333,12 +412,12 @@ export function ScreenCapture({
                         0,
                         Math.min(1, Number(e.target.value) / 100),
                       );
-                      setRegion((r) => {
-                        const next = { ...r, [key]: value };
-                        next.w = Math.min(next.w, 1 - next.x);
-                        next.h = Math.min(next.h, 1 - next.y);
-                        return next;
-                      });
+                      const next = { ...region, [key]: value };
+                      next.w = Math.min(next.w, 1 - next.x);
+                      next.h = Math.min(next.h, 1 - next.y);
+                      drawnRegion.current = next;
+                      setRegion(next);
+                      setAreaSelected(next.w >= 0.03 && next.h >= 0.03);
                     }}
                   />
                 </label>
@@ -356,16 +435,25 @@ export function ScreenCapture({
         {!recording && (
           <button type="button" onClick={() => void choose()}>
             {ready
-              ? "Elegir otra pantalla o ventana"
-              : "Elegir pantalla o ventana"}
+              ? "Cambiar pantalla, ventana o pestaña"
+              : "Elegir pantalla, ventana o pestaña"}
           </button>
         )}
         {ready && !recording && (
           <>
-            <button type="button" onClick={screenshot}>
+            <button
+              type="button"
+              disabled={area && !areaSelected}
+              onClick={screenshot}
+            >
               Tomar captura
             </button>
-            <button type="button" className="ve-primary" onClick={record}>
+            <button
+              type="button"
+              className="ve-primary"
+              disabled={area && !areaSelected}
+              onClick={record}
+            >
               ● Comenzar a grabar
             </button>
           </>
