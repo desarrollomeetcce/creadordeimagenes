@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,12 +33,13 @@ execFileSync("ffmpeg", [
   "-loglevel",
   "error",
 ]);
-await sharp({
-  create: { width: 640, height: 360, channels: 3, background: "#80c7b3" },
-})
+await sharp(
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280" viewBox="0 0 720 1280"><defs><linearGradient id="p" x2="1" y2="1"><stop stop-color="#184848"/><stop offset="1" stop-color="#112d39"/></linearGradient></defs><rect width="720" height="1280" fill="url(#p)"/><circle cx="605" cy="380" r="235" fill="#bca5e5"/><circle cx="600" cy="380" r="175" fill="#ebbc9f"/><path d="M0 920Q270 600 720 830V1280H0Z" fill="#45766b"/><path d="M0 1060Q350 830 720 1010V1280H0Z" fill="#315b55"/><text x="62" y="126" font-family="DejaVu Sans" font-size="18" fill="#bfdbcb" letter-spacing="5">DEMO VISUAL</text><text x="60" y="680" font-family="DejaVu Sans" font-size="80" font-weight="bold" fill="#fff8f2">Historias</text><text x="60" y="774" font-family="DejaVu Sans" font-size="80" font-weight="bold" fill="#fff8f2">que conectan.</text><text x="64" y="1160" font-family="DejaVu Sans" font-size="23" fill="#d7e8d9">Tu próxima idea empieza aquí.</text></svg>`,
+  ),
+)
   .png()
   .toFile(path.join(artifacts, "editor-test.png"));
-import assert from "node:assert/strict";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
   headless: true,
@@ -91,6 +93,7 @@ try {
   const manifest = await (
     await context.request.get(base + "/editor-app/manifest.webmanifest")
   ).json();
+  assert.equal(manifest.name, "Pulpo Studio");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/editor-app");
   await page.goto(base + "/?view=video-editor");
@@ -136,7 +139,7 @@ try {
   );
   const endInput = page.getByLabel("Hasta (s)", { exact: false });
   await endInput.fill("");
-  await page.getByRole("button", { name: "Exportar ↗", exact: true }).click();
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
   assert.equal(
     await endInput.evaluate((input) => input.checkValidity()),
     false,
@@ -153,7 +156,7 @@ try {
   await page
     .getByText("Proyecto guardado en este navegador y equipo.")
     .waitFor();
-  await page.getByRole("button", { name: "Exportar ↗", exact: true }).click();
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
   const download = await page.waitForEvent("download", { timeout: 50000 });
   await download.saveAs(path.join(artifacts, "editor-export.webm"));
   const inspection = spawnSync(
@@ -323,6 +326,34 @@ try {
     .getByText("Proyecto guardado en este navegador y equipo.")
     .waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
+  if (
+    await page
+      .getByRole("button", { name: "Cerrar herramientas", exact: true })
+      .isVisible()
+  )
+    await page
+      .getByRole("button", { name: "Cerrar herramientas", exact: true })
+      .click();
+  if (
+    await page
+      .getByRole("button", { name: "Cerrar ajustes", exact: true })
+      .isVisible()
+  )
+    await page
+      .getByRole("button", { name: "Cerrar ajustes", exact: true })
+      .click();
+  await page.getByRole("button", { name: "Medios", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Herramientas del video", exact: true })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Medios", exact: true })
+      .getAttribute("aria-expanded"),
+    "false",
+  );
+
   await page.screenshot({
     path: path.join(artifacts, "editor-mobile.png"),
     fullPage: true,

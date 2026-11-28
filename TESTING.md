@@ -1,3 +1,11 @@
+## 28/11/2026 · Pulpo Studio responsive e instalación
+
+- `npm test`:393/393; `npm run test:editor`:10/10; tipos y build correctos. Se mantienen controles de acceso/archivos y versión local anteriores.
+- QA producción `tests/browser/video-editor.mjs`: mantiene importación, estilos, recortes editables, división, IndexedDB, exportación de montaje y clip independiente, audio audible/FFprobe sin errores, recorte PNG y grabación. Añade identidad del manifest Pulpo Studio y abrir/cerrar panel móvil con Escape; cero errores de página ni escritura en APIs de medios/campañas. Archivos de ejemplo sintéticos, identidad/API/selector de pantalla doblados explícitamente; edición/codificación/almacenamiento reales.
+- `tests/browser/pulpo-studio-mobile.mjs`: guía pública HTTP real, instrucciones para Windows/Android/iPhone según UA; prompt de instalación simulado (no instalación nativa real). Android390×844 en Chromium con tacto emulado: botones inferiores visibles, proporción9:16, paneles y foco/Tab/Escape, Crear mi video funciona incluso después de elegir Estilo, título editable16px, tiempo inválido vuelve a mostrar Ajustes, captura ausente deshabilitada y explicación visible. Fuente de capacidad de pantalla simulada como ausente; no se intentó capturar un teléfono real. Cero errores de página y sin desbordamiento horizontal.
+- Inspección visual de escritorio y móvil, incluidos paneles y guía de instalación. Se corrigieron contraste de detalles y ancho completo de la guía frente a estilos globales. Capturas de QA muestran únicamente contenido sintético Demo.
+- No se ejecutó ElevenLabs ni otro proveedor facturable. La clonación existente requiere configuración/autorización; no se verifica con esta prueba. Persisten límites previos de descarga de modelo bloqueada en esta red y falta de acceso al despliegue productivo. No se certifican Safari/iOS/Android físicos ni EXE/APK nativos.
+
 ## 28/11/2026 · Editor de video sobre main 3ed9836
 
 - `npm test`: 393/393. `npm run test:editor`: 10/10. `tsx --test tests/studio-campaign-workbench.test.ts`: 15/15. `npm run typecheck` y `npm run build` correctos.

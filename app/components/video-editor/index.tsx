@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   MAX_BYTES,
   MAX_CLIPS,
@@ -29,6 +29,8 @@ import {
   saveProject,
   deleteProject,
 } from "../../../lib/video-editor/storage";
+import { StudioIcon } from "./icons";
+import { useStudioDevice } from "./device";
 import { ScreenCapture } from "./capture";
 import "./video-editor.css";
 type Tab = "medios" | "estilo" | "subtitulos" | "clips";
@@ -58,6 +60,14 @@ export function VideoEditor({
     [captions, setCaptions] = useState(true),
     [consent, setConsent] = useState(false),
     [language, setLanguage] = useState("spanish");
+  const { mobile, canCapture } = useStudioDevice();
+  const [panelOpen, setPanelOpen] = useState(false),
+    [inspectorOpen, setInspectorOpen] = useState(false);
+  const toolPanel = useRef<HTMLDivElement>(null),
+    inspectorPanel = useRef<HTMLElement>(null);
+  const [mediaFilter, setMediaFilter] = useState<"all" | "video" | "image">(
+    "all",
+  );
   const [suggestions, setSuggestions] = useState<
     ReturnType<typeof suggestClips>
   >([]);
@@ -105,6 +115,59 @@ export function VideoEditor({
       window.removeEventListener("studio-video-leave", ask);
     };
   }, [dirty, busy]);
+  useEffect(() => {
+    if (!mobile || (!panelOpen && !inspectorOpen)) return;
+    const panel = inspectorOpen ? inspectorPanel.current : toolPanel.current,
+      previous = document.activeElement as HTMLElement | null;
+    if (!panel) return;
+    const animation = requestAnimationFrame(() => {
+      const invalid = panel.querySelector<HTMLInputElement>("input:invalid");
+      if (invalid) {
+        invalid.reportValidity();
+        invalid.focus();
+      } else panel.focus();
+    });
+    const keys = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setPanelOpen(false);
+        setInspectorOpen(false);
+      }
+      if (e.key === "Tab") {
+        const items = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            'button:not(:disabled),a[href],input:not(:disabled):not([type=file]),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]',
+          ),
+        ).filter((el) => el.getClientRects().length);
+        if (!items.length) {
+          e.preventDefault();
+          return;
+        }
+        const first = items[0],
+          last = items[items.length - 1];
+        if (
+          e.shiftKey &&
+          (document.activeElement === first || document.activeElement === panel)
+        ) {
+          e.preventDefault();
+          last.focus();
+        } else if (
+          !e.shiftKey &&
+          (document.activeElement === last || document.activeElement === panel)
+        ) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", keys);
+    return () => {
+      cancelAnimationFrame(animation);
+      document.removeEventListener("keydown", keys);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [mobile, panelOpen, inspectorOpen]);
   function notify(e: unknown) {
     if (alive.current)
       setError(
@@ -116,6 +179,11 @@ export function VideoEditor({
       ".ve-trim input:invalid",
     );
     if (invalid) {
+      if (mobile && !inspectorOpen) {
+        setPanelOpen(false);
+        setInspectorOpen(true);
+        return false;
+      }
       invalid.reportValidity();
       invalid.focus();
       return false;
@@ -171,6 +239,7 @@ export function VideoEditor({
     }
     setClips((cs) => [...cs, next]);
     choose(next);
+    if (mobile) setPanelOpen(false);
     setDirty(true);
   }
   async function addFiles(files: File[], recordedDuration?: number) {
@@ -506,13 +575,21 @@ export function VideoEditor({
       className="ve-editor"
       aria-label="Editor de video"
       data-standalone={standalone}
+      data-panel-open={panelOpen}
+      data-inspector-open={inspectorOpen}
     >
       <header className="ve-header">
-        <div className="ve-logo" aria-hidden="true">
-          ✦
+        <div className="ve-brand">
+          <img src="/editor-app/icon.svg" alt="" width="44" height="44" />
+          <div>
+            <strong>
+              Pulpo <span>Studio</span>
+            </strong>
+            <small>Dale vida a tus ideas</small>
+          </div>
         </div>
         <div className="ve-project-name">
-          <span className="ve-kicker">ESTUDIO · VIDEO</span>
+          <span className="ve-kicker">PROYECTO</span>
           <label>
             <span className="sr-only">Nombre del proyecto de video</span>
             <input
@@ -525,29 +602,42 @@ export function VideoEditor({
             />
           </label>
         </div>
-        <span className="ve-local">● Archivos en tu equipo</span>
+        <span className="ve-local">
+          <i />
+          {dirty ? "Cambios sin guardar" : "Archivos en tu equipo"}
+        </span>
         <div className="ve-header-actions">
           <button
             type="button"
             disabled={!!busy}
+            aria-label="Abrir"
             onClick={() => void restore()}
           >
-            Abrir
+            <StudioIcon name="folder" size={17} />
+            <span>Abrir</span>
           </button>
           <button
             type="button"
             disabled={!!busy || !assets.length}
+            aria-label={
+              dirty
+                ? "Guardar proyecto. Cambios pendientes"
+                : "Guardar proyecto"
+            }
             onClick={() => void save()}
           >
-            Guardar proyecto{dirty ? " ·" : ""}
+            <StudioIcon name="save" size={17} />
+            <span>Guardar proyecto{dirty ? " ·" : ""}</span>
           </button>
           <a
             className="ve-install"
-            href="/editor-app"
+            aria-label="Instalar Pulpo Studio"
+            href="/editor-app/install"
             target="_blank"
             rel="noopener noreferrer"
           >
-            ↓ Instalar app
+            <StudioIcon name="download" size={16} />
+            <span>Instalar app</span>
           </a>
           <button
             type="button"
@@ -555,10 +645,26 @@ export function VideoEditor({
             disabled={!!busy || !clips.length}
             onClick={() => void exportMovie()}
           >
-            Exportar ↗
+            <span>Exportar</span>
+            <StudioIcon name="download" size={17} />
           </button>
         </div>
       </header>
+      <input
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        ref={fileInput}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (files.length) void addFiles(files);
+        }}
+      />
+
       {(error || message) && (
         <div
           className={error ? "ve-alert" : "ve-message"}
@@ -578,28 +684,88 @@ export function VideoEditor({
         </div>
       )}
       <div className="ve-workbench">
+        {mobile && (panelOpen || inspectorOpen) && (
+          <button
+            type="button"
+            className="ve-drawer-backdrop"
+            tabIndex={-1}
+            aria-label="Cerrar panel de edición"
+            onClick={() => {
+              setPanelOpen(false);
+              setInspectorOpen(false);
+            }}
+          />
+        )}
         <aside className="ve-library">
           <nav className="ve-tabs" aria-label="Herramientas de edición">
             {(
               [
-                ["medios", "▧", "Medios"],
-                ["estilo", "◐", "Estilo"],
-                ["subtitulos", "T", "Subtítulos"],
-                ["clips", "✦", "Clips IA"],
+                ["medios", "media", "Medios"],
+                ["estilo", "sliders", "Estilo"],
+                ["subtitulos", "text", "Subtítulos"],
+                ["clips", "sparkle", "Clips IA"],
               ] as const
             ).map(([id, icon, title]) => (
               <button
                 type="button"
                 key={id}
                 aria-pressed={tab === id}
-                onClick={() => setTab(id)}
+                aria-expanded={mobile ? panelOpen && tab === id : undefined}
+                onClick={() => {
+                  setTab(id);
+                  setInspectorOpen(false);
+                  setPanelOpen(!panelOpen || tab !== id);
+                }}
               >
-                <span aria-hidden="true">{icon}</span>
+                <span aria-hidden="true">
+                  <StudioIcon name={icon} size={22} />
+                </span>
                 {title}
               </button>
             ))}
+            <button
+              type="button"
+              className="ve-mobile-only"
+              aria-label="Ajustes del clip"
+              aria-expanded={inspectorOpen}
+              onClick={() => {
+                setInspectorOpen(!inspectorOpen);
+                setPanelOpen(false);
+              }}
+            >
+              <span>
+                <StudioIcon name="scissors" size={22} />
+              </span>
+              Ajustes
+            </button>
           </nav>
-          <div className="ve-tool-panel">
+          <div
+            ref={toolPanel}
+            className="ve-tool-panel"
+            role={mobile && panelOpen ? "dialog" : undefined}
+            aria-modal={mobile && panelOpen ? true : undefined}
+            aria-label="Herramientas del video"
+            tabIndex={-1}
+          >
+            <div className="ve-mobile-panel-heading">
+              <strong>
+                {
+                  {
+                    medios: "Tu biblioteca",
+                    estilo: "Estilo del video",
+                    subtitulos: "Subtítulos",
+                    clips: "Clips con IA",
+                  }[tab]
+                }
+              </strong>
+              <button
+                type="button"
+                aria-label="Cerrar herramientas"
+                onClick={() => setPanelOpen(false)}
+              >
+                <StudioIcon name="close" />
+              </button>
+            </div>
             <fieldset disabled={!!busy}>
               {tab === "medios" && (
                 <>
@@ -612,84 +778,112 @@ export function VideoEditor({
                     type="button"
                     onClick={() => fileInput.current?.click()}
                   >
-                    <span>＋</span>
+                    <span>
+                      <StudioIcon name="upload" size={27} />
+                    </span>
                     <strong>Subir videos o imágenes</strong>
                     <small>MP4, MOV, WebM · JPG, PNG, WebP</small>
                   </button>
-                  <input
-                    className="sr-only"
-                    ref={fileInput}
-                    type="file"
-                    multiple
-                    accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files ?? []);
-                      e.target.value = "";
-                      if (files.length) void addFiles(files);
-                    }}
-                  />
                   <button
                     type="button"
                     className="ve-capture-button"
+                    disabled={!canCapture}
                     onClick={() => setCapture(true)}
                   >
-                    ▣ Capturar pantalla o ventana
+                    <StudioIcon name="screen" size={17} />
+                    Capturar pantalla o ventana
                   </button>
-                  <div className="ve-assets">
-                    {assets.map((a) => (
-                      <article className="ve-asset" key={a.id}>
-                        <div className="ve-asset-thumb">
-                          {a.kind === "image" ? (
-                            <img src={a.url} alt="" loading="lazy" />
-                          ) : (
-                            <video
-                              src={a.url}
-                              muted
-                              preload="metadata"
-                              playsInline
-                            />
-                          )}
-                          <span>
-                            {a.kind === "video"
-                              ? seconds(a.duration)
-                              : "Imagen"}
-                          </span>
-                        </div>
-                        <div>
-                          <strong title={a.name}>{a.name}</strong>
-                          <button
-                            type="button"
-                            aria-label={`Añadir ${a.name} a la línea de tiempo`}
-                            onClick={() => addClip(a)}
-                          >
-                            ＋
-                          </button>
-                        </div>
-                        <button
-                          className="ve-text-button"
-                          type="button"
-                          onClick={() => download(a.file, a.name)}
-                        >
-                          Descargar original
-                        </button>
-                        <button
-                          className="ve-text-button"
-                          type="button"
-                          disabled={clips.some((c) => c.assetId === a.id)}
-                          title="Retira primero los clips que usan este archivo"
-                          onClick={() => {
-                            URL.revokeObjectURL(a.url);
-                            urls.current.delete(a.url);
-                            setAssets((as) =>
-                              as.filter((item) => item.id !== a.id),
-                            );
-                            setDirty(true);
-                          }}
-                        >
-                          Quitar archivo
-                        </button>
-                      </article>
+                  {!canCapture && (
+                    <p className="ve-hint ve-mobile-capture-note">
+                      Para capturar la pantalla en el celular, usa el grabador
+                      del teléfono y luego sube el video aquí.
+                    </p>
+                  )}
+                  <div
+                    className="ve-media-filters"
+                    aria-label="Filtrar archivos"
+                  >
+                    {(
+                      [
+                        ["all", "Todo"],
+                        ["video", "Videos"],
+                        ["image", "Imágenes"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        type="button"
+                        key={id}
+                        aria-pressed={mediaFilter === id}
+                        onClick={() => setMediaFilter(id)}
+                      >
+                        {label}
+                      </button>
                     ))}
+                  </div>
+                  <div className="ve-assets">
+                    {assets
+                      .filter(
+                        (a) => mediaFilter === "all" || a.kind === mediaFilter,
+                      )
+                      .map((a) => (
+                        <article className="ve-asset" key={a.id}>
+                          <div className="ve-asset-thumb" data-kind={a.kind}>
+                            {a.kind === "image" ? (
+                              <img src={a.url} alt="" loading="lazy" />
+                            ) : (
+                              <video
+                                src={a.url}
+                                muted
+                                preload="none"
+                                playsInline
+                              />
+                            )}
+                            {a.kind === "video" && (
+                              <div className="ve-video-placeholder">
+                                <StudioIcon name="play" size={26} />
+                              </div>
+                            )}
+                            <span>
+                              {a.kind === "video"
+                                ? seconds(a.duration)
+                                : "Imagen"}
+                            </span>
+                          </div>
+                          <div>
+                            <strong title={a.name}>{a.name}</strong>
+                            <button
+                              type="button"
+                              aria-label={`Añadir ${a.name} a la línea de tiempo`}
+                              onClick={() => addClip(a)}
+                            >
+                              ＋
+                            </button>
+                          </div>
+                          <button
+                            className="ve-text-button"
+                            type="button"
+                            onClick={() => download(a.file, a.name)}
+                          >
+                            Descargar original
+                          </button>
+                          <button
+                            className="ve-text-button"
+                            type="button"
+                            disabled={clips.some((c) => c.assetId === a.id)}
+                            title="Retira primero los clips que usan este archivo"
+                            onClick={() => {
+                              URL.revokeObjectURL(a.url);
+                              urls.current.delete(a.url);
+                              setAssets((as) =>
+                                as.filter((item) => item.id !== a.id),
+                              );
+                              setDirty(true);
+                            }}
+                          >
+                            Quitar archivo
+                          </button>
+                        </article>
+                      ))}
                   </div>
                   <p className="ve-hint">
                     Hasta 100 MB por archivo y 5 min por video. Guardar conserva
@@ -932,7 +1126,13 @@ export function VideoEditor({
           <div className="ve-stage">
             <div
               className="ve-screen"
-              style={{ aspectRatio: aspect.replace(":", "/") }}
+              style={
+                {
+                  aspectRatio: aspect.replace(":", "/"),
+                  "--ve-aspect":
+                    aspect === "9:16" ? 9 / 16 : aspect === "16:9" ? 16 / 9 : 1,
+                } as CSSProperties
+              }
             >
               {asset && active ? (
                 <>
@@ -987,11 +1187,21 @@ export function VideoEditor({
                 </>
               ) : (
                 <div className="ve-empty">
-                  <span>✦</span>
+                  <div className="ve-empty-brand">
+                    <img
+                      src="/editor-app/icon.svg"
+                      alt=""
+                      width="80"
+                      height="80"
+                    />
+                  </div>
+                  <span className="ve-empty-eyebrow">
+                    UN ESPACIO. MIL POSIBILIDADES.
+                  </span>
                   <h2>
-                    Tu próxima gran idea
+                    Un video.
                     <br />
-                    empieza aquí.
+                    Tu manera de contar.
                   </h2>
                   <p>
                     Sube un video, una imagen
@@ -1002,7 +1212,8 @@ export function VideoEditor({
                     onClick={() => fileInput.current?.click()}
                     disabled={!!busy}
                   >
-                    ＋ Crear mi video
+                    <StudioIcon name="plus" size={18} />
+                    Crear mi video
                   </button>
                 </div>
               )}
@@ -1015,7 +1226,7 @@ export function VideoEditor({
               disabled={!active || asset?.kind !== "video" || !!busy}
               onClick={play}
             >
-              {playing ? "Ⅱ" : "▶"}
+              <StudioIcon name={playing ? "pause" : "play"} size={20} />
             </button>
             <span>
               {seconds(Math.max(0, time - (active?.start ?? 0)))}{" "}
@@ -1044,7 +1255,24 @@ export function VideoEditor({
             <small>{aspect} · HD</small>
           </div>
         </div>
-        <aside className="ve-inspector">
+        <aside
+          ref={inspectorPanel}
+          className="ve-inspector"
+          role={mobile && inspectorOpen ? "dialog" : undefined}
+          aria-modal={mobile && inspectorOpen ? true : undefined}
+          aria-label="Ajustes del clip"
+          tabIndex={-1}
+        >
+          <div className="ve-mobile-panel-heading">
+            <strong>Ajustes del clip</strong>
+            <button
+              type="button"
+              aria-label="Cerrar ajustes"
+              onClick={() => setInspectorOpen(false)}
+            >
+              <StudioIcon name="close" />
+            </button>
+          </div>
           <span className="ve-kicker">HAZLO TUYO</span>
           <h2>{active ? "Ajustar clip" : "Todo a tu ritmo"}</h2>
           {active && asset ? (
@@ -1190,10 +1418,13 @@ export function VideoEditor({
           </small>
         </header>
         <div className="ve-ruler" aria-hidden="true">
-          00:00<span>00:30</span>
-          <span>01:00</span>
-          <span>01:30</span>
-          <span>02:00</span>
+          {clips.length ? (
+            [0, 0.25, 0.5, 0.75, 1].map((n) => (
+              <span key={n}>{seconds(total * n)}</span>
+            ))
+          ) : (
+            <span>Añade tus archivos para empezar a crear</span>
+          )}
         </div>
         <div className="ve-track">
           <span className="ve-track-label">▧ VIDEO</span>
@@ -1210,9 +1441,24 @@ export function VideoEditor({
                   className="ve-clip"
                   disabled={!!busy}
                   aria-pressed={c.id === activeId}
-                  onClick={() => choose(c)}
+                  onClick={() => {
+                    choose(c);
+                    if (mobile) {
+                      setInspectorOpen(true);
+                      setPanelOpen(false);
+                    }
+                  }}
                 >
-                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  <span className="ve-clip-thumb">
+                    {a?.kind === "image" ? (
+                      <img src={a.url} alt="" loading="lazy" />
+                    ) : (
+                      <StudioIcon name="play" size={19} />
+                    )}
+                  </span>
+                  <span className="ve-clip-index">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
                   <strong>{a?.name}</strong>
                   <small>{seconds(clipDuration(c))}</small>
                 </button>
@@ -1230,7 +1476,7 @@ export function VideoEditor({
                       setDirty(true);
                     }}
                   >
-                    ←
+                    <StudioIcon name="left" size={14} />
                   </button>
                   <button
                     type="button"
@@ -1245,7 +1491,7 @@ export function VideoEditor({
                       setDirty(true);
                     }}
                   >
-                    →
+                    <StudioIcon name="right" size={14} />
                   </button>
                 </div>
               </div>
@@ -1317,7 +1563,7 @@ export function VideoEditor({
             )}
         </div>
       )}
-      {capture && (
+      {capture && canCapture && (
         <ScreenCapture
           onCapture={(file, duration) => {
             void addFiles([file], duration);

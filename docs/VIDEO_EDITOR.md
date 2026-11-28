@@ -1,6 +1,14 @@
-# Estudio Video · primera versión
+# Pulpo Studio
 
-Entrada en el menú de Generator: **Editor de video**. Desde allí, **Instalar app** abre `/editor-app`, con instrucciones de instalación en Windows/Mac mediante Chrome/Edge. Es una aplicación web instalable (PWA), no un instalador EXE/DMG ni una copia completa de CapCut. Usa el navegador instalado, sin empaquetar otro motor. En Safari de Mac se puede añadir al Dock, pero se recomienda Chrome/Edge para captura/exportación.
+Entrada en el menú de Generator: **Pulpo Studio**. **Instalar app** abre `/editor-app/install`, una guía pública con instalación desde el navegador para Windows, Mac, Android e iPhone/iPad. El botón **Abrir el editor** lleva a `/editor-app`, con la sesión y los permisos creativos existentes. La web y la aplicación instalada comparten la interfaz; no se han creado instaladores EXE/DMG/APK ni publicaciones en App Store/Play Store.
+
+## Interfaz e instalación
+
+Identidad propia de Pulpo Studio: pulpito SVG original, PNG192/512 para instalación y PNG180 para Apple. Se conserva el ID/scope/start_url de la PWA y el namespace/versionado de IndexedDB, sin borrar ni migrar proyectos por cambiar de nombre. Los iconos del manifest usan revisión en su URL para solicitar la nueva identidad.
+
+En computadora, biblioteca, escenario con proporción real, propiedades y línea de tiempo. En celular, botones de herramientas en la parte inferior y paneles bajo demanda, cierre visible/fuera/Escape, foco contenido en el panel y retorno al control que lo abrió. Texto editable16px evita el zoom automático de iOS; campos de tiempo inválidos reabren Ajustes antes de exportar. El selector de archivo permanece montado incluso al elegir Estilo/IA, por lo que Crear mi video sigue funcionando. Filtros de archivos locales y videos de biblioteca con preload=none evitan decodificaciones innecesarias. No se añaden consultas por navegación o edición.
+
+La guía distingue instalación automática de Chrome/Edge y pasos manuales de Android/iOS. En algunos celulares, la app instalada utiliza almacenamiento separado del navegador: instalar primero e importar después, y volver a iniciar sesión si hace falta. Los proyectos no se sincronizan entre equipos. La selección de pantalla/ventana depende de getDisplayMedia y HTTPS; si no existe, se desactiva el control y se indica usar el grabador del teléfono e importar el resultado. No se promete captura directa de pantalla en Android/iOS.
 
 ## Funciones disponibles
 
@@ -18,7 +26,7 @@ Hasta 100 MB por archivo, 200 MB/30 archivos por proyecto, 40 clips y cinco minu
 
 OWNER, SUPERADMIN, ADMIN y USER con el acceso creativo existente; sin acceso para ADVISOR/SUPERVISOR/OBSERVER. El atajo local del menú respeta la visibilidad de Proyectos; no añade identificadores al protocolo de menús compartidos con Mensajería. `/editor-app` revalida sesión y rol en servidor. No toca permisos, publicaciones, campañas, métricas ni tablas de la base de datos.
 
-La PWA usa la sesión del mismo navegador. Necesita conexión para abrir/iniciar sesión; no se cachea HTML autenticado, APIs ni medios privados en el service worker. Al estar abierta, edición y exportación son locales. El worker de IA solo descarga pesos públicos desde Hugging Face; binarios ONNX se sirven del propio sitio por una lista cerrada de cuatro archivos. Se conserva la política CSP y la navegación embebida de Pulpo vigentes, añadiendo medios blob y los destinos del modelo.
+Cada entorno conserva su propia sesión según el navegador y el sistema. Necesita conexión para abrir/iniciar sesión; no se cachea HTML autenticado, APIs ni medios privados en el service worker. Al estar abierta, edición y exportación son locales. El worker de IA solo descarga pesos públicos desde Hugging Face; binarios ONNX se sirven del propio sitio por una lista cerrada de cuatro archivos. Se conserva la política CSP y la navegación embebida de Pulpo vigentes, añadiendo medios blob y los destinos del modelo.
 
 ## Despliegue y verificación
 
@@ -27,3 +35,7 @@ Instalar dependencias desde el lockfile (en instalaciones sin Docker, usar `ONNX
 Pruebas: `npm run test:editor`, `npm test`, `npm run typecheck`, `npm run build`. QA de navegador reproducible en `tests/browser/video-editor.mjs` con Playwright, Chromium, FFmpeg y servidor local de producción. `EDITOR_BASE_URL`, `CHROMIUM_PATH`, `PLAYWRIGHT_MODULE_PATH` permiten adaptar las herramientas. Genera sus propios medios sintéticos; simula identidad/API y el selector de pantalla, conserva lectura/edición/IndexedDB/canvas/codificación reales. No usa credenciales ni contenido productivo. Los detalles de ejecución y límites comprobados figuran en TESTING.md.
 
 No se ha certificado todavía la transcripción real con pesos descargados en este entorno: Hugging Face devuelve CONNECT 403 desde la red de ejecución. No se afirma instalación nativa probada en Windows/macOS ni despliegue del VPS. Esas verificaciones deben realizarse en un equipo con acceso al modelo y al sitio publicado.
+
+## Clonación de voz existente
+
+La consulta adicional del usuario se refiere a clonar su voz, no a reducir ruido. El sistema ya incluye **Ajustes IA → Conexiones → ElevenLabs → Clonar una voz autorizada**, con audio, nombre y consentimiento; servicio/plan y posible verificación del proveedor. Se revisaron la UI y la ruta existentes, sin crear voces ni realizar llamadas facturables. Esta actualización visual no añade narración clonada ni pistas de audio al montaje de Pulpo Studio, ni cambia permisos o claves de ese flujo.

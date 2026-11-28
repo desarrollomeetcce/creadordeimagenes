@@ -512,7 +512,7 @@ export default function Home() {
   const titles: Record<string, string> = {
     "fixed-costs":"Costos fijos",
     projects: "Proyectos",
-    "video-editor": "Editor de video",
+    "video-editor": "Pulpo Studio",
     library: "Biblioteca",
     metaads: "Meta Ads",
     products: "Ventas",
@@ -576,7 +576,7 @@ export default function Home() {
               return assigned || user.role === "OWNER" ? { href: "https://pulpo.agenciamagneto.org" + destination } : null;
             }}
           />
-          {canUseVideoEditor(user) && (user.role==="OWNER" || !Array.isArray(user.menuVisibility) || user.menuVisibility.includes("projects")) && <a className="video-editor-nav" href="/?view=video-editor" aria-current={view==="video-editor"?"page":undefined} title="Editor de video" onClick={e=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate("video-editor");}}><span aria-hidden="true">✂</span><span className="video-editor-nav-label">Editor de video</span></a>}
+          {canUseVideoEditor(user) && (user.role==="OWNER" || !Array.isArray(user.menuVisibility) || user.menuVisibility.includes("projects")) && <a className="video-editor-nav" href="/?view=video-editor" aria-current={view==="video-editor"?"page":undefined} title="Pulpo Studio" onClick={e=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate("video-editor");}}><img src="/editor-app/icon.svg" alt="" width="24" height="24"/><span className="video-editor-nav-label">Pulpo Studio</span></a>}
           <SidebarAccount user={user} view={view} navigate={navigate} logout={() => {
             void api("auth/logout", "POST").then(() => { clearGallerySession(); return reloadUser(); });
           }} />
