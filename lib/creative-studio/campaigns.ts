@@ -39,6 +39,8 @@ import {
   validateCampaignText,
   campaignText,
   campaignDisplayName,
+  adsetDisplayName,
+  hasCampaignBudget,
   minorBudget,
   audienceTargeting,
   whatsappPromotedObject,
@@ -383,6 +385,10 @@ export async function createLaunch(actor: Actor, input: unknown) {
   }
   const { reader: r } = await reader(a.connectionId, false, true);
   const existing = await existingCampaignContext(r, a.id, b.config);
+  if (existing.existingAdset || hasCampaignBudget(
+    existing.existingCampaign?.daily_budget,
+    existing.existingCampaign?.lifetime_budget,
+  )) delete b.config.adsetDailyBudget;
   const pages = await discoverCampaignPages((edge, after) =>
     r.launchRequest(a.id, edge, undefined, undefined, undefined, after),
   );
@@ -419,7 +425,7 @@ export async function createLaunch(actor: Actor, input: unknown) {
     "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(
       " ",
     );
-  if (eu.includes(b.config.country))
+  if (!existing.existingAdset && eu.includes(b.config.country))
     demand(
       b.config.beneficiary.trim() && b.config.payor.trim(),
       "Indica beneficiario y pagador para el país seleccionado.",
@@ -659,7 +665,16 @@ export async function beginLaunch(actor: Actor, id: string, input: unknown) {
   const config = d.config as CampaignConfig;
   if (config.existingCampaignId) {
     const { reader: r } = await reader(a.connectionId, false, true);
-    await existingCampaignContext(r, a.id, config);
+    const { existingCampaign, existingAdset } = await existingCampaignContext(r, a.id, config);
+    if (!existingAdset) {
+      const reviewed = object(object(d.config).existingCampaign);
+      demand(
+        String(existingCampaign?.daily_budget ?? "") === String(reviewed.daily_budget ?? "") &&
+          String(existingCampaign?.lifetime_budget ?? "") === String(reviewed.lifetime_budget ?? ""),
+        "El presupuesto de la campaña cambió en Meta. Prepara el borrador nuevamente.",
+        409,
+      );
+    }
   }
   demand(
     config.targetStatus !== "ACTIVE" || b.confirmSpend,
@@ -809,7 +824,7 @@ async function receiptStep(
             level === "campaign"
               ? campaignDisplayName(item, config)
               : level === "adset"
-                ? `${campaignDisplayName(item, config)} · ${(source.audience ?? 0) + 1}`
+                ? adsetDisplayName(item, config, source.audience!)
                 : `${item.name} · Afiche ${source.image! + 1}`,
           status: o.status,
           effectiveStatus: o.effectiveStatus,
@@ -1044,7 +1059,7 @@ export async function tickLaunch(actor: Actor, id: string) {
     } else if (step.kind === "ADSET") {
       edge = "adsets";
       body = {
-        name: `${campaignDisplayName(item, config)} · ${(step.audience ?? 0) + 1}`,
+        name: adsetDisplayName(item, config, step.audience!),
         campaign_id: resolve(`campaign:${step.campaign}`).id,
         billing_event: "IMPRESSIONS",
         optimization_goal: campaignOptimization(config),
@@ -1063,8 +1078,7 @@ export async function tickLaunch(actor: Actor, id: string) {
           config.savedTargeting?.[step.audience!],
         ),
         ...(config.existingCampaignId &&
-        !Number(config.existingCampaign?.daily_budget) &&
-        !Number(config.existingCampaign?.lifetime_budget)
+        !hasCampaignBudget(config.existingCampaign?.daily_budget, config.existingCampaign?.lifetime_budget)
           ? {
               daily_budget: config.minorAdsetBudget,
               bid_strategy: "LOWEST_COST_WITHOUT_CAP",
@@ -1311,10 +1325,11 @@ export async function tickLaunch(actor: Actor, id: string) {
       demand(
         result.objective === campaignObjective(config) &&
           (config.existingCampaignId
-            ? String(result.daily_budget ?? "") ===
+            ? !!(config.existingAdsetId || config.existingAdsetIds?.length) ||
+              (String(result.daily_budget ?? "") ===
                 String(config.existingCampaign?.daily_budget ?? "") &&
-              String(result.lifetime_budget ?? "") ===
-                String(config.existingCampaign?.lifetime_budget ?? "")
+               String(result.lifetime_budget ?? "") ===
+                String(config.existingCampaign?.lifetime_budget ?? ""))
             : Number(result.daily_budget) === config.minorBudget) &&
           result.status ===
             (config.existingCampaignId || step.kind === "VERIFY_LIVE"

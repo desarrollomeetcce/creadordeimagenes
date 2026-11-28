@@ -134,6 +134,12 @@ export const campaignConfigSchema = z
       });
   });
 export type CampaignConfig = z.infer<typeof campaignConfigSchema>;
+
+export function hasCampaignBudget(daily: unknown, lifetime: unknown) {
+  return [daily, lifetime].some((value) =>
+    (typeof value === "string" || typeof value === "number") && Number(value) > 0,
+  );
+}
 export type CampaignItem = {
   subproductId: string;
   name: string;
@@ -693,6 +699,12 @@ export function campaignDisplayName(item: CampaignItem, c: CampaignConfig) {
     item,
     c,
   );
+}
+
+export function adsetDisplayName(item: CampaignItem, config: CampaignConfig, audience: number) {
+  return config.existingCampaignId
+    ? config.audiences[audience].name
+    : `${campaignDisplayName(item, config)} · ${audience + 1}`;
 }
 
 export function requiresMetaPayer(country: string) {

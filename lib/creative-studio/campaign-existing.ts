@@ -6,6 +6,7 @@ import type { MetaReader } from "../meta-ads/provider";
 import {
   campaignDestination,
   campaignObjective,
+  hasCampaignBudget,
   type CampaignConfig,
 } from "./campaign-policy";
 import type { Actor } from "./service";
@@ -15,6 +16,25 @@ const campaignFields =
   "id,name,account_id,objective,status,effective_status,daily_budget,lifetime_budget,special_ad_categories";
 const adsetFields =
   "id,name,account_id,campaign_id,status,effective_status,destination_type,optimization_goal,daily_budget,lifetime_budget,targeting,promoted_object,placement_soft_opt_out";
+
+function existingAdsetCountry(targeting: unknown): string | null {
+  const geo = (targeting as { geo_locations?: Record<string, unknown> } | null)
+    ?.geo_locations;
+  const locations = (field: string) =>
+    Array.isArray(geo?.[field]) ? geo[field] : [];
+  const countries = new Set(
+    [
+      ...locations("countries"),
+      ...[...locations("cities"), ...locations("regions")].map(
+        (place) => place?.country,
+      ),
+    ].filter(
+      (value): value is string =>
+        typeof value === "string" && /^[A-Z]{2}$/.test(value),
+    ),
+  );
+  return countries.size === 1 ? [...countries][0] : null;
+}
 export async function existingCampaignContext(
   r: MetaReader,
   accountId: string,
@@ -60,8 +80,7 @@ export async function existingCampaignContext(
     (config.existingAdsetId ? [config.existingAdsetId] : []);
   if (!ids.length) {
     demand(
-      Number(campaign.daily_budget) > 0 ||
-        Number(campaign.lifetime_budget) > 0 ||
+      hasCampaignBudget(campaign.daily_budget, campaign.lifetime_budget) ||
         !!config.adsetDailyBudget,
       "Esta campaña usa presupuesto por conjunto. Indica el presupuesto de los nuevos conjuntos.",
       409,
@@ -95,16 +114,8 @@ export async function existingCampaignContext(
       "El destino no coincide con el conjunto seleccionado.",
       409,
     );
-    const geo = adset.targeting?.geo_locations ?? {};
-    const countries = new Set<string>(
-      [
-        ...(geo.countries ?? []),
-        ...(geo.cities ?? []).map((l: any) => l.country),
-        ...(geo.regions ?? []).map((l: any) => l.country),
-      ].filter(Boolean),
-    );
     demand(
-      countries.size === 1 && countries.has(config.country),
+      existingAdsetCountry(adset.targeting) === config.country,
       "El país del conjunto no coincide o no se puede verificar. Selecciona otro conjunto.",
       409,
     );
@@ -178,16 +189,21 @@ export async function searchCampaignParents(
           ? ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC"].includes(
               v.objective,
             )
-          : ["WHATSAPP", "ON_AD", "WEBSITE"].includes(v.destination_type),
+          : v.destination_type === "WEBSITE" ||
+            (["WHATSAPP", "ON_AD"].includes(v.destination_type) &&
+              !!v.promoted_object?.page_id),
       campaignId: v.campaign_id,
-      dailyBudget: typeof v.daily_budget === "string" ? v.daily_budget : null,
-      lifetimeBudget:
-        typeof v.lifetime_budget === "string" ? v.lifetime_budget : null,
+      dailyBudget: v.daily_budget ?? null,
+      lifetimeBudget: v.lifetime_budget ?? null,
       specialCategories: v.special_ad_categories ?? [],
       destination: v.destination_type,
       optimizationGoal: v.optimization_goal,
       targeting: b.kind === "adsets" ? v.targeting : undefined,
-      pageId: v.promoted_object?.page_id,
+      country:
+        b.kind === "adsets" ? existingAdsetCountry(v.targeting) : undefined,
+      pageId: v.promoted_object?.page_id
+        ? String(v.promoted_object.page_id)
+        : undefined,
       placementSoftOptOut: v.placement_soft_opt_out,
     })),
     after: result.after ?? null,

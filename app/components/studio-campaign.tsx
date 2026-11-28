@@ -27,6 +27,7 @@ import {
   requiresMetaPayer,
   imageDistribution,
   launchSummary,
+  hasCampaignBudget,
   campaignConfigSchema,
   validateCampaignDestination,
   validateCampaignText,
@@ -378,6 +379,12 @@ export function StudioCampaign({
       });
     return () => controller.abort();
   }, [form.objective, form.pageId, form.accountId]);
+  const adsOnly = !!form.existingAdsetId || !!form.existingAdsetIds?.length;
+  const reviewAdsOnly = !!draft?.config.existingAdsetId || !!draft?.config.existingAdsetIds?.length;
+  const adMode = adsOnly ? "TRADITIONAL" : mode;
+  const fixedPageId = adsOnly && selectedAdsets[0]?.pageId;
+  const campaignBudget = hasCampaignBudget(selectedCampaign?.dailyBudget, selectedCampaign?.lifetimeBudget);
+  const newAudiences = useRef<CampaignConfig["audiences"] | null>(null);
   const effectiveAiFields = {
     ...aiFields,
     audiences:
@@ -418,6 +425,9 @@ export function StudioCampaign({
     setError("");
     setAiRequest(null);
     setAiProposal(null);
+    setSelectedCampaign(undefined);
+    setSelectedAdsets([]);
+    newAudiences.current = null;
     setForm({ ...initial, ...onlyConfig(template ?? initial), country });
   }, [categoryId]);
   const lastCountry = useRef(country);
@@ -428,12 +438,19 @@ export function StudioCampaign({
   useEffect(() => {
     if (lastCountry.current !== country) {
       lastCountry.current = country;
+      setSelectedAdsets([]);
+      newAudiences.current = null;
       setForm((f) => ({
         ...initial,
         ...onlyConfig(template ?? initial),
         accountId: f.accountId,
         pageId: f.pageId,
         whatsapp: f.whatsapp,
+        ...(f.existingCampaignId ? {
+          existingCampaignId: f.existingCampaignId,
+          objective: f.objective,
+          specialCategory: f.specialCategory,
+        } : {}),
         country,
       }));
       setDraft(null);
@@ -536,17 +553,12 @@ export function StudioCampaign({
           accountId: form.accountId,
           audiences: current.audiences ?? [],
         }));
-        setForm((f) =>
-          f.pageId && !r.pages.some((p: any) => p.id === f.pageId)
-            ? { ...f, pageId: "" }
-            : f,
-        );
-        if (r.pages.length === 1)
-          setForm((f) => ({
-            ...f,
-            pageId: r.pages[0].id,
-            whatsapp: f.whatsapp || r.pages[0].whatsapp,
-          }));
+        setForm((f) => {
+          if (f.existingAdsetId || f.existingAdsetIds?.length) return f;
+          if (r.pages.some((p: any) => p.id === f.pageId)) return f;
+          const page = r.pages.length === 1 ? r.pages[0] : undefined;
+          return { ...f, pageId: page?.id ?? "", whatsapp: page?.whatsapp ?? "" };
+        });
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
@@ -711,7 +723,6 @@ export function StudioCampaign({
       setSelectedCampaign(undefined);
       setSelectedAdsets([]);
     }
-    if (key === "pageId") setSelectedAdsets([]);
     setForm((f) => ({
       ...f,
       [key]: value,
@@ -726,11 +737,7 @@ export function StudioCampaign({
           }
         : {}),
       ...(key === "pageId"
-        ? {
-            leadFormId: "",
-            existingAdsetId: undefined,
-            existingAdsetIds: undefined,
-          }
+        ? { leadFormId: "" }
         : {}),
       ...(key === "specialCategory" && value !== "NONE"
         ? {
@@ -887,8 +894,22 @@ export function StudioCampaign({
   }
   function chooseCampaign(rows: CampaignParentOption[]) {
     const selected = rows[0];
+    if (selected && selected.id === form.existingCampaignId) return;
     setSelectedCampaign(selected);
     setSelectedAdsets([]);
+    const audiences = adsOnly ? (newAudiences.current ?? initial.audiences) : form.audiences;
+    newAudiences.current = null;
+    if (!selected) {
+      applyConfig({
+        existingCampaignId: undefined,
+        existingAdsetId: undefined,
+        existingAdsetIds: undefined,
+        adsetDailyBudget: undefined,
+        audiences,
+        distribution: {},
+      });
+      return;
+    }
     const objective =
       selected.objective === "OUTCOME_LEADS"
         ? "LEADS_WHATSAPP"
@@ -899,6 +920,8 @@ export function StudioCampaign({
       existingCampaignId: selected.id,
       existingAdsetId: undefined,
       existingAdsetIds: undefined,
+      adsetDailyBudget: undefined,
+      audiences: form.existingCampaignId ? audiences : audiences.slice(0, 1),
       objective,
       specialCategory: (selected.specialCategories?.[0] ??
         "NONE") as CampaignConfig["specialCategory"],
@@ -909,9 +932,16 @@ export function StudioCampaign({
   function chooseAdsets(rows: CampaignParentOption[]) {
     setSelectedAdsets(rows);
     if (!rows.length) {
-      applyConfig({ existingAdsetIds: undefined, existingAdsetId: undefined });
+      applyConfig({
+        existingAdsetIds: undefined,
+        existingAdsetId: undefined,
+        audiences: newAudiences.current ?? initial.audiences,
+        distribution: {},
+      });
+      newAudiences.current = null;
       return;
     }
+    if (!adsOnly) newAudiences.current = form.audiences;
     const objective =
       rows[0].destination === "ON_AD"
         ? "LEADS"
@@ -923,26 +953,26 @@ export function StudioCampaign({
     applyConfig({
       existingAdsetId: undefined,
       existingAdsetIds: rows.map((r) => r.id),
+      ...(rows[0].pageId && rows[0].pageId !== form.pageId
+        ? { pageId: rows[0].pageId, whatsapp: "", leadFormId: "" }
+        : {}),
+      adsetDailyBudget: undefined,
       objective,
       conversation:
         objective === "LEADS" || objective === "TRAFFIC"
           ? undefined
           : form.conversation,
       audiences: rows.map((r) => ({
-        name: r.name,
-        ageMin: Number(r.targeting?.age_min ?? 18),
-        ageMax: Number(r.targeting?.age_max ?? 65),
-        gender:
-          r.targeting?.genders?.[0] === 1
-            ? "MEN"
-            : r.targeting?.genders?.[0] === 2
-              ? "WOMEN"
-              : "ALL",
+        name: r.name.slice(0, 100),
+        ageMin: 18,
+        ageMax: 65,
+        gender: "ALL",
         strictAge: false,
       })),
       distribution: {},
     });
-    setAiFields((f: any) => ({ ...f, audiences: false }));
+    adConfiguration.setEditing(true);
+    stages.current.ads?.setAttribute("open", "");
   }
   const leavingBlocked =
     busy || aiBusy || (draft?.status === "PUBLISHING" && !halted);
@@ -1136,11 +1166,11 @@ export function StudioCampaign({
             "existingAdsetId",
             "existingAdsetIds",
           ].includes(root)
-        ? "audiences"
+        ? adsOnly ? "ads" : "audiences"
         : ["beneficiary", "payor", "specialCategory"].includes(root)
           ? "legal"
           : ["body", "headline", "description", "conversation"].includes(root)
-            ? mode === "AI"
+            ? adMode === "AI"
               ? "ai"
               : "ads"
             : root === "ai"
@@ -1303,7 +1333,7 @@ export function StudioCampaign({
     setFieldProblems([]);
     try {
       if (
-        mode === "AI" &&
+        adMode === "AI" &&
         Object.values(effectiveAiFields).some(Boolean) &&
         aiCompletion !== aiSelectionKey
       )
@@ -1326,6 +1356,13 @@ export function StudioCampaign({
           {
             field: "dailyBudget",
             message: "Indica un presupuesto mayor que cero.",
+          },
+        ]);
+      if (selectedCampaign && !adsOnly && !campaignBudget && !checked.data.adsetDailyBudget)
+        throw new StudioRequestError("Indica el presupuesto por conjunto.", [
+          {
+            field: "adsetDailyBudget",
+            message: "Esta campaña usa presupuesto por conjunto. Indica un monto diario mayor que cero.",
           },
         ]);
       if (!items.length)
@@ -1415,6 +1452,45 @@ export function StudioCampaign({
       setBusy(false);
     }
   }
+  const destinationFields = (
+    <>
+      {form.objective === "TRAFFIC" && (
+        <label>
+          Página web de destino
+          <input
+            aria-label="Página web de destino"
+            type="url"
+            placeholder="https://…"
+            value={form.website}
+            onChange={(e) => update("website", e.target.value)}
+          />
+        </label>
+      )}
+      {form.objective === "LEADS" && (
+        <label>
+          Formulario de esta página
+          <select
+            aria-label="Formulario de clientes potenciales"
+            disabled={leadLoading}
+            value={form.leadFormId}
+            onChange={(e) => update("leadFormId", e.target.value)}
+          >
+            <option value="">
+              {leadLoading
+                ? "Consultando formularios…"
+                : "Selecciona un formulario activo"}
+            </option>
+            {leadForms.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+          {leadError && <small role="status">{leadError}</small>}
+        </label>
+      )}
+    </>
+  );
   return (
     <aside
       ref={validationRoot}
@@ -1521,7 +1597,7 @@ export function StudioCampaign({
                 </button>
               ))}
           </div>
-          <StudioPagePicker
+          {!fixedPageId && <StudioPagePicker
             key={form.accountId}
             pinScope={userId + ":" + form.accountId}
             onRefresh={refreshPages}
@@ -1538,9 +1614,9 @@ export function StudioCampaign({
                 setForm((f) => ({ ...f, whatsapp: "" }));
               }
             }}
-          />
-          {form.pageId && <small className="studio-page-whatsapp" role="status">{phoneNumber ? `WhatsApp vinculado: ${phoneNumber}` : phone?.scope === phoneScope && phone.unavailable ? "Meta no compartió el WhatsApp vinculado. Se usará el predeterminado de la página si Meta lo permite; comprueba su vinculación y permisos en Meta." : "Consultando el WhatsApp vinculado a la página…"}</small>}
-          {resources.pageCached && resources.pageSavedAt && (
+          />}
+          {!adsOnly && form.pageId && <small className="studio-page-whatsapp" role="status">{phoneNumber ? `WhatsApp vinculado: ${phoneNumber}` : phone?.scope === phoneScope && phone.unavailable ? "Meta no compartió el WhatsApp vinculado. Se usará el predeterminado de la página si Meta lo permite; comprueba su vinculación y permisos en Meta." : "Consultando el WhatsApp vinculado a la página…"}</small>}
+          {!adsOnly && resources.pageCached && resources.pageSavedAt && (
             <small className="studio-pages-saved">
               Páginas guardadas ·{" "}
               {new Date(resources.pageSavedAt).toLocaleString("es-PE", {
@@ -1627,7 +1703,30 @@ export function StudioCampaign({
                 <a href="?view=metaads">Revisar conexión Meta</a>
               </div>
             )}
-          {onCountryChange && (
+          <div className="studio-parent-destinations" data-campaign-field="destination">
+            <StudioCampaignParentPicker
+              kind="campaigns"
+              accountId={form.accountId}
+              selected={selectedCampaign ? [selectedCampaign] : []}
+              disabled={locked}
+              onSelect={(rows) => {
+                campaignConfiguration.clear();
+                chooseCampaign(rows);
+              }}
+            />
+            {form.existingCampaignId && (
+              <StudioCampaignParentPicker
+                kind="adsets"
+                accountId={form.accountId}
+                campaignId={form.existingCampaignId}
+                country={country}
+                selected={selectedAdsets}
+                disabled={locked || countryBusy}
+                onSelect={chooseAdsets}
+              />
+            )}
+          </div>
+          {!adsOnly && onCountryChange && (
             <label>
               Lugar · país
               <SheetSearchSelect
@@ -1650,7 +1749,7 @@ export function StudioCampaign({
             </p>
           )}
         </section>
-        <section className="studio-preparation-data">
+        {!adsOnly && <section className="studio-preparation-data">
           <div className="studio-budget">
             {!form.existingCampaignId ? (
               <label>
@@ -1667,10 +1766,7 @@ export function StudioCampaign({
                   }
                 />
               </label>
-            ) : !form.existingAdsetId &&
-              !form.existingAdsetIds?.length &&
-              !Number(selectedCampaign?.dailyBudget) &&
-              !Number(selectedCampaign?.lifetimeBudget) ? (
+            ) : !campaignBudget ? (
               <label>
                 Presupuesto diario por conjunto nuevo <span>{currency}</span>
                 <input
@@ -1694,31 +1790,23 @@ export function StudioCampaign({
               </div>
             )}
           </div>
-        </section>
-        <StudioCampaignParentPicker
-          kind="campaigns"
-          configurationSelected={!!campaignConfiguration.selected}
-          trailing={<NamedConfigurationPicker model={campaignConfiguration} />}
-          accountId={form.accountId}
-          selected={selectedCampaign ? [selectedCampaign] : []}
-          disabled={locked}
-          onSelect={(rows) => {
-            campaignConfiguration.clear();
-            chooseCampaign(rows);
-          }}
-          onCreate={() => {
-            campaignConfiguration.clear();
-            setSelectedCampaign(undefined);
-            setSelectedAdsets([]);
-            applyConfig({
-              existingCampaignId: undefined,
-              existingAdsetId: undefined,
-              existingAdsetIds: undefined,
-              distribution: {},
-            });
-          }}
-        />
-        <details
+        </section>}
+        {!adsOnly && !form.existingCampaignId && (
+          <div className="studio-choice-switch has-configuration">
+            <button
+              type="button"
+              aria-pressed={!campaignConfiguration.selected}
+              onClick={() => {
+                campaignConfiguration.clear();
+                stages.current.campaign?.setAttribute("open", "");
+              }}
+            >
+              ＋ Crear campaña
+            </button>
+            <NamedConfigurationPicker model={campaignConfiguration} />
+          </div>
+        )}
+        {!adsOnly && <details
           className="studio-campaign-stage stage-campaign"
           data-campaign-field="campaign"
           hidden={campaignConfiguration.collapsed}
@@ -1730,10 +1818,10 @@ export function StudioCampaign({
           <summary>
             <span className="studio-stage-number">01</span>
             <span>
-              <strong>Campaña</strong>
+              <strong>{form.existingCampaignId ? "Nuevos conjuntos de anuncios" : "Campaña"}</strong>
               <small>
                 {form.existingCampaignId
-                  ? "Campaña existente"
+                  ? "Cantidad y destino de los conjuntos nuevos"
                   : "Nombre y objetivo"}
               </small>
             </span>
@@ -1764,7 +1852,7 @@ export function StudioCampaign({
               />
             </label>
 
-            <label>
+            {!form.existingCampaignId && <label>
               Nombre de campaña
               <input
                 aria-label="Nombre de campaña"
@@ -1788,7 +1876,7 @@ export function StudioCampaign({
                   )}
                 </small>
               )}
-            </label>
+            </label>}
             <label>
               Objetivo de campaña
               <select
@@ -1819,44 +1907,10 @@ export function StudioCampaign({
                 <option value="TRAFFIC">Visitas a tu página web</option>
               </select>
             </label>
-            {form.objective === "TRAFFIC" && (
-              <label>
-                Página web de destino
-                <input
-                  aria-label="Página web de destino"
-                  type="url"
-                  placeholder="https://…"
-                  value={form.website}
-                  onChange={(e) => update("website", e.target.value)}
-                />
-              </label>
-            )}
-            {form.objective === "LEADS" && (
-              <label>
-                Formulario de esta página
-                <select
-                  aria-label="Formulario de clientes potenciales"
-                  disabled={leadLoading}
-                  value={form.leadFormId}
-                  onChange={(e) => update("leadFormId", e.target.value)}
-                >
-                  <option value="">
-                    {leadLoading
-                      ? "Consultando formularios…"
-                      : "Selecciona un formulario activo"}
-                  </option>
-                  {leadForms.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-                {leadError && <small role="status">{leadError}</small>}
-              </label>
-            )}
+            {destinationFields}
           </div>
-        </details>
-        <details
+        </details>}
+        {!adsOnly && <details
           className="studio-campaign-stage stage-placements"
           data-campaign-field="placements"
           hidden={campaignConfiguration.collapsed}
@@ -1898,9 +1952,9 @@ export function StudioCampaign({
               />
             )}
           </div>
-        </details>
-        <NamedConfigurationSave model={campaignConfiguration} />
-        <section
+        </details>}
+        {!form.existingCampaignId && <NamedConfigurationSave model={campaignConfiguration} />}
+        {!adsOnly && <section
           className="studio-campaign-method"
           data-campaign-field="ai"
           aria-label="Método de preparación"
@@ -2056,10 +2110,11 @@ export function StudioCampaign({
               {aiNotice && <small role="status">{aiNotice}</small>}
             </section>
           )}
-        </section>
-        <details
+        </section>}
+        {!adsOnly && <details
           className="studio-campaign-stage stage-audiences"
           data-campaign-field="audiences"
+          open={!!form.existingCampaignId || undefined}
           ref={(el) => {
             stages.current.audiences = el;
           }}
@@ -2067,7 +2122,7 @@ export function StudioCampaign({
           <summary>
             <span className="studio-stage-number">03</span>
             <span>
-              <strong>Públicos</strong>
+              <strong>{form.existingCampaignId ? "Conjuntos y públicos" : "Públicos"}</strong>
               <small>
                 {form.audiences.length}{" "}
                 {form.existingAdsetId || form.existingAdsetIds?.length
@@ -2078,25 +2133,6 @@ export function StudioCampaign({
             <span className="studio-stage-caret">⌄</span>
           </summary>
           <div className="studio-stage-body">
-            {form.existingCampaignId && (
-              <StudioCampaignParentPicker
-                kind="adsets"
-                accountId={form.accountId}
-                campaignId={form.existingCampaignId}
-                selected={selectedAdsets}
-                disabled={locked}
-                onSelect={chooseAdsets}
-                onCreate={() => {
-                  setSelectedAdsets([]);
-                  applyConfig({
-                    existingAdsetId: undefined,
-                    existingAdsetIds: undefined,
-                    distribution: {},
-                  });
-                }}
-              />
-            )}
-
             <section className="studio-adset-distribution">
               <strong>Anuncios por público</strong>
               <small>
@@ -2232,13 +2268,14 @@ export function StudioCampaign({
               </div>
             )}
           </div>
-        </details>
+        </details>}
 
         <NamedConfigurationPicker model={adConfiguration} />
         <details
           className="studio-campaign-stage stage-ads"
           data-campaign-field="ads"
           hidden={adConfiguration.collapsed}
+          open={adsOnly || undefined}
           ref={(el) => {
             stages.current.ads = el;
           }}
@@ -2255,6 +2292,14 @@ export function StudioCampaign({
             <span className="studio-stage-caret">⌄</span>
           </summary>
           <div className="studio-stage-body">
+            {adsOnly && (
+              <>
+                <small>
+                  {countryName(country)}{selectedPage ? " · " + selectedPage.name : ""} · Se conserva el público y el presupuesto del conjunto.
+                </small>
+                {destinationFields}
+              </>
+            )}
             <label className="studio-check studio-multi-advertiser">
               <input
                 aria-label="Multianunciante"
@@ -2264,7 +2309,7 @@ export function StudioCampaign({
               />
               Multianunciante
             </label>
-            {!(mode === "AI" && aiFields.body) && (
+            {!(adMode === "AI" && aiFields.body) && (
               <>
                 {" "}
                 <label>
@@ -2279,7 +2324,7 @@ export function StudioCampaign({
                 </label>
               </>
             )}
-            {!(mode === "AI" && aiFields.headline) && (
+            {!(adMode === "AI" && aiFields.headline) && (
               <>
                 {" "}
                 <div className="studio-field-pair">
@@ -2297,7 +2342,7 @@ export function StudioCampaign({
                 </small>
               </>
             )}
-            {!(mode === "AI" && aiFields.description) && (
+            {!(adMode === "AI" && aiFields.description) && (
               <>
                 {" "}
                 <label>
@@ -2313,7 +2358,7 @@ export function StudioCampaign({
               </>
             )}
             {["WHATSAPP", "LEADS_WHATSAPP"].includes(form.objective) &&
-              !(mode === "AI" && aiFields.conversation) && (
+              !(adMode === "AI" && aiFields.conversation) && (
                 <StudioConversationEditor
                   categoryId={categoryId}
                   value={form.conversation}
@@ -2340,7 +2385,7 @@ export function StudioCampaign({
             <NamedConfigurationSave model={adConfiguration} />
           </div>
         </details>
-        <details className="studio-legal-options" data-campaign-field="legal">
+        {!adsOnly && <details className="studio-legal-options" data-campaign-field="legal">
           <summary>Configuración legal</summary>
           <label>
             Categoría publicitaria
@@ -2378,7 +2423,7 @@ export function StudioCampaign({
               </label>
             </>
           )}
-        </details>
+        </details>}
         <label className="studio-publish-state">
           Al publicar
           <select
@@ -2386,7 +2431,7 @@ export function StudioCampaign({
             value={form.targetStatus}
             onChange={(e) => update("targetStatus", e.target.value)}
           >
-            <option value="PAUSED">Crear pausadas para revisar</option>
+            <option value="PAUSED">{adsOnly ? "Crear anuncios pausados para revisar" : "Crear pausadas para revisar"}</option>
             <option value="ACTIVE">Activar y enviar a revisión de Meta</option>
           </select>
         </label>
@@ -2571,8 +2616,9 @@ export function StudioCampaign({
             : "↗ Revisar y publicar"}
         </button>
         <small>
-          {summary.campaigns} campaña{summary.campaigns !== 1 ? "s" : ""} ·{" "}
-          {summary.adsets} conjuntos · {summary.ads} anuncios
+          {adsOnly
+            ? `${summary.ads} anuncios para ${summary.adsets === 1 ? "el conjunto seleccionado" : "los conjuntos seleccionados"}`
+            : `${summary.campaigns} ${summary.campaigns === 1 ? "campaña" : "campañas"} · ${summary.adsets} conjuntos · ${summary.ads} anuncios`}
         </small>
       </footer>
       <StudioRestore pane="campaign" />
@@ -2591,7 +2637,7 @@ export function StudioCampaign({
                 TODO LISTO PARA TU REVISIÓN
               </span>
               <h2>
-                {draft.summary.campaigns} campañas ·{" "}
+                {reviewAdsOnly ? `${draft.summary.ads} anuncios nuevos` : `${draft.summary.campaigns} ${draft.summary.campaigns === 1 ? "campaña" : "campañas"}`} ·{" "}
                 {draft.config.objective === "LEADS"
                   ? "Clientes potenciales"
                   : draft.config.objective === "TRAFFIC"
@@ -2614,7 +2660,7 @@ export function StudioCampaign({
               {account?.name} · {countryName(draft.config.country)}
             </span>
             <strong>
-              {draft.config.existingCampaignId
+              {draft.config.existingCampaignId && !draft.config.adsetDailyBudget
                 ? "Se conserva el presupuesto existente"
                 : money(draft.summary.dailyTotal) + " / día"}
             </strong>
@@ -2712,9 +2758,13 @@ export function StudioCampaign({
             </section>
           ))}
           <p>
-            {draft.config.targetStatus === "ACTIVE"
-              ? "Meta recibirá las campañas activas para su revisión y podrá gastar el presupuesto indicado."
-              : "Las campañas se crearán pausadas, sin activar la entrega."}
+            {reviewAdsOnly
+              ? draft.config.targetStatus === "ACTIVE"
+                ? "Los anuncios nuevos se enviarán a revisión y podrán generar gasto con el presupuesto vigente."
+                : "Los anuncios nuevos se crearán pausados en el conjunto seleccionado."
+              : draft.config.targetStatus === "ACTIVE"
+                ? "Meta recibirá los elementos nuevos activos para su revisión y podrá gastar el presupuesto indicado."
+                : "Los elementos nuevos se crearán pausados, sin activar la entrega."}
           </p>
           {draft.config.targetStatus === "ACTIVE" && (
             <label className="studio-check">
@@ -2723,7 +2773,7 @@ export function StudioCampaign({
                 checked={spend}
                 onChange={(e) => setSpend(e.target.checked)}
               />
-              Autorizo publicar activas con este presupuesto diario.
+              {reviewAdsOnly ? "Autorizo activar los anuncios nuevos con el presupuesto vigente." : "Autorizo publicar con el presupuesto indicado."}
             </label>
           )}
           <footer>

@@ -8,6 +8,7 @@ import {
   validateCampaignDestination,
   campaignObjective,
   campaignDestination,
+  adsetDisplayName,
 } from "../lib/creative-studio/campaign-policy";
 import {
   reusableCampaignSettings,
@@ -100,6 +101,7 @@ test("New adsets under an existing campaign preserve that parent and require ind
   assert.equal(plan.filter((s) => s.kind === "ADSET" && !s.existing).length, 2);
   assert(plan.find((s) => s.kind === "CAMPAIGN")?.existing);
   assert.equal(launchSummary([item], c).dailyTotal, 20);
+  assert.equal(adsetDisplayName(item, c, 1), "B");
   const parent = {
     id: "789",
     account_id: "123",
@@ -116,6 +118,23 @@ test("New adsets under an existing campaign preserve that parent and require ind
     /presupuesto/,
   );
   await assert.rejects(() => existingCampaignContext(r, "999", c), /cuenta/);
+  const noAdsetBudget = { ...c, adsetDailyBudget: undefined };
+  for (const budget of [{ daily_budget: 2000 }, { lifetime_budget: "2000" }]) {
+    const budgeted = { launchRequest: async () => ({ ...parent, ...budget }) } as any;
+    await existingCampaignContext(budgeted, "123", noAdsetBudget);
+  }
+});
+test("An existing active adset keeps its parent, page and country with no additional adset budget", async () => {
+  const c = config({ existingCampaignId: "789", existingAdsetIds: ["801"], audiences: [{ name: "Activo" }] });
+  const campaign = { id: "789", account_id: "123", objective: "OUTCOME_ENGAGEMENT", status: "ACTIVE", effective_status: "ACTIVE", special_ad_categories: [] };
+  const adset = { id: "801", account_id: "123", campaign_id: "789", status: "ACTIVE", effective_status: "ACTIVE", destination_type: "WHATSAPP", targeting: { geo_locations: { regions: [{ country: "CO" }] } }, promoted_object: { page_id: "456" } };
+  const r = { launchRequest: async (_account: string, edge: string) => edge === "object" ? campaign : { "801": adset } } as any;
+  assert.equal((await existingCampaignContext(r, "123", c)).existingAdset?.id, "801");
+  await assert.rejects(() => existingCampaignContext(r, "123", { ...c, country: "PE" }), /país/);
+  await assert.rejects(() => existingCampaignContext(r, "123", { ...c, pageId: "999" }), /página/);
+  const plan = launchPlan([item], true, c);
+  assert(plan.filter((step) => ["CAMPAIGN", "ADSET"].includes(step.kind)).every((step) => step.existing && step.state === "DONE"));
+  assert(plan.filter((step) => step.kind === "ACTIVATE").every((step) => step.target?.startsWith("ad:")));
 });
 test("Real targeting fields carry manual interests, custom audiences, city, language and placement IDs", () => {
   const c = config({
