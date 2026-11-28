@@ -1,0 +1,29 @@
+# Estudio Video · primera versión
+
+Entrada en el menú de Generator: **Editor de video**. Desde allí, **Instalar app** abre `/editor-app`, con instrucciones de instalación en Windows/Mac mediante Chrome/Edge. Es una aplicación web instalable (PWA), no un instalador EXE/DMG ni una copia completa de CapCut. Usa el navegador instalado, sin empaquetar otro motor. En Safari de Mac se puede añadir al Dock, pero se recomienda Chrome/Edge para captura/exportación.
+
+## Funciones disponibles
+
+- Biblioteca local de videos MP4/MOV/WebM e imágenes PNG/JPEG/WebP. Vista previa, formatos Reels 9:16, horizontal 16:9 y cuadrado; títulos, luz/color, volumen, recortes, división y orden de clips.
+- Captura explícita con el selector de pantalla/ventana/pestaña del navegador; vista previa y área rectangular por arrastre o porcentajes. Fotografía PNG o grabación con el audio que comparta el sistema. No se captura en segundo plano sin consentimiento. Cancelar/cerrar termina las pistas. No incluye micrófono ni grabación simultánea de varios monitores.
+- Exportación local HD con audio y subtítulos incrustados, MP4 si el navegador permite codificarlo, WebM en los demás. Codificación en tiempo real: exportar un minuto tarda aproximadamente un minuto, según el equipo. WebM recibe metadatos de duración para permitir reimportación y búsqueda.
+- Guardar/Abrir una copia de proyecto por usuario en IndexedDB, con archivos y edición. No hay autoguardado en servidor. Aviso al salir con cambios u operaciones en curso; copia borrable sin eliminar el montaje abierto. El almacenamiento depende del perfil del navegador y de su cuota; no protege contra otro usuario que controle ese mismo perfil.
+- Subtítulos mediante Whisper tiny multilingüe cuantizado con Transformers.js/ONNX, únicamente tras aceptar la descarga del modelo y pulsar Generar. Procesamiento en un Web Worker local; audio/video no se envía a una API. Modelo y runtime se cargan bajo demanda, no al entrar al módulo. Revisión/edición de texto y descarga SRT con tiempos adaptados al montaje.
+- Clips sugeridos por límites de frases de la transcripción IA. Son cortes revisables de unos 30 segundos; no son un análisis semántico de momentos virales ni prometen rendimiento publicitario. Cada incorporación al montaje es explícita. También se puede exportar cada sugerencia como video independiente, sin cambiar el montaje, o exportar solo el clip seleccionado desde Ajustar clip.
+- La creación generativa de imágenes utiliza Proyectos mediante un acceso separado. Los estilos del editor son filtros locales, no una regeneración IA de fotografías.
+
+## Límites y acceso
+
+Hasta 100 MB por archivo, 200 MB/30 archivos por proyecto, 40 clips y cinco minutos de montaje/grabación/video fuente. La transcripción admite dos minutos por tramo, tres idiomas (español, inglés, portugués) y requiere aproximadamente 80 MB de descarga inicial; el navegador puede conservar el modelo. La primera preparación puede tardar y el uso depende de CPU/memoria. No hay llamadas facturables ni cambios de proveedor/modelo en otras áreas.
+
+OWNER, SUPERADMIN, ADMIN y USER con el acceso creativo existente; sin acceso para ADVISOR/SUPERVISOR/OBSERVER. El atajo local del menú respeta la visibilidad de Proyectos; no añade identificadores al protocolo de menús compartidos con Mensajería. `/editor-app` revalida sesión y rol en servidor. No toca permisos, publicaciones, campañas, métricas ni tablas de la base de datos.
+
+La PWA usa la sesión del mismo navegador. Necesita conexión para abrir/iniciar sesión; no se cachea HTML autenticado, APIs ni medios privados en el service worker. Al estar abierta, edición y exportación son locales. El worker de IA solo descarga pesos públicos desde Hugging Face; binarios ONNX se sirven del propio sitio por una lista cerrada de cuatro archivos. Se conserva la política CSP y la navegación embebida de Pulpo vigentes, añadiendo medios blob y los destinos del modelo.
+
+## Despliegue y verificación
+
+Instalar dependencias desde el lockfile (en instalaciones sin Docker, usar `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci` para evitar descargar CUDA que este módulo no usa) y reconstruir web/worker mediante el procedimiento habitual de VPS. No requiere migración ni variables nuevas. No basta con actualizar el navegador si el servidor sigue ejecutando una compilación anterior. Los instaladores de navegador requieren HTTPS (localhost permitido en QA) y compatibilidad del navegador. Los permisos de captura de macOS se conceden al navegador en Privacidad → Grabación de pantalla; la aplicación no puede saltarse esa autorización.
+
+Pruebas: `npm run test:editor`, `npm test`, `npm run typecheck`, `npm run build`. QA de navegador reproducible en `tests/browser/video-editor.mjs` con Playwright, Chromium, FFmpeg y servidor local de producción. `EDITOR_BASE_URL`, `CHROMIUM_PATH`, `PLAYWRIGHT_MODULE_PATH` permiten adaptar las herramientas. Genera sus propios medios sintéticos; simula identidad/API y el selector de pantalla, conserva lectura/edición/IndexedDB/canvas/codificación reales. No usa credenciales ni contenido productivo. Los detalles de ejecución y límites comprobados figuran en TESTING.md.
+
+No se ha certificado todavía la transcripción real con pesos descargados en este entorno: Hugging Face devuelve CONNECT 403 desde la red de ejecución. No se afirma instalación nativa probada en Windows/macOS ni despliegue del VPS. Esas verificaciones deben realizarse en un equipo con acceso al modelo y al sitio publicado.

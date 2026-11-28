@@ -10,6 +10,8 @@ import "./components/workspace-utilities.css";
 import "./components/responsive-shell.css";
 const SharedCourses = dynamic(() => import("./components/shared-courses").then((m) => m.SharedCourses));
 const utilityViews=["mail","payments","library","jobs","history","visual-audit","campaign-audit","website"];
+import { canUseVideoEditor } from "../lib/video-editor/access";
+const VideoEditor = dynamic(()=>import("./components/video-editor").then(m=>m.VideoEditor),{loading:()=> <p role="status">Abriendo el editor de video…</p>});
 const CreativeStudio = dynamic(()=>import("./components/creative-studio").then(m=>m.CreativeStudio),{loading:()=> <p role="status">Abriendo el estudio creativo…</p>});
 const ProjectImagePreview = dynamic(() => import("./components/project-image-preview").then(m => m.ProjectImagePreview));
 import { SharedPulpoMenu } from "./components/shared-pulpo-menu";
@@ -320,6 +322,7 @@ export default function Home() {
         const allowed = [
           "performance",
           "projects",
+          ...(canUseVideoEditor(user)?["video-editor"]:[]),
           "library",
           "metaads",
           "presets",
@@ -509,6 +512,7 @@ export default function Home() {
   const titles: Record<string, string> = {
     "fixed-costs":"Costos fijos",
     projects: "Proyectos",
+    "video-editor": "Editor de video",
     library: "Biblioteca",
     metaads: "Meta Ads",
     products: "Ventas",
@@ -533,7 +537,7 @@ export default function Home() {
     website: "Páginas",
     collection: "Galería de afiches",
   };
-  const navigate = (v: string, tab?: string) => {setMobileMenuOpen(false);setSalesAdvisorPeriod(null);changeAddress({ view: v, ...(tab ? { tab } : {}) });};
+  const navigate = (v: string, tab?: string) => {if(view==="video-editor"&&v!==view&&!window.dispatchEvent(new Event("studio-video-leave",{cancelable:true})))return;setMobileMenuOpen(false);setSalesAdvisorPeriod(null);changeAddress({ view: v, ...(tab ? { tab } : {}) });};
   const sidebarContent=<>
 
           <button className="sidebar-collapse" type="button" aria-label={smallNavigation?"Cerrar menú":sidebarMini?"Ampliar menú":"Minimizar menú"} title={smallNavigation?"Cerrar menú":sidebarMini?"Ampliar menú":"Minimizar menú"} aria-pressed={sidebarMini} onClick={()=>{if(smallNavigation){setMobileMenuOpen(false);return;}setSidebarMini(v=>{ const next=!v; try { localStorage.setItem("sidebar-mini:v1:"+user.id,next?"1":"0"); }catch{} return next; })}}>{smallNavigation?"×":sidebarMini?"☰":"‹"}</button>
@@ -572,6 +576,7 @@ export default function Home() {
               return assigned || user.role === "OWNER" ? { href: "https://pulpo.agenciamagneto.org" + destination } : null;
             }}
           />
+          {canUseVideoEditor(user) && (user.role==="OWNER" || !Array.isArray(user.menuVisibility) || user.menuVisibility.includes("projects")) && <a className="video-editor-nav" href="/?view=video-editor" aria-current={view==="video-editor"?"page":undefined} title="Editor de video" onClick={e=>{if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();navigate("video-editor");}}><span aria-hidden="true">✂</span><span className="video-editor-nav-label">Editor de video</span></a>}
           <SidebarAccount user={user} view={view} navigate={navigate} logout={() => {
             void api("auth/logout", "POST").then(() => { clearGallerySession(); return reloadUser(); });
           }} />
@@ -592,8 +597,8 @@ export default function Home() {
             {!hasHeaderNavigation && view !== "fixed-costs" && view !== "metaads" && !utilityViews.includes(view) && !financialViews.includes(view) && view !== "courses-ai" && view !== "ai" && view !== "projects" && <span className="badge">Producción publicitaria</span>}
 
           </header>
-          <main className={financialViews.includes(view) ? "effectiveness-main" : view === "metaads" ? "meta-main" : view === "projects" ? "creative-projects-main" : ["library","jobs"].includes(view) ? "creative-library-main explorer-desktop-main" : utilityViews.includes(view)?"utility-main":undefined}>
-            {![...utilityViews,"metaads", "fixed-costs", ...financialViews, "performance", "courses-ai", "ai", "projects"].includes(view) && <div className={["projects","library","jobs"].includes(view) ? "creative-context-bar" : undefined}><RoleGuide compact={["projects","library","jobs"].includes(view)} name={user.name} role={user.role} /><VisualAuditNotice compact={["projects","library","jobs"].includes(view)} key={user.id} /></div>}
+          <main className={view === "video-editor" ? "video-editor-main" : financialViews.includes(view) ? "effectiveness-main" : view === "metaads" ? "meta-main" : view === "projects" ? "creative-projects-main" : ["library","jobs"].includes(view) ? "creative-library-main explorer-desktop-main" : utilityViews.includes(view)?"utility-main":undefined}>
+            {![...utilityViews,"metaads", "fixed-costs", ...financialViews, "performance", "courses-ai", "ai", "projects", "video-editor"].includes(view) && <div className={["projects","library","jobs"].includes(view) ? "creative-context-bar" : undefined}><RoleGuide compact={["projects","library","jobs"].includes(view)} name={user.name} role={user.role} /><VisualAuditNotice compact={["projects","library","jobs"].includes(view)} key={user.id} /></div>}
             {project && view === "projects" && (
               <HierarchyBreadcrumbs
                 project={project}
@@ -630,6 +635,8 @@ export default function Home() {
               />
             ) : view === "projects" && user.role!=="OBSERVER" && new URLSearchParams(location).get("legacy")!=="1" ? (
               <CreativeStudio userId={user.id}/>
+            ) : view === "video-editor" && canUseVideoEditor(user) ? (
+              <VideoEditor key={user.id} userId={user.id} captureFirst={new URLSearchParams(location).get("capture")==="1"} />
             ) : view === "account" ? (
               <>
                 {user.messagingLinked && (

@@ -23,7 +23,8 @@
     "test:installation": "node --test tests/installation.test.mjs",
     "test:mail": "tsx --test tests/mail.test.ts",
     "test:meta-workflow": "tsx --test tests/meta-workflow.test.ts",
-    "test:courses": "tsx --test tests/courses-ai.test.ts tests/courses-ai.integration.test.ts tests/ai-media.test.ts tests/ai-media.integration.test.ts"
+    "test:courses": "tsx --test tests/courses-ai.test.ts tests/courses-ai.integration.test.ts tests/ai-media.test.ts tests/ai-media.integration.test.ts",
+    "test:editor": "tsx --test tests/video-editor.test.ts"
   },
   "repository": {
     "type": "git",
@@ -52,7 +53,10 @@
     "react-dom": "^19.3.1",
     "sharp": "^0.35.5",
     "workflow": "^5.2.2",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@huggingface/transformers": "3.8.1",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
+    "@fix-webm-duration/fix": "1.0.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

@@ -3320,3 +3320,6 @@ tr[data-advisor-drop] > td { border-top:2px solid var(--accent)!important; }
 @media (max-width: 540px) {
   .advisor-diploma-table th, .advisor-diploma-table td { padding: 7px 5px; }
 }
+
+/* Local video tools inherit creative workspace access; shared CRM navigation stays intact. */
+.video-editor-nav{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:6px 8px;color:var(--ink);font-size:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);border-radius:9px}.video-editor-nav[aria-current=page]{background:var(--soft);color:var(--accent)}.sidebar-mini .video-editor-nav-label{display:none}.sidebar-mini .video-editor-nav{justify-content:center;padding:10px 4px}
