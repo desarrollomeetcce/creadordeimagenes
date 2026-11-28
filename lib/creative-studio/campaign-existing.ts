@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { demand } from "../errors";
 import { rateLimit } from "../auth";
+import { db } from "../db";
+import { metaSearchConditions } from "../meta-ads/keyword-search";
+import { searchOptions } from "../search";
 import { reader } from "../meta-ads/service";
 import type { MetaReader } from "../meta-ads/provider";
 import {
@@ -142,6 +145,7 @@ export async function searchCampaignParents(
     .object({
       kind: z.enum(["campaigns", "adsets"]),
       campaignId: metaId.optional(),
+      verifyId: metaId.optional(),
       q: z.string().trim().max(80).optional(),
       after: z.string().max(1000).optional(),
     })
@@ -151,6 +155,23 @@ export async function searchCampaignParents(
   const a = await primaryAccount(actor, accountId);
   await rateLimit("studio-search:" + actor.id, 60);
   const { reader: r } = await reader(a.connectionId, false, true);
+  const exactId = b.kind === "campaigns" ? b.verifyId : undefined;
+  if (exactId) {
+    const row = await r.launchRequest(
+      a.id,
+      "object",
+      undefined,
+      exactId,
+      campaignFields,
+    );
+    demand(
+      String(row.id) === exactId &&
+        String(row.account_id).replace(/^act_/, "") === a.id,
+      "La campaña no pertenece a la cuenta seleccionada.",
+      409,
+    );
+    return { items: [campaignParentOption("campaigns", row)], after: null };
+  }
   if (b.kind === "adsets") {
     demand(b.campaignId, "Selecciona primero una campaña.");
     const parent = await r.launchRequest(
@@ -167,45 +188,142 @@ export async function searchCampaignParents(
       409,
     );
   }
-  const result = await r.campaignDirectory(a.id, b.kind, {
+  const remote = r.campaignDirectory(a.id, b.kind, {
     campaignId: b.campaignId,
     query: b.q,
     after: b.after,
   });
-  const rows = result.data.filter(
-    (v: any) =>
-      /^\d{1,40}$/.test(String(v.id)) &&
-      v.status === "ACTIVE" &&
-      v.effective_status === "ACTIVE" &&
-      (b.kind !== "adsets" || String(v.campaign_id) === b.campaignId),
-  );
+  if (b.kind === "adsets") {
+    const result = await remote;
+    return {
+      items: result.data
+        .filter(
+          (row: any) =>
+            metaId.safeParse(String(row.id)).success &&
+            row.status === "ACTIVE" &&
+            row.effective_status === "ACTIVE" &&
+            String(row.campaign_id) === b.campaignId,
+        )
+        .map((row: any) => campaignParentOption("adsets", row)),
+      after: result.after ?? null,
+    };
+  }
+  const [live, saved] = await Promise.allSettled([
+    remote,
+    !b.after && b.q
+      ? db.metaAdObject.findMany({
+          where: {
+            accountId: a.id,
+            level: "campaign",
+            OR: [{ AND: metaSearchConditions(b.q) }, { id: b.q }],
+          },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            effectiveStatus: true,
+            objective: true,
+          },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          take: 50,
+        })
+      : [],
+  ]);
+  if (
+    live.status === "rejected" &&
+    (saved.status === "rejected" || !saved.value.length)
+  )
+    throw live.reason;
   return {
-    items: rows.map((v: any) => ({
-      id: String(v.id),
-      name: String(v.name ?? v.id).slice(0, 250),
-      objective: v.objective,
-      supported:
-        b.kind === "campaigns"
-          ? ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC"].includes(
-              v.objective,
-            )
-          : v.destination_type === "WEBSITE" ||
-            (["WHATSAPP", "ON_AD"].includes(v.destination_type) &&
-              !!v.promoted_object?.page_id),
-      campaignId: v.campaign_id,
-      dailyBudget: v.daily_budget ?? null,
-      lifetimeBudget: v.lifetime_budget ?? null,
-      specialCategories: v.special_ad_categories ?? [],
-      destination: v.destination_type,
-      optimizationGoal: v.optimization_goal,
-      targeting: b.kind === "adsets" ? v.targeting : undefined,
-      country:
-        b.kind === "adsets" ? existingAdsetCountry(v.targeting) : undefined,
-      pageId: v.promoted_object?.page_id
-        ? String(v.promoted_object.page_id)
-        : undefined,
-      placementSoftOptOut: v.placement_soft_opt_out,
-    })),
-    after: result.after ?? null,
+    items: mergeCampaignDirectory(
+      live.status === "fulfilled" ? live.value.data : [],
+      saved.status === "fulfilled" ? saved.value : [],
+      b.q ?? "",
+    ),
+    after: live.status === "fulfilled" ? (live.value.after ?? null) : null,
+    ...(live.status === "rejected"
+      ? { notice: "Meta no respondió. Mostramos las campañas guardadas." }
+      : {}),
+  };
+}
+
+export function mergeCampaignDirectory(
+  live: any[],
+  saved: {
+    id: string;
+    name: string;
+    status: string | null;
+    effectiveStatus: string | null;
+    objective: string | null;
+  }[],
+  query: string,
+) {
+  const byId = new Map<string, ReturnType<typeof campaignParentOption>>();
+  for (const row of saved)
+    if (metaId.safeParse(row.id).success)
+      byId.set(
+        row.id,
+        campaignParentOption(
+          "campaigns",
+          { ...row, effective_status: row.effectiveStatus },
+          true,
+        ),
+      );
+  for (const row of live) {
+    const id = String(row.id);
+    if (metaId.safeParse(id).success)
+      byId.set(id, campaignParentOption("campaigns", row));
+  }
+  return searchOptions(
+    [...byId.values()],
+    query,
+    (row) => row.name,
+    (row) => row.id,
+  )
+    .filter((row) => row.state !== "DELETED")
+    .sort(
+      (a, b) => Number(b.state === "ACTIVE") - Number(a.state === "ACTIVE"),
+    );
+}
+
+function campaignParentOption(
+  kind: "campaigns" | "adsets",
+  v: any,
+  saved = false,
+) {
+  return {
+    id: String(v.id),
+    name: String(v.name ?? v.id).slice(0, 250),
+    state:
+      v.status === "ACTIVE" && v.effective_status === "ACTIVE"
+        ? "ACTIVE"
+        : v.effective_status && v.effective_status !== "ACTIVE"
+          ? v.effective_status
+          : v.status === "ACTIVE"
+            ? null
+            : (v.status ?? null),
+    saved,
+    objective: v.objective,
+    supported:
+      kind === "campaigns"
+        ? (saved && !v.objective) ||
+          ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC"].includes(
+            v.objective,
+          )
+        : v.destination_type === "WEBSITE" ||
+          (["WHATSAPP", "ON_AD"].includes(v.destination_type) &&
+            !!v.promoted_object?.page_id),
+    campaignId: v.campaign_id,
+    dailyBudget: v.daily_budget ?? null,
+    lifetimeBudget: v.lifetime_budget ?? null,
+    specialCategories: v.special_ad_categories ?? [],
+    destination: v.destination_type,
+    optimizationGoal: v.optimization_goal,
+    targeting: kind === "adsets" ? v.targeting : undefined,
+    country: kind === "adsets" ? existingAdsetCountry(v.targeting) : undefined,
+    pageId: v.promoted_object?.page_id
+      ? String(v.promoted_object.page_id)
+      : undefined,
+    placementSoftOptOut: v.placement_soft_opt_out,
   };
 }

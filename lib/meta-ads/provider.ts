@@ -530,9 +530,7 @@ export class MetaReader {
         kind === "campaigns"
           ? "id,name,objective,status,effective_status,daily_budget,lifetime_budget,special_ad_categories"
           : "id,name,campaign_id,status,effective_status,destination_type,optimization_goal,daily_budget,lifetime_budget,targeting,promoted_object,placement_soft_opt_out";
-      const filters: any[] = [
-        { field: "effective_status", operator: "IN", value: ["ACTIVE"] },
-      ];
+      const filters: { field: string; operator: string; value: string | string[] }[] = [];
       if (kind === "adsets") {
         demand(
           !!input.campaignId && /^\d{1,40}$/.test(input.campaignId),
@@ -543,6 +541,7 @@ export class MetaReader {
           operator: "IN",
           value: [input.campaignId],
         });
+        filters.push({ field: "effective_status", operator: "IN", value: ["ACTIVE"] });
       }
       if (input.query?.trim())
         filters.push({
@@ -550,7 +549,7 @@ export class MetaReader {
           operator: "CONTAIN",
           value: input.query.trim(),
         });
-      params.set("filtering", JSON.stringify(filters));
+      if (filters.length) params.set("filtering", JSON.stringify(filters));
     } else if (kind === "custom_audiences") fields = "id,name,subtype";
     else {
       demand(

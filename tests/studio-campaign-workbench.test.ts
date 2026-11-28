@@ -17,7 +17,7 @@ import {
   templateForAnotherDiploma,
   whatsappConversationPayload,
 } from "../lib/creative-studio/campaign-workbench-policy";
-import { existingCampaignContext } from "../lib/creative-studio/campaign-existing";
+import { existingCampaignContext, mergeCampaignDirectory } from "../lib/creative-studio/campaign-existing";
 import { verifyManualAudienceSelections } from "../lib/creative-studio/campaign-audience-selection";
 import { encryptKey } from "../lib/crypto";
 const config = (extra: any = {}) =>
@@ -320,6 +320,37 @@ test("Interest lookup uses Meta targetingsearch with bounded search, bearer auth
     assert.equal(calls, 1);
   } finally {
     globalThis.fetch = old;
+  }
+});
+test("Campaign search finds active and paused names, including saved matches absent from Meta search", async () => {
+  const { MetaReader } = await import("../lib/meta-ads/provider");
+  const original = globalThis.fetch;
+  const active = { id: "810", name: "Perú · Donasys", objective: "OUTCOME_ENGAGEMENT", status: "ACTIVE", effective_status: "ACTIVE" };
+  const paused = { ...active, id: "811", status: "PAUSED", effective_status: "PAUSED" };
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/v26.0/act_123/campaigns");
+    assert.equal(init?.method, "GET");
+    assert.deepEqual(JSON.parse(url.searchParams.get("filtering")!), [
+      { field: "name", operator: "CONTAIN", value: "DONASYS" },
+    ]);
+    return Response.json({ data: [active, paused] });
+  };
+  try {
+    const result = await new MetaReader("synthetic-only", "API", "v26.0").campaignDirectory("123", "campaigns", { query: "DONASYS" });
+    const saved = [
+      { ...paused, effectiveStatus: "ACTIVE" },
+      { ...active, id: "812", name: "Donasys Analítica", effectiveStatus: "ACTIVE" },
+      { ...paused, id: "813", name: "Otro asesor", effectiveStatus: "PAUSED" },
+    ];
+    assert.deepEqual(mergeCampaignDirectory(result.data, saved, "DONASYS").map(({ id, state, saved }) => ({ id, state, saved })), [
+      { id: "812", state: "ACTIVE", saved: true },
+      { id: "810", state: "ACTIVE", saved: false },
+      { id: "811", state: "PAUSED", saved: false },
+    ]);
+    assert.equal(mergeCampaignDirectory([], saved, "DONASYS").length, 2);
+  } finally {
+    globalThis.fetch = original;
   }
 });
 test("Campaign text generation honors the explicit output allowance instead of truncating multiple audiences", async () => {

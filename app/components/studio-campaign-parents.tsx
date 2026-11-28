@@ -7,6 +7,8 @@ export type CampaignParentOption = {
   id: string;
   name: string;
   objective?: string;
+  state?: string | null;
+  saved?: boolean;
   supported?: boolean;
   campaignId?: string;
   dailyBudget?: string | number | null;
@@ -45,6 +47,8 @@ export function StudioCampaignParentPicker({
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [active, setActive] = useState(-1);
   const controller = useRef<AbortController | null>(null);
   const title =
@@ -54,6 +58,12 @@ export function StudioCampaignParentPicker({
     !disabled && !!accountId && (kind === "campaigns" || !!campaignId);
   const expanded = ready && open && term.length >= 2;
   const reason = (row: CampaignParentOption) => {
+    if (
+      kind === "campaigns" &&
+      row.state !== undefined &&
+      row.state !== "ACTIVE"
+    )
+      return "Solo las campañas activas se pueden usar para preparar anuncios";
     if (row.supported === false) return "Objetivo o destino no compatible";
     if (kind !== "adsets") return "";
     if (!row.country) return "Meta no confirma un solo país";
@@ -83,13 +93,16 @@ export function StudioCampaignParentPicker({
           ...(campaignId ? { campaignId } : {}),
           ...(cursor ? { after: cursor } : {}),
         });
-        const result: { items: CampaignParentOption[]; after?: string | null } =
-          await studioRequest(
-            "/campaign-directory/" + accountId + "?" + params,
-            "GET",
-            undefined,
-            c.signal,
-          );
+        const result: {
+          items: CampaignParentOption[];
+          after?: string | null;
+          notice?: string;
+        } = await studioRequest(
+          "/campaign-directory/" + accountId + "?" + params,
+          "GET",
+          undefined,
+          c.signal,
+        );
         if (c.signal.aborted) return;
         setRows((old) =>
           cursor
@@ -102,6 +115,7 @@ export function StudioCampaignParentPicker({
             : result.items,
         );
         setAfter(result.after ?? null);
+        setNotice(result.notice ?? "");
         setSearched(true);
       } catch (e) {
         if (!c.signal.aborted)
@@ -125,6 +139,8 @@ export function StudioCampaignParentPicker({
     setAfter(null);
     setSearched(false);
     setError("");
+    setNotice("");
+    setVerifying(false);
     setActive(-1);
     setLoading(expanded);
     if (!expanded) return;
@@ -135,9 +151,43 @@ export function StudioCampaignParentPicker({
     };
   }, [expanded, search]);
 
-  function choose(row: CampaignParentOption) {
-    if (!ready || reason(row)) return;
+  async function choose(row: CampaignParentOption) {
+    if (!ready || reason(row) || verifying) return;
     controller.current?.abort();
+    if (row.saved) {
+      const c = new AbortController();
+      controller.current = c;
+      setVerifying(true);
+      setLoading(false);
+      setError("");
+      try {
+        const params = new URLSearchParams({ kind, verifyId: row.id });
+        const result = await studioRequest(
+          "/campaign-directory/" + accountId + "?" + params,
+          "GET",
+          undefined,
+          c.signal,
+        );
+        if (c.signal.aborted) return;
+        const confirmed: CampaignParentOption = result.items[0];
+        setRows((current) =>
+          current.map((item) => (item.id === row.id ? confirmed : item)),
+        );
+        if (reason(confirmed)) {
+          setError(reason(confirmed) + ".");
+          return;
+        }
+        row = confirmed;
+      } catch (e) {
+        if (!c.signal.aborted)
+          setError(
+            e instanceof Error ? e.message : "No se pudo verificar la campaña.",
+          );
+        return;
+      } finally {
+        if (!c.signal.aborted) setVerifying(false);
+      }
+    }
     setQuery("");
     setOpen(false);
     onSelect([row]);
@@ -151,7 +201,9 @@ export function StudioCampaignParentPicker({
       }}
     >
       <label htmlFor={id}>
-        {title} <small>· Opcional</small>
+        <span>
+          {title} <small>· Opcional</small>
+        </span>
       </label>
       <input
         id={id}
@@ -205,7 +257,7 @@ export function StudioCampaignParentPicker({
           }
           if (e.key === "Enter" && expanded) {
             e.preventDefault();
-            if (rows[active]) choose(rows[active]);
+            if (rows[active]) void choose(rows[active]);
           }
         }}
       />
@@ -237,28 +289,46 @@ export function StudioCampaignParentPicker({
                   aria-disabled={!!blocked}
                   aria-selected={active === index}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(row)}
+                  onClick={() => void choose(row)}
                 >
                   <strong>{row.name}</strong>
                   <small>
-                    {blocked ||
-                      [row.id, row.country && countryName(row.country)]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    {[
+                      row.id,
+                      row.country && countryName(row.country),
+                      kind === "campaigns" &&
+                        (row.state === "ACTIVE"
+                          ? "Activa"
+                          : row.state === "PAUSED"
+                            ? "Pausada"
+                            : row.state === "ARCHIVED"
+                              ? "Archivada"
+                              : "Sin entrega activa"),
+                      row.saved && "Estado guardado",
+                      blocked,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </small>
                 </div>
               );
             })}
           </div>
           {loading && <small role="status">Buscando en Meta…</small>}
+          {verifying && (
+            <small role="status">Verificando campaña en Meta…</small>
+          )}
           {error && <small role="status">{error}</small>}
+          {notice && <small role="status">{notice}</small>}
           {searched && !rows.length && !error && (
-            <small role="status">No encontramos resultados activos.</small>
+            <small role="status">
+              No encontramos coincidencias en esta cuenta publicitaria.
+            </small>
           )}
           {after && (
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || verifying}
               onClick={() => void search(after)}
             >
               Ver más resultados
