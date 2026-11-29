@@ -1,11 +1,19 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { RecordingControls } from "./recording-controls";
 import {
   recordingMime,
   finalizeRecording,
 } from "../../../lib/video-editor/media";
 import { StudioIcon } from "./icons";
 import { MAX_BYTES, MAX_SECONDS } from "../../../lib/video-editor/model";
+type PipAPI = {
+  requestWindow: (options: {
+    width: number;
+    height: number;
+  }) => Promise<Window>;
+};
 type Region = { x: number; y: number; w: number; h: number };
 const full: Region = { x: 0, y: 0, w: 1, h: 1 };
 export function ScreenCapture({
@@ -20,17 +28,128 @@ export function ScreenCapture({
     stream = useRef<MediaStream | null>(null),
     recorder = useRef<MediaRecorder | null>(null),
     frame = useRef(0),
-    timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     alive = useRef(true),
     operation = useRef(false),
     cancelRecording = useRef(false);
   const [ready, setReady] = useState(false),
     [recording, setRecording] = useState(false),
+    [finishing, setFinishing] = useState(false),
     [region, setRegion] = useState<Region>(full),
     [area, setArea] = useState(false),
     [error, setError] = useState(""),
     [areaSelected, setAreaSelected] = useState(false),
     [sourceName, setSourceName] = useState("");
+  const [paused, setPaused] = useState(false),
+    [elapsed, setElapsed] = useState(0),
+    [pip, setPip] = useState<Window | null>(null),
+    [controlNote, setControlNote] = useState("");
+  const frameHost = useRef<Window | null>(null),
+    drawLoop = useRef<(() => void) | null>(null);
+  function scheduleFrame() {
+    (frameHost.current ?? window).cancelAnimationFrame(frame.current);
+    frameHost.current = pipRef.current ?? window;
+    if (drawLoop.current)
+      frame.current = frameHost.current.requestAnimationFrame(drawLoop.current);
+  }
+  const pipRef = useRef<Window | null>(null),
+    pipPending = useRef(false),
+    clock = useRef({ elapsed: 0, since: 0 }),
+    ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const pipAPI = () =>
+    (window as Window & { documentPictureInPicture?: PipAPI })
+      .documentPictureInPicture;
+  function durationNow() {
+    return (
+      clock.current.elapsed +
+      (recorder.current?.state === "recording"
+        ? (performance.now() - clock.current.since) / 1000
+        : 0)
+    );
+  }
+  function togglePause() {
+    const rec = recorder.current;
+    if (!rec || rec.state === "inactive") return;
+    if (rec.state === "recording") {
+      clock.current.elapsed = durationNow();
+      rec.pause();
+      setPaused(true);
+    } else {
+      clock.current.since = performance.now();
+      rec.resume();
+      setPaused(false);
+      setControlNote("");
+    }
+    setElapsed(durationNow());
+  }
+  function stopRecording() {
+    const rec = recorder.current;
+    if (rec && rec.state !== "inactive") {
+      clock.current.elapsed = durationNow();
+      rec.stop();
+    }
+  }
+  async function floatControls() {
+    const api = pipAPI();
+    if (!api || pipPending.current || pipRef.current) return;
+    pipPending.current = true;
+    try {
+      const win = await api.requestWindow({ width: 390, height: 155 });
+      if (
+        !alive.current ||
+        !recorder.current ||
+        recorder.current.state === "inactive"
+      ) {
+        win.close();
+        return;
+      }
+      win.document.title = "Pulpo · Grabación";
+      document
+        .querySelectorAll('link[rel="stylesheet"], style')
+        .forEach((sheet) =>
+          win.document.head.appendChild(sheet.cloneNode(true)),
+        );
+      win.document.body.className = "ve-recorder-window";
+      pipRef.current = win;
+      setPip(win);
+      scheduleFrame();
+      setControlNote("");
+      win.addEventListener(
+        "pagehide",
+        () => {
+          if (pipRef.current !== win) return;
+          pipRef.current = null;
+          if (!alive.current) return;
+          setPip(null);
+          scheduleFrame();
+          if (recorder.current?.state === "recording") {
+            togglePause();
+            setControlNote(
+              "Ventana flotante cerrada. Grabación en pausa; puedes reanudar aquí.",
+            );
+          }
+        },
+        { once: true },
+      );
+    } catch {
+      if (alive.current)
+        setControlNote(
+          "No se pudo abrir la ventana flotante. Puedes pausar o detener desde esta barra.",
+        );
+    } finally {
+      pipPending.current = false;
+    }
+  }
+  useEffect(() => {
+    const modal = dialog.current;
+    if (recording) {
+      modal?.close();
+    } else {
+      if (modal && !modal.open) modal.showModal();
+      pipRef.current?.close();
+      pipRef.current = null;
+      setPip(null);
+    }
+  }, [recording]);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const drawnRegion = useRef<Region | null>(null);
   function selectMode(next: boolean) {
@@ -41,8 +160,9 @@ export function ScreenCapture({
     setError("");
   }
   function cleanup() {
-    cancelAnimationFrame(frame.current);
-    clearTimeout(timeout.current);
+    (frameHost.current ?? window).cancelAnimationFrame(frame.current);
+    drawLoop.current = null;
+    clearInterval(ticker.current);
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
   }
@@ -52,7 +172,9 @@ export function ScreenCapture({
     return () => {
       alive.current = false;
       cancelRecording.current = true;
-      if (recorder.current?.state === "recording") recorder.current.stop();
+      if (recorder.current && recorder.current.state !== "inactive")
+        recorder.current.stop();
+      pipRef.current?.close();
       cleanup();
     };
   }, []);
@@ -82,7 +204,8 @@ export function ScreenCapture({
       media.getVideoTracks()[0].addEventListener(
         "ended",
         () => {
-          if (recorder.current?.state === "recording") recorder.current.stop();
+          if (recorder.current && recorder.current.state !== "inactive")
+            stopRecording();
           else {
             cleanup();
             setReady(false);
@@ -169,7 +292,11 @@ export function ScreenCapture({
     }
   }
   function record() {
-    if (operation.current || recorder.current?.state === "recording") return;
+    if (
+      operation.current ||
+      (recorder.current && recorder.current.state !== "inactive")
+    )
+      return;
     try {
       if (!window.MediaRecorder)
         throw new Error(
@@ -189,38 +316,47 @@ export function ScreenCapture({
       const chunks: Blob[] = [];
       let bytes = 0,
         failed = false;
-      const started = performance.now();
+      clock.current = { elapsed: 0, since: performance.now() };
+      setElapsed(0);
+      setFinishing(false);
+      setPaused(false);
+      setControlNote("");
       cancelRecording.current = false;
       recorder.current = rec;
       rec.ondataavailable = (e) => {
         bytes += e.data.size;
         if (bytes > MAX_BYTES) {
           failed = true;
-          if (rec.state !== "inactive") rec.stop();
+          if (rec.state !== "inactive") stopRecording();
           return;
         }
         chunks.push(e.data);
       };
       rec.onerror = () => {
         failed = true;
+        if (rec.state !== "inactive") stopRecording();
       };
       rec.onstop = async () => {
-        const duration = Math.min(
-          MAX_SECONDS,
-          (performance.now() - started) / 1000,
-        );
+        operation.current = true;
+        const duration = Math.min(MAX_SECONDS, clock.current.elapsed);
         output.getTracks().forEach((t) => t.stop());
         cleanup();
         if (!alive.current || cancelRecording.current) return;
-        setRecording(false);
+        setFinishing(true);
         setReady(false);
         if (failed) {
+          setFinishing(false);
+          setRecording(false);
+          operation.current = false;
           setError(
             "La grabación no se completó o superó 100 MB. Graba un tramo más corto.",
           );
           return;
         }
         if (duration < 0.2 || !bytes) {
+          setFinishing(false);
+          setRecording(false);
+          operation.current = false;
           setError("La grabación es demasiado corta.");
           return;
         }
@@ -231,6 +367,11 @@ export function ScreenCapture({
             duration,
           );
         } catch {
+          operation.current = false;
+          if (alive.current) {
+            setFinishing(false);
+            setRecording(false);
+          }
           if (alive.current)
             setError(
               "No se pudo finalizar la grabación. Vuelve a grabar un tramo más corto.",
@@ -248,229 +389,245 @@ export function ScreenCapture({
         );
         onClose();
       };
-      const loop = () => {
-        draw();
-        frame.current = requestAnimationFrame(loop);
+      drawLoop.current = () => {
+        try {
+          if (rec.state === "recording") draw();
+        } catch {
+          failed = true;
+          stopRecording();
+          return;
+        }
+        scheduleFrame();
       };
-      loop();
+      draw();
       rec.start(1000);
+      scheduleFrame();
       setRecording(true);
-      timeout.current = setTimeout(() => {
-        if (rec.state !== "inactive") rec.stop();
-      }, MAX_SECONDS * 1000);
+      ticker.current = setInterval(() => {
+        const duration = durationNow();
+        setElapsed(duration);
+        if (duration >= MAX_SECONDS && rec.state !== "inactive")
+          stopRecording();
+      }, 250);
+      void floatControls();
     } catch (e) {
       setError((e as Error).message);
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="ve-dialog ve-capture"
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      aria-labelledby="capture-title"
-    >
-      <header>
-        <div>
-          <span className="ve-kicker">TU PANTALLA, A TU MANERA</span>
-          <h2 id="capture-title">Tu pantalla. Solo la parte que quieras.</h2>
-        </div>
-        <button type="button" aria-label="Cerrar captura" onClick={onClose}>
-          <StudioIcon name="close" />
-        </button>
-      </header>
-      <p>
-        Primero elige una pantalla, ventana o pestaña en el selector del
-        navegador. Después decide si quieres guardar todo o dibujar una sección.
-        El audio depende de la fuente que compartas.
-      </p>
-      <div className="ve-capture-steps">
-        <span data-active={!ready}>
-          <b>1</b>Elige qué compartir
-        </span>
-        <span data-active={ready}>
-          <b>2</b>Completo o una sección
-        </span>
-      </div>
-      {ready && !recording && (
-        <div className="ve-capture-modes" aria-label="Zona que se guardará">
-          <button
-            type="button"
-            aria-pressed={!area}
-            onClick={() => selectMode(false)}
-          >
-            <StudioIcon name="screen" />
-            <span>
-              <strong>Todo lo compartido</strong>
-              <small>La pantalla, ventana o pestaña elegida.</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={area}
-            onClick={() => selectMode(true)}
-          >
-            <StudioIcon name="sliders" />
-            <span>
-              <strong>Seleccionar una sección</strong>
-              <small>Arrastra un recuadro sobre la vista previa.</small>
-            </span>
-          </button>
-        </div>
-      )}
-      <div
-        className="ve-capture-preview"
-        data-ready={ready}
-        data-area={area && ready && !recording}
-        onPointerDown={(e) => {
-          if (!ready || !area || recording || e.button !== 0) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          drag.current = {
-            x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
-            y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
-          };
-          drawnRegion.current = null;
-          setAreaSelected(false);
-          e.currentTarget.setPointerCapture(e.pointerId);
+    <>
+      {recording &&
+        createPortal(
+          <RecordingControls
+            paused={paused}
+            finishing={finishing}
+            elapsed={elapsed}
+            floating={!!pip}
+            canFloat={!!pipAPI()}
+            note={controlNote}
+            onPause={togglePause}
+            onStop={stopRecording}
+            onFloat={() => void floatControls()}
+          />,
+          pip?.document.body ?? document.body,
+        )}
+      <dialog
+        ref={dialog}
+        className="ve-dialog ve-capture"
+        onCancel={(e) => {
+          e.preventDefault();
+          onClose();
         }}
-        onPointerMove={(e) => {
-          const from = drag.current;
-          if (!from || !area || recording) return;
-          const r = e.currentTarget.getBoundingClientRect(),
-            x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
-            y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-          const next = {
-            x: Math.min(x, from.x),
-            y: Math.min(y, from.y),
-            w: Math.abs(x - from.x),
-            h: Math.abs(y - from.y),
-          };
-          drawnRegion.current = next;
-          setRegion(next);
-        }}
-        onPointerUp={() => {
-          const selected = drawnRegion.current;
-          setAreaSelected(
-            !!selected && selected.w >= 0.03 && selected.h >= 0.03,
-          );
-          drag.current = null;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
+        aria-labelledby="capture-title"
       >
-        <video ref={preview} muted playsInline />
-        {!ready && <span>Tu vista previa aparecerá aquí</span>}
-        {ready && area && !areaSelected && !drag.current && (
-          <div className="ve-selection-prompt">
-            Arrastra desde una esquina hasta la otra para seleccionar tu
-            sección.
+        <header>
+          <div>
+            <span className="ve-kicker">TU PANTALLA, A TU MANERA</span>
+            <h2 id="capture-title">Tu pantalla. Solo la parte que quieras.</h2>
+          </div>
+          <button type="button" aria-label="Cerrar captura" onClick={onClose}>
+            <StudioIcon name="close" />
+          </button>
+        </header>
+        <p>
+          Primero elige una pantalla, ventana o pestaña en el selector del
+          navegador. Después decide si quieres guardar todo o dibujar una
+          sección. El audio depende de la fuente que compartas.
+        </p>
+        <div className="ve-capture-steps">
+          <span data-active={!ready}>
+            <b>1</b>Elige qué compartir
+          </span>
+          <span data-active={ready}>
+            <b>2</b>Completo o una sección
+          </span>
+        </div>
+        {ready && !recording && (
+          <div className="ve-capture-modes" aria-label="Zona que se guardará">
+            <button
+              type="button"
+              aria-pressed={!area}
+              onClick={() => selectMode(false)}
+            >
+              <StudioIcon name="screen" />
+              <span>
+                <strong>Todo lo compartido</strong>
+                <small>La pantalla, ventana o pestaña elegida.</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={area}
+              onClick={() => selectMode(true)}
+            >
+              <StudioIcon name="sliders" />
+              <span>
+                <strong>Seleccionar una sección</strong>
+                <small>Arrastra un recuadro sobre la vista previa.</small>
+              </span>
+            </button>
           </div>
         )}
-        {ready && area && (
-          <div
-            className="ve-crop"
-            style={{
-              left: `${region.x * 100}%`,
-              top: `${region.y * 100}%`,
-              width: `${region.w * 100}%`,
-              height: `${region.h * 100}%`,
-            }}
-          >
-            <span>
-              {areaSelected
-                ? "Se guardará solo este recuadro"
-                : "Marca tu sección"}
-            </span>
-          </div>
-        )}
-      </div>
-      {ready && !recording && (
-        <>
-          <p className="ve-capture-choice" role="status">
-            {sourceName} ·{" "}
-            {area
-              ? areaSelected
-                ? "Se guardará únicamente la sección marcada."
-                : "Marca una sección para habilitar la captura y la grabación."
-              : "Se guardará todo lo compartido."}
-          </p>
-          {area && (
-            <div className="ve-crop-fields">
-              {(["x", "y", "w", "h"] as const).map((key, i) => (
-                <label key={key}>
-                  {["Izquierda", "Arriba", "Ancho", "Alto"][i]} %
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={Math.round(region[key] * 100)}
-                    onChange={(e) => {
-                      const value = Math.max(
-                        0,
-                        Math.min(1, Number(e.target.value) / 100),
-                      );
-                      const next = { ...region, [key]: value };
-                      next.w = Math.min(next.w, 1 - next.x);
-                      next.h = Math.min(next.h, 1 - next.y);
-                      drawnRegion.current = next;
-                      setRegion(next);
-                      setAreaSelected(next.w >= 0.03 && next.h >= 0.03);
-                    }}
-                  />
-                </label>
-              ))}
+        <div
+          className="ve-capture-preview"
+          data-ready={ready}
+          data-area={area && ready && !recording}
+          onPointerDown={(e) => {
+            if (!ready || !area || recording || e.button !== 0) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            drag.current = {
+              x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+              y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+            };
+            drawnRegion.current = null;
+            setAreaSelected(false);
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const from = drag.current;
+            if (!from || !area || recording) return;
+            const r = e.currentTarget.getBoundingClientRect(),
+              x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+              y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+            const next = {
+              x: Math.min(x, from.x),
+              y: Math.min(y, from.y),
+              w: Math.abs(x - from.x),
+              h: Math.abs(y - from.y),
+            };
+            drawnRegion.current = next;
+            setRegion(next);
+          }}
+          onPointerUp={() => {
+            const selected = drawnRegion.current;
+            setAreaSelected(
+              !!selected && selected.w >= 0.03 && selected.h >= 0.03,
+            );
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+        >
+          <video ref={preview} muted playsInline />
+          {!ready && <span>Tu vista previa aparecerá aquí</span>}
+          {ready && area && !areaSelected && !drag.current && (
+            <div className="ve-selection-prompt">
+              Arrastra desde una esquina hasta la otra para seleccionar tu
+              sección.
             </div>
           )}
-        </>
-      )}
-      {error && (
-        <p role="alert" className="ve-alert">
-          {error}
-        </p>
-      )}
-      <footer>
-        {!recording && (
-          <button type="button" onClick={() => void choose()}>
-            {ready
-              ? "Cambiar pantalla, ventana o pestaña"
-              : "Elegir pantalla, ventana o pestaña"}
-          </button>
-        )}
+          {ready && area && (
+            <div
+              className="ve-crop"
+              style={{
+                left: `${region.x * 100}%`,
+                top: `${region.y * 100}%`,
+                width: `${region.w * 100}%`,
+                height: `${region.h * 100}%`,
+              }}
+            >
+              <span>
+                {areaSelected
+                  ? "Se guardará solo este recuadro"
+                  : "Marca tu sección"}
+              </span>
+            </div>
+          )}
+        </div>
         {ready && !recording && (
           <>
-            <button
-              type="button"
-              disabled={area && !areaSelected}
-              onClick={screenshot}
-            >
-              Tomar captura
-            </button>
-            <button
-              type="button"
-              className="ve-primary"
-              disabled={area && !areaSelected}
-              onClick={record}
-            >
-              ● Comenzar a grabar
-            </button>
+            <p className="ve-capture-choice" role="status">
+              {sourceName} ·{" "}
+              {area
+                ? areaSelected
+                  ? "Se guardará únicamente la sección marcada."
+                  : "Marca una sección para habilitar la captura y la grabación."
+                : "Se guardará todo lo compartido."}
+            </p>
+            {area && (
+              <div className="ve-crop-fields">
+                {(["x", "y", "w", "h"] as const).map((key, i) => (
+                  <label key={key}>
+                    {["Izquierda", "Arriba", "Ancho", "Alto"][i]} %
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={Math.round(region[key] * 100)}
+                      onChange={(e) => {
+                        const value = Math.max(
+                          0,
+                          Math.min(1, Number(e.target.value) / 100),
+                        );
+                        const next = { ...region, [key]: value };
+                        next.w = Math.min(next.w, 1 - next.x);
+                        next.h = Math.min(next.h, 1 - next.y);
+                        drawnRegion.current = next;
+                        setRegion(next);
+                        setAreaSelected(next.w >= 0.03 && next.h >= 0.03);
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
           </>
         )}
-        {recording && (
-          <>
-            <span role="status">● Grabando · máximo 5 minutos</span>
-            <button
-              type="button"
-              className="ve-primary"
-              onClick={() => recorder.current?.stop()}
-            >
-              ■ Detener y usar grabación
-            </button>
-          </>
+        {error && (
+          <p role="alert" className="ve-alert">
+            {error}
+          </p>
         )}
-      </footer>
-    </dialog>
+        <footer>
+          {!recording && (
+            <button type="button" onClick={() => void choose()}>
+              {ready
+                ? "Cambiar pantalla, ventana o pestaña"
+                : "Elegir pantalla, ventana o pestaña"}
+            </button>
+          )}
+          {ready && !recording && (
+            <>
+              <button
+                type="button"
+                disabled={area && !areaSelected}
+                onClick={screenshot}
+              >
+                Tomar captura
+              </button>
+              <button
+                type="button"
+                className="ve-primary"
+                disabled={area && !areaSelected}
+                onClick={record}
+              >
+                ● Comenzar a grabar
+              </button>
+            </>
+          )}
+        </footer>
+      </dialog>
+    </>
   );
 }

@@ -8,6 +8,7 @@ import {
   captionsForTimeline,
   validateClip,
   dimensions,
+  recordingDimensions,
   safeName,
   projectDuration,
   type Clip,
@@ -254,4 +255,14 @@ test("caption presets restore legacy safely and WebVTT exports portable escaped 
     webvtt([{ start: 0.2, end: 2.005, text: "1 < 2 & listo" }]),
     "WEBVTT\n\n1\n00:00:00.200 --> 00:00:02.005\n1 &lt; 2 &amp; listo\n",
   );
+});
+
+test("recording resolution preserves aspect, stays bounded and never upscales the source", () => {
+  assert.deepEqual(recordingDimensions(1920, 1080, 720), [1280, 720]);
+  assert.deepEqual(recordingDimensions(1920, 1080, 1080), [1920, 1080]);
+  assert.deepEqual(recordingDimensions(1080, 1920, 480), [480, 852]);
+  assert.deepEqual(recordingDimensions(640, 360, 1080), [640, 360]);
+  assert.deepEqual(recordingDimensions(3840, 1080, 1080), [1920, 540]);
+  for (const invalid of [NaN, Infinity, 0, 20000])
+    assert.throws(() => recordingDimensions(invalid, 1080, 720));
 });

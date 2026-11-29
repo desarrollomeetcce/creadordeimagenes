@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -319,6 +319,11 @@ try {
   assert.equal(await page.locator(".ve-clip").count(), 2);
   // Capture uses a deterministic browser MediaStream double; real canvas / MediaRecorder / PNG encoding remain active.
   await page.evaluate(() => {
+    window.__nativePip = window.documentPictureInPicture;
+    Object.defineProperty(window, "documentPictureInPicture", {
+      configurable: true,
+      value: undefined,
+    });
     const canvas = document.createElement("canvas");
     canvas.width = 640;
     canvas.height = 360;
@@ -417,7 +422,47 @@ try {
   await page
     .getByRole("button", { name: "Comenzar a grabar", exact: false })
     .click();
+  const recordingStartedAt = Date.now();
+  await page.getByRole("region", { name: "Controles de grabación" }).waitFor();
+  assert.equal(
+    await page.locator(".ve-capture").evaluate((d) => d.open),
+    false,
+    "Large capture dialog must close while recording",
+  );
+  const beforeMove = await page.locator(".ve-recorder-bar").boundingBox();
+  const grip = page.getByRole("button", {
+    name: "Mover controles de grabación",
+  });
+  await grip.focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  const afterMove = await page.locator(".ve-recorder-bar").boundingBox();
+  assert.ok(
+    afterMove.x < beforeMove.x,
+    "Compact controls must move by keyboard",
+  );
+  const gripBox = await grip.boundingBox();
+  await page.mouse.move(gripBox.x + 10, gripBox.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(gripBox.x - 80, gripBox.y - 80, { steps: 8 });
+  await page.mouse.up();
+  assert.ok(
+    (await page.locator(".ve-recorder-bar").boundingBox()).y < afterMove.y,
+    "Compact controls must move by pointer",
+  );
   await page.waitForTimeout(1200);
+  await page.getByRole("button", { name: "Pausar", exact: true }).click();
+  await page.getByText("En pausa", { exact: true }).waitFor();
+  const pausedClock = await page.getByLabel("Tiempo grabado").innerText();
+  await page.waitForTimeout(1200);
+  assert.equal(
+    await page.getByLabel("Tiempo grabado").innerText(),
+    pausedClock,
+    "Paused time must not count",
+  );
+  await page.screenshot({
+    path: path.join(artifacts, "grabador-compacto.png"),
+  });
+  await page.getByRole("button", { name: "Reanudar", exact: true }).click();
   await page.evaluate(() => {
     window.__captureCanvas.width = 320;
     window.__captureCanvas.height = 180;
@@ -426,8 +471,9 @@ try {
   });
   await page.waitForTimeout(600);
 
+  const recordingStoppedAt = Date.now();
   await page
-    .getByRole("button", { name: "Detener y usar grabación", exact: false })
+    .getByRole("button", { name: "Detener y guardar", exact: false })
     .click();
   await page.waitForFunction(
     () => document.querySelectorAll(".ve-asset").length === 4,
@@ -438,6 +484,105 @@ try {
       .getByText("grabacion-", { exact: false })
       .count(),
   );
+  const review = page.getByRole("dialog", { name: "Tu video está listo" });
+  await review.waitFor();
+  await review.getByText("640 × 360 píxeles", { exact: false }).waitFor();
+  await review
+    .locator(".ve-recording-stage video")
+    .evaluate((v) =>
+      v.readyState >= 2
+        ? Promise.resolve()
+        : new Promise((resolve) =>
+            v.addEventListener("loadeddata", resolve, { once: true }),
+          ),
+    );
+  await page.screenshot({
+    path: path.join(artifacts, "revision-grabaciones.png"),
+  });
+  await review.getByLabel("Resolución de la grabación").selectOption("480");
+  await review
+    .getByRole("button", { name: "Exportar esta grabación", exact: true })
+    .click();
+  await review
+    .getByRole("button", { name: "Guardar video exportado", exact: true })
+    .waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      value: async () => ({
+        createWritable: async () => ({
+          write: async (f) => {
+            window.__savedVideo = { size: f.size, type: f.type, name: f.name };
+            window.__savedVideoFile = f;
+          },
+          close: async () => {},
+          abort: async () => {},
+        }),
+      }),
+    });
+  });
+  await review
+    .getByRole("button", { name: "Guardar video exportado", exact: true })
+    .click();
+  await review.getByText("Video guardado en la ubicación elegida.").waitFor();
+  const chosen = await page.evaluate(() => window.__savedVideo);
+  assert.ok(chosen.size > 100 && chosen.type === "video/webm");
+  const renderedBytes = await page.evaluate(async () =>
+    Array.from(new Uint8Array(await window.__savedVideoFile.arrayBuffer())),
+  );
+  const renderedPath = path.join(artifacts, "grabacion-exportada.webm");
+  await writeFile(renderedPath, Buffer.from(renderedBytes));
+  const renderedProbe = JSON.parse(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "json",
+        renderedPath,
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  assert.deepEqual(
+    [renderedProbe.streams[0].width, renderedProbe.streams[0].height],
+    [640, 360],
+  );
+
+  await page.evaluate(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      configurable: true,
+      value: async () => {
+        throw new DOMException("cancel", "AbortError");
+      },
+    });
+  });
+  await review
+    .getByRole("button", { name: "Guardar original", exact: true })
+    .click();
+  await review
+    .getByText("Guardado cancelado. La grabación sigue disponible.")
+    .waitFor();
+  const fallbackDownload = page.waitForEvent("download");
+  await review
+    .getByRole("button", {
+      name: "Descargar original directamente",
+      exact: true,
+    })
+    .click();
+  await (
+    await fallbackDownload
+  ).saveAs(path.join(artifacts, "grabacion-descarga-directa.webm"));
+
+  await review
+    .getByRole("button", { name: "Cerrar revisión de grabaciones" })
+    .click();
+
   const recordingDownload = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Descargar original", exact: true })
@@ -446,11 +591,31 @@ try {
   const recorded = await recordingDownload;
   const recordedPath = path.join(artifacts, "recording-resized.webm");
   await recorded.saveAs(recordedPath);
+  const recordedProbe = JSON.parse(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "json",
+        recordedPath,
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  assert.ok(
+    Number(recordedProbe.format.duration) <
+      (recordingStoppedAt - recordingStartedAt) / 1000 - 0.8,
+    "Final duration must exclude paused time",
+  );
   const pixel = execFileSync("ffmpeg", [
     "-v",
     "error",
     "-ss",
-    "1.55",
+    String(Number(recordedProbe.format.duration) - 0.2),
     "-i",
     recordedPath,
     "-vf",
@@ -467,6 +632,125 @@ try {
     pixel.length >= 3 && pixel[0] > 200 && pixel[1] > 160 && pixel[2] < 150,
     "Capture must keep the selected normalized region when the shared source resizes.",
   );
+  // Exercise native Document PiP when Chromium exposes it, with the same synthetic display stream.
+  const nativePip = await page.evaluate(() => {
+    Object.defineProperty(window, "documentPictureInPicture", {
+      configurable: true,
+      value: window.__nativePip,
+    });
+    return !!window.__nativePip;
+  });
+  assert.equal(nativePip, true, "This Chromium QA requires Document PiP");
+  await page
+    .getByRole("button", {
+      name: "Capturar pantalla, ventana o pestaña",
+      exact: false,
+    })
+    .click();
+  await page
+    .getByRole("button", {
+      name: "Elegir pantalla, ventana o pestaña",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("button", { name: "Comenzar a grabar", exact: false })
+    .click();
+  await page.waitForFunction(
+    () =>
+      !!window.documentPictureInPicture.window?.document.querySelector(
+        ".ve-recorder-bar",
+      ),
+  );
+  await page.waitForTimeout(800);
+  await page.evaluate(() =>
+    window.documentPictureInPicture.window.document
+      .querySelector(".ve-recorder-actions button")
+      .click(),
+  );
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.documentPictureInPicture.window.document.querySelector(
+          "[role=status]",
+        ).textContent,
+    ),
+    "En pausa",
+  );
+  await page.evaluate(() =>
+    window.documentPictureInPicture.window.document
+      .querySelector(".ve-recorder-actions button")
+      .click(),
+  );
+  await page.evaluate(() => window.documentPictureInPicture.window.close());
+  await page.getByText("En pausa", { exact: true }).waitFor();
+  await page.getByText("Ventana flotante cerrada.", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Reanudar", exact: true }).click();
+  await page.waitForTimeout(500);
+  await page
+    .getByRole("button", { name: "Ventana flotante", exact: false })
+    .click();
+  await page.waitForFunction(
+    () =>
+      !!window.documentPictureInPicture.window?.document.querySelector(
+        ".ve-recorder-bar",
+      ),
+  );
+  await page.evaluate(() =>
+    window.documentPictureInPicture.window.document
+      .querySelector(".ve-recorder-actions button")
+      .click(),
+  );
+  await page.evaluate(() =>
+    window.documentPictureInPicture.window.document
+      .querySelector(".ve-recorder-stop")
+      .click(),
+  );
+  await page.getByRole("dialog", { name: "Tu video está listo" }).waitFor();
+  await page
+    .getByRole("button", { name: "Cerrar revisión de grabaciones" })
+    .click();
+  await page
+    .getByRole("button", { name: "Ver mis grabaciones", exact: true })
+    .click();
+  assert.equal(
+    await page.locator(".ve-recording-library .ve-recording-thumb").count(),
+    2,
+  );
+  const persistedRecordings = await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("estudio-video-v1", 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db
+            .transaction("projects")
+            .objectStore("projects")
+            .get("editor-qa-user");
+          req.onsuccess = () => {
+            resolve(req.result.assets.filter((a) => a.recording).length);
+            db.close();
+          };
+          req.onerror = () => {
+            db.close();
+            reject(req.error);
+          };
+        };
+      }),
+  );
+  assert.equal(
+    persistedRecordings,
+    2,
+    "New recordings must persist automatically in the local project",
+  );
+  await page.screenshot({
+    path: path.join(artifacts, "biblioteca-grabaciones.png"),
+  });
+
+  await page
+    .getByRole("button", { name: "Cerrar revisión de grabaciones" })
+    .click();
   await page
     .getByRole("button", { name: "Guardar proyecto", exact: false })
     .click();

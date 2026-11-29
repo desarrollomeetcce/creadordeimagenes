@@ -8,6 +8,7 @@ export type MediaAsset = {
   url: string;
   duration: number;
   cues: Cue[];
+  recording?: boolean;
 };
 export type Clip = {
   id: string;
@@ -178,4 +179,30 @@ export function dimensions(aspect: EditorProject["aspect"]) {
 }
 export function safeName(name: string) {
   return name.replace(/[^\p{L}\p{N}_-]+/gu, "-").slice(0, 70) || "mi-video";
+}
+
+export function recordingDimensions(
+  width: number,
+  height: number,
+  quality: 480 | 720 | 1080,
+): [number, number] {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width < 2 ||
+    height < 2 ||
+    width > 16384 ||
+    height > 16384 ||
+    ![480, 720, 1080].includes(quality)
+  )
+    throw new Error("Resolución de video inválida.");
+  const scale = Math.min(
+    1,
+    quality / Math.min(width, height),
+    1920 / Math.max(width, height),
+  );
+  return [
+    Math.max(2, Math.floor((width * scale) / 2) * 2),
+    Math.max(2, Math.floor((height * scale) / 2) * 2),
+  ];
 }

@@ -2534,3 +2534,279 @@ body:has(.ve-editor) > .theme-toggle {
     min-height: 42px;
   }
 }
+
+/* Compact recording controls; document PiP supplies the OS-level movable window. */
+.ve-recorder-window {
+  margin: 0;
+  background: #211a2b;
+  color: #fff2f5;
+  color-scheme: dark;
+}
+.ve-recorder-bar {
+  position: fixed;
+  z-index: 2147483646;
+  bottom: 24px;
+  right: 24px;
+  width: min(390px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid #a7576c;
+  border-radius: 18px;
+  background: #211a2bf5;
+  color: #fff2f5;
+  font-family: system-ui, sans-serif;
+  box-shadow: 0 12px 48px #0007;
+}
+.ve-recorder-bar[data-floating="true"] {
+  position: static;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ve-recorder-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.ve-recorder-heading small {
+  margin-left: auto;
+  font-size: 10px;
+  color: #c5b5ce;
+}
+.ve-record-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff4f6e;
+  box-shadow: 0 0 0 4px #ff4f6e22;
+}
+.ve-recorder-bar[data-paused="true"] .ve-record-dot {
+  background: #ffcc75;
+  box-shadow: 0 0 0 4px #ffcc7522;
+}
+.ve-recorder-clock {
+  font-variant-numeric: tabular-nums;
+  color: #ffc8d2;
+  font-size: 15px;
+}
+.ve-recorder-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  border: 1px solid #66506f;
+  border-radius: 9px;
+  color: #fff4fa;
+  background: #35283e;
+  padding: 7px 10px;
+  font:
+    500 12px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.ve-recorder-bar button:focus-visible {
+  outline: 3px solid #d9baff;
+  outline-offset: 3px;
+}
+.ve-recorder-bar .ve-recorder-grip {
+  touch-action: none;
+  cursor: move;
+  min-height: 26px;
+  padding: 0 6px;
+  font-size: 20px;
+}
+.ve-recorder-actions {
+  display: flex;
+  gap: 7px;
+  margin-top: 13px;
+  flex-wrap: wrap;
+}
+.ve-recorder-actions .ve-recorder-stop {
+  background: #ba2548;
+  border-color: #ff6b8a;
+  color: white;
+  flex: 1;
+}
+.ve-recorder-note {
+  margin: 9px 0 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #cdbed6;
+}
+.ve-recordings {
+  width: min(1350px, 96vw);
+  max-height: 94dvh;
+  padding: 22px;
+}
+.ve-recordings-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 240px;
+  gap: 20px;
+}
+.ve-recording-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ve-recordings h3 {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.ve-recordings p,
+.ve-recordings small {
+  color: #c1b2ce;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.ve-recording-options label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.ve-recording-options select {
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #66506f;
+  border-radius: 9px;
+  background: #302539;
+  color: white;
+}
+.ve-recording-stage {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+.ve-recording-stage > video {
+  width: 100%;
+  max-height: 48dvh;
+  background: #100d16;
+  border-radius: 14px;
+}
+.ve-recording-stage > strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ve-recording-library > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 53dvh;
+  overflow: auto;
+}
+.ve-recordings .ve-recording-thumb {
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid #584267;
+  background: #281f32;
+  border-radius: 10px;
+}
+.ve-recording-thumb[aria-pressed="true"] {
+  outline: 2px solid #cba0ff;
+  outline-offset: -2px;
+}
+.ve-recording-thumb video {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: #100d16;
+  border-radius: 7px;
+}
+.ve-recording-thumb span {
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+}
+.ve-recording-thumb small {
+  font-size: 9px;
+}
+.ve-recordings .ve-recording-filmstrip {
+  display: flex;
+  justify-content: flex-start;
+  gap: 9px;
+  overflow-x: auto;
+  padding-top: 16px;
+}
+.ve-recording-filmstrip .ve-recording-thumb {
+  flex: 0 0 125px;
+}
+.ve-recording-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 15px;
+  font-size: 12px;
+}
+.ve-recording-message {
+  padding: 12px;
+  border: 1px solid #5b786d;
+  border-radius: 9px;
+  background: #243c36;
+}
+@media (max-width: 850px) {
+  .ve-recordings-layout {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+  .ve-recording-library {
+    display: none;
+  }
+  .ve-recordings {
+    padding: 16px;
+  }
+}
+@media (max-width: 540px) {
+  .ve-recordings-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .ve-recording-stage {
+    order: -1;
+  }
+  .ve-recording-options {
+    gap: 10px;
+  }
+  .ve-recording-options select {
+    font-size: 16px;
+  }
+  .ve-recording-stage > video {
+    max-height: 30dvh;
+  }
+  .ve-recordings header h2 {
+    font-size: 18px;
+  }
+}
+
+.ve-recording-options label {
+  color: #dbcde6;
+}
+.ve-recording-item {
+  position: relative;
+  min-width: 0;
+}
+.ve-recording-item > .ve-recording-thumb {
+  width: 100%;
+}
+.ve-recordings .ve-recording-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-height: 24px;
+  width: 24px;
+  padding: 3px;
+  border-radius: 7px;
+  background: #27192de8;
+  border: 1px solid #aa778c;
+  color: #ffe5ed;
+}

@@ -65,7 +65,16 @@ export async function exportVideo(
   signal: AbortSignal,
   progress: (value: number) => void,
   style: CaptionStyle = "classic",
+  outputSize?: [number, number],
 ) {
+  if (
+    outputSize &&
+    (outputSize.some(
+      (v) => !Number.isInteger(v) || v < 2 || v > 1920 || v % 2 !== 0,
+    ) ||
+      outputSize[0] * outputSize[1] > 2073600)
+  )
+    throw new Error("Resolución de exportación inválida.");
   const total = projectDuration(clips);
   if (
     !clips.length ||
@@ -85,7 +94,7 @@ export async function exportVideo(
   const mimeType = recordingMime();
   if (!mimeType)
     throw new Error("No hay un formato de exportación compatible.");
-  const [w, h] = dimensions(aspect),
+  const [w, h] = outputSize ?? dimensions(aspect),
     canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;

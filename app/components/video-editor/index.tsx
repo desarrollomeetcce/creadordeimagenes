@@ -40,6 +40,7 @@ import { SubtitleTools } from "./subtitles";
 import { ExportResult } from "./export-result";
 import { StudioIcon } from "./icons";
 import { useStudioDevice } from "./device";
+import { Recordings } from "./recordings";
 import { ScreenCapture } from "./capture";
 import "./video-editor.css";
 type Tab = "medios" | "estilo" | "subtitulos" | "clips";
@@ -52,6 +53,8 @@ export function VideoEditor({
   captureFirst?: boolean;
   standalone?: boolean;
 }) {
+  const [reviewId, setReviewId] = useState("");
+  const pendingRecordingSave = useRef("");
   const [assets, setAssets] = useState<MediaAsset[]>([]),
     [clips, setClips] = useState<Clip[]>([]),
     [activeId, setActiveId] = useState(""),
@@ -106,16 +109,18 @@ export function VideoEditor({
     };
   }, []);
   useEffect(() => {
-    if (!dirty && !busy) return;
+    if (!dirty && !busy && !capture) return;
     const leave = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
     const ask = (e: Event) => {
       if (
         !confirm(
-          busy
-            ? "Hay una operación en curso. ¿Salir del editor y cancelarla?"
-            : "Tienes cambios sin guardar. ¿Salir del editor?",
+          capture
+            ? "Hay una captura abierta. ¿Salir del editor y descartarla?"
+            : busy
+              ? "Hay una operación en curso. ¿Salir del editor y cancelarla?"
+              : "Tienes cambios sin guardar. ¿Salir del editor?",
         )
       )
         e.preventDefault();
@@ -126,9 +131,9 @@ export function VideoEditor({
       window.removeEventListener("beforeunload", leave);
       window.removeEventListener("studio-video-leave", ask);
     };
-  }, [dirty, busy]);
+  }, [dirty, busy, capture]);
   useEffect(() => {
-    if (!mobile || (!panelOpen && !inspectorOpen)) return;
+    if (capture || !mobile || (!panelOpen && !inspectorOpen)) return;
     const panel = inspectorOpen ? inspectorPanel.current : toolPanel.current,
       previous = document.activeElement as HTMLElement | null;
     if (!panel) return;
@@ -179,7 +184,7 @@ export function VideoEditor({
       document.removeEventListener("keydown", keys);
       if (previous?.isConnected) previous.focus();
     };
-  }, [mobile, panelOpen, inspectorOpen]);
+  }, [capture, mobile, panelOpen, inspectorOpen]);
   function notify(e: unknown) {
     if (alive.current)
       setError(
@@ -260,6 +265,35 @@ export function VideoEditor({
     if (mobile) setPanelOpen(false);
     setDirty(true);
   }
+  useEffect(() => {
+    const id = pendingRecordingSave.current;
+    if (!id || !assets.some((a) => a.id === id) || operation.current) return;
+    pendingRecordingSave.current = "";
+    operation.current = true;
+    setBusy("Guardando grabación…");
+    void saveProject(userId, {
+      version: 1,
+      name,
+      aspect,
+      captionStyle: subtitleStyle,
+      captionsVisible: captions,
+      clips,
+      assets: assets.map(({ url: _url, ...a }) => a),
+    })
+      .then(() => {
+        if (alive.current)
+          setMessage(
+            "Grabación conservada en la copia local de este proyecto. Guarda los próximos cambios antes de salir.",
+          );
+      })
+      .catch((e) => {
+        if (alive.current) notify(e);
+      })
+      .finally(() => {
+        operation.current = false;
+        if (alive.current) setBusy("");
+      });
+  }, [assets, clips, userId, name, aspect, subtitleStyle, captions]);
   async function addFiles(files: File[], recordedDuration?: number) {
     if (operation.current) return;
     operation.current = true;
@@ -294,6 +328,7 @@ export function VideoEditor({
             url,
             duration: recordedDuration,
             cues: [],
+            recording: true,
           };
         } else a = await importMedia(file);
         urls.current.add(a.url);
@@ -312,6 +347,10 @@ export function VideoEditor({
         `${incoming.length} archivo${incoming.length === 1 ? "" : "s"} listo${incoming.length === 1 ? "" : "s"}. Pulsa + para añadir a tu video.`,
       );
       if (!clips.length && incoming[0]) addClip(incoming[0]);
+      if (recordedDuration !== undefined && incoming[0]) {
+        pendingRecordingSave.current = incoming[0].id;
+        setReviewId(incoming[0].id);
+      }
     } catch (e) {
       incoming.forEach((a) => {
         URL.revokeObjectURL(a.url);
@@ -599,6 +638,7 @@ export function VideoEditor({
   return (
     <section
       ref={editor}
+      inert={capture}
       className="ve-editor"
       aria-label="Editor de video"
       data-standalone={standalone}
@@ -921,6 +961,17 @@ export function VideoEditor({
                         </article>
                       ))}
                   </div>
+                  {assets.some((a) => a.recording) && (
+                    <button
+                      type="button"
+                      className="ve-wide"
+                      onClick={() =>
+                        setReviewId(assets.find((a) => a.recording)!.id)
+                      }
+                    >
+                      Ver mis grabaciones
+                    </button>
+                  )}
                   <p className="ve-hint">
                     Hasta 100 MB por archivo y 5 min por video. Guardar conserva
                     una copia local en este navegador; no la sube al servidor.
@@ -1659,6 +1710,46 @@ export function VideoEditor({
               </button>
             )}
         </div>
+      )}
+      {reviewId && assets.some((a) => a.recording) && (
+        <Recordings
+          assets={assets.filter((a) => a.recording)}
+          selected={reviewId}
+          storageMessage={message}
+          storageError={error}
+          onSelect={setReviewId}
+          onClose={() => setReviewId("")}
+          onAdd={(a) => {
+            addClip(a);
+            setReviewId("");
+          }}
+          onSaveProject={() => {
+            void save();
+          }}
+          onRemove={(a) => {
+            if (clips.some((c) => c.assetId === a.id)) {
+              setError(
+                "Retira primero los clips que usan esta grabación para quitarla.",
+              );
+              setReviewId("");
+              return;
+            }
+            if (
+              !confirm(
+                "¿Quitar esta grabación de la biblioteca del proyecto? Los archivos descargados no se borran.",
+              )
+            )
+              return;
+            URL.revokeObjectURL(a.url);
+            urls.current.delete(a.url);
+            setAssets((as) => as.filter((item) => item.id !== a.id));
+            setDirty(true);
+            setReviewId(
+              assets.find((item) => item.recording && item.id !== a.id)?.id ??
+                "",
+            );
+          }}
+        />
       )}
       {capture && canCapture && (
         <ScreenCapture
