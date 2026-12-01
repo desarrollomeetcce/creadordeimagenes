@@ -536,14 +536,10 @@ export class MetaReader {
           !!input.campaignId && /^\d{1,40}$/.test(input.campaignId),
           "Selecciona una campaña antes de buscar conjuntos.",
         );
-        filters.push({
-          field: "campaign_id",
-          operator: "IN",
-          value: [input.campaignId],
-        });
-        filters.push({ field: "effective_status", operator: "IN", value: ["ACTIVE"] });
+        path = `${input.campaignId}/adsets`;
+        params.set("effective_status", JSON.stringify(["ACTIVE"]));
       }
-      if (input.query?.trim())
+      if (kind === "campaigns" && input.query?.trim())
         filters.push({
           field: "name",
           operator: "CONTAIN",

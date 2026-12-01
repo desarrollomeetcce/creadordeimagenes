@@ -322,6 +322,30 @@ test("Interest lookup uses Meta targetingsearch with bounded search, bearer auth
     globalThis.fetch = old;
   }
 });
+test("Existing ad sets are listed on the selected campaign edge, independent of the search term", async (t) => {
+  const { MetaReader } = await import("../lib/meta-ads/provider");
+  const calls: URL[] = [];
+  const fetchAdsets: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    calls.push(url);
+    assert.equal(url.pathname, "/v26.0/810/adsets");
+    assert.equal(init?.method, "GET");
+    assert.deepEqual(JSON.parse(url.searchParams.get("effective_status")!), ["ACTIVE"]);
+    assert.equal(url.searchParams.has("filtering"), false);
+    assert.equal(url.searchParams.has("q"), false);
+    return Response.json({
+      data: [{ id: "910", name: "Intereses México", campaign_id: "810", status: "ACTIVE", effective_status: "ACTIVE" }],
+      paging: { cursors: { after: "next" }, next: "https://graph.facebook.com/next" },
+    });
+  };
+  t.mock.method(globalThis, "fetch", fetchAdsets);
+  const reader = new MetaReader("synthetic-only", "API", "v26.0");
+  const first = await reader.campaignDirectory("123", "adsets", { campaignId: "810", query: "SISTEMA" });
+  assert.equal(first.data[0].id, "910");
+  assert.equal(first.after, "next");
+  await reader.campaignDirectory("123", "adsets", { campaignId: "810", after: first.after });
+  assert.equal(calls[1].searchParams.get("after"), "next");
+});
 test("Campaign search finds active and paused names, including saved matches absent from Meta search", async () => {
   const { MetaReader } = await import("../lib/meta-ads/provider");
   const original = globalThis.fetch;

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { studioRequest } from "./inventory-meta-picker";
 import { countryName } from "../../lib/meta-ads/countries";
+import { searchOptions } from "../../lib/search";
 
 export type CampaignParentOption = {
   id: string;
@@ -54,9 +55,13 @@ export function StudioCampaignParentPicker({
   const title =
     kind === "campaigns" ? "Buscar campaña" : "Buscar conjunto de anuncios";
   const term = query.trim();
+  const remoteTerm = kind === "campaigns" ? term : "";
+  const visibleRows = kind === "adsets"
+    ? searchOptions(rows, term, (row) => row.name, (row) => row.id)
+    : rows;
   const ready =
     !disabled && !!accountId && (kind === "campaigns" || !!campaignId);
-  const expanded = ready && open && term.length >= 2;
+  const expanded = ready && open && (kind === "adsets" || term.length >= 2);
   const reason = (row: CampaignParentOption) => {
     if (
       kind === "campaigns" &&
@@ -89,7 +94,7 @@ export function StudioCampaignParentPicker({
       try {
         const params = new URLSearchParams({
           kind,
-          q: term,
+          ...(remoteTerm ? { q: remoteTerm } : {}),
           ...(campaignId ? { campaignId } : {}),
           ...(cursor ? { after: cursor } : {}),
         });
@@ -126,7 +131,7 @@ export function StudioCampaignParentPicker({
         if (!c.signal.aborted) setLoading(false);
       }
     },
-    [accountId, campaignId, kind, term],
+    [accountId, campaignId, kind, remoteTerm],
   );
 
   useEffect(() => {
@@ -144,12 +149,12 @@ export function StudioCampaignParentPicker({
     setActive(-1);
     setLoading(expanded);
     if (!expanded) return;
-    const timer = setTimeout(() => void search(), 650);
+    const timer = setTimeout(() => void search(), kind === "adsets" ? 0 : 650);
     return () => {
       clearTimeout(timer);
       controller.current?.abort();
     };
-  }, [expanded, search]);
+  }, [expanded, kind, search]);
 
   async function choose(row: CampaignParentOption) {
     if (!ready || reason(row) || verifying) return;
@@ -213,20 +218,22 @@ export function StudioCampaignParentPicker({
         aria-expanded={expanded}
         aria-controls={expanded ? id + "-results" : undefined}
         aria-activedescendant={
-          expanded && rows[active] ? id + "-" + active : undefined
+          expanded && visibleRows[active] ? id + "-" + active : undefined
         }
         value={query}
         placeholder={
           selected.map((row) => row.name).join(" · ") ||
-          "Escribe un nombre en Meta…"
+          (kind === "adsets" ? "Ver conjuntos activos…" : "Escribe un nombre en Meta…")
         }
         maxLength={80}
         disabled={!ready}
         onFocus={() => setOpen(true)}
         onChange={(e) => {
           if (e.target.value.trim() !== term) {
-            controller.current?.abort();
-            setRows([]);
+            if (kind === "campaigns") {
+              controller.current?.abort();
+              setRows([]);
+            }
             setActive(-1);
           }
           setQuery(e.target.value);
@@ -244,12 +251,12 @@ export function StudioCampaignParentPicker({
             for (
               let i =
                 active < 0 && direction === -1
-                  ? rows.length - 1
+                  ? visibleRows.length - 1
                   : active + direction;
-              i >= 0 && i < rows.length;
+              i >= 0 && i < visibleRows.length;
               i += direction
             ) {
-              if (!reason(rows[i])) {
+              if (!reason(visibleRows[i])) {
                 focusIndex(i);
                 break;
               }
@@ -257,7 +264,7 @@ export function StudioCampaignParentPicker({
           }
           if (e.key === "Enter" && expanded) {
             e.preventDefault();
-            if (rows[active]) void choose(rows[active]);
+            if (visibleRows[active]) void choose(visibleRows[active]);
           }
         }}
       />
@@ -279,7 +286,7 @@ export function StudioCampaignParentPicker({
             aria-label={title}
             className="studio-parent-results"
           >
-            {rows.map((row, index) => {
+            {visibleRows.map((row, index) => {
               const blocked = reason(row);
               return (
                 <div
@@ -320,9 +327,15 @@ export function StudioCampaignParentPicker({
           )}
           {error && <small role="status">{error}</small>}
           {notice && <small role="status">{notice}</small>}
-          {searched && !rows.length && !error && (
+          {searched && !visibleRows.length && !error && !loading && (
             <small role="status">
-              No encontramos coincidencias en esta cuenta publicitaria.
+              {kind === "adsets"
+                ? after
+                  ? "Todavía no hay coincidencias. Puedes cargar más conjuntos."
+                  : term
+                    ? "Ningún conjunto activo coincide con la búsqueda."
+                    : "Esta campaña no tiene conjuntos activos."
+                : "No encontramos coincidencias en esta cuenta publicitaria."}
             </small>
           )}
           {after && (

@@ -182,8 +182,10 @@ export async function searchCampaignParents(
       campaignFields,
     );
     demand(
-      String(parent.account_id).replace(/^act_/, "") === a.id &&
-        parent.status === "ACTIVE",
+      String(parent.id) === b.campaignId &&
+        String(parent.account_id).replace(/^act_/, "") === a.id &&
+        parent.status === "ACTIVE" &&
+        parent.effective_status === "ACTIVE",
       "La campaña ya no está activa o autorizada.",
       409,
     );
@@ -195,16 +197,17 @@ export async function searchCampaignParents(
   });
   if (b.kind === "adsets") {
     const result = await remote;
+    const items = result.data
+      .filter(
+        (row: any) =>
+          metaId.safeParse(String(row.id)).success &&
+          row.status === "ACTIVE" &&
+          row.effective_status === "ACTIVE" &&
+          String(row.campaign_id) === b.campaignId,
+      )
+      .map((row: any) => campaignParentOption("adsets", row));
     return {
-      items: result.data
-        .filter(
-          (row: any) =>
-            metaId.safeParse(String(row.id)).success &&
-            row.status === "ACTIVE" &&
-            row.effective_status === "ACTIVE" &&
-            String(row.campaign_id) === b.campaignId,
-        )
-        .map((row: any) => campaignParentOption("adsets", row)),
+      items: searchOptions(items, b.q ?? "", (row) => row.name, (row) => row.id),
       after: result.after ?? null,
     };
   }
