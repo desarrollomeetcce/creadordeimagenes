@@ -249,6 +249,21 @@ export async function settledReads<T>(reads: Promise<T>[]): Promise<T[]> {
   if (error) throw error.reason;
   return results.map((r) => (r as PromiseFulfilledResult<T>).value);
 }
+export async function readAvailableMetadata(read: Promise<Page>): Promise<Page> {
+  try {
+    return await read;
+  } catch (error) {
+    if (
+      error instanceof MetaGraphError &&
+      error.diagnostic.httpStatus === 400 &&
+      error.diagnostic.code === 100 &&
+      error.diagnostic.subcode === 33
+    ) {
+      return { data: [] };
+    }
+    throw error;
+  }
+}
 export class MetaReader {
   private unavailableAccountFields = new Set<string>();
   private cachedTools: MetaTool[] | null = null;
@@ -1011,7 +1026,7 @@ export class MetaReader {
             q.ids
               .slice(i, i + 5)
               .map((objectId) =>
-                this.get(op, { accountId: q.accountId, objectId }),
+                readAvailableMetadata(this.get(op, { accountId: q.accountId, objectId })),
               ),
           );
           pages.forEach((page) => data.push(...page.data));

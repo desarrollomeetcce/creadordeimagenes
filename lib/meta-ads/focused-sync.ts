@@ -5,6 +5,7 @@ import { demand } from "../errors";
 import { localDay, shiftDay } from "./analytics";
 import {
   MetaReader,
+  readAvailableMetadata,
   settledReads,
   type Operation,
   type Page,
@@ -259,7 +260,9 @@ export async function focusedSyncStep(
     if (phase < 9) {
       const reads = await settledReads(
         batch.map((o) =>
-          r.get(operations[phase - 6], { accountId: a.id, objectId: o.id }),
+          readAvailableMetadata(
+            r.get(operations[phase - 6], { accountId: a.id, objectId: o.id }),
+          ),
         ),
       );
       pages += reads.length;

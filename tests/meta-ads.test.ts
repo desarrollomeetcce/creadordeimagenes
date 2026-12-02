@@ -770,6 +770,25 @@ test("Meta v26: metadatos individuales sin parámetro ids obsoleto, Bearer y lot
     globalThis.fetch = original;
   }
 });
+test("Meta metadata sync continues past an unavailable object and still reports expired credentials", async (t) => {
+  const { readAvailableMetadata } = await import("../lib/meta-ads/provider");
+  const lookup: typeof fetch = async (input) => {
+    const id = new URL(String(input)).pathname.split("/").at(-1);
+    if (id === "11") return Response.json({
+      error: { code: 100, error_subcode: 33, message: "Unsupported get request" },
+    }, { status: 400 });
+    if (id === "13") return Response.json({
+      error: { code: 190, message: "Expired token" },
+    }, { status: 400 });
+    return Response.json({ id, account_id: "99", name: "Anuncio vigente" });
+  };
+  t.mock.method(globalThis, "fetch", lookup);
+  const reader = new MetaReader("synthetic", "API", "v26.0");
+  const batch = await reader.get("ads", { accountId: "99", ids: ["11", "12"] });
+  assert.deepEqual(batch.data.map((row) => row.id), ["12"]);
+  assert.deepEqual(await readAvailableMetadata(reader.get("ads", { accountId: "99", objectId: "11" })), { data: [] });
+  await assert.rejects(reader.get("ads", { accountId: "99", ids: ["11", "13"] }), /código 190/);
+});
 test("Meta: progreso rápido identifica rango y seis fases de actividad/detalles", async () => {
   const { syncProgress } = await import("../lib/meta-ads/sync-progress");
   const p = syncProgress({
