@@ -43,7 +43,13 @@ export function MetaAliasAction({
   lockIdentity = false,
   savedIdentity,
   onRetrySavedIdentity,
+  optionsLoading=false,
+  optionsError="",
+  onRetryOptions,
 }: {
+  optionsLoading?:boolean;
+  optionsError?:string;
+  onRetryOptions?:()=>void;
   triggerLabel?: string;
   initialTableId?: string;
   initialListId?: string;
@@ -80,6 +86,7 @@ export function MetaAliasAction({
     },
   ) => void;
 }) {
+  const optionsUnavailable=optionsLoading||!!optionsError;
   const id = useId(),
     popover = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ top: 0, left: 0 }),
@@ -383,7 +390,7 @@ export function MetaAliasAction({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (extraSaveDisabled) return;
+                if (extraSaveDisabled||optionsUnavailable) return;
                 if (
                   draftAdvisor &&
                   advisorWarning &&
@@ -429,6 +436,8 @@ export function MetaAliasAction({
                   assign(draftAlias || null, draftAlias ? draftCountry : null);
               }}
             >
+              {optionsLoading&&<p role="status">Cargando listas, tablas y asesores…</p>}
+              {optionsError&&<p role="alert">{optionsError} <button type="button" onClick={onRetryOptions}>Reintentar opciones de inventario</button></p>}
               {lockIdentity ? (
                 <dl
                   className="meta-sync-summary"
@@ -457,6 +466,7 @@ export function MetaAliasAction({
                     Lista de inventario
                     <SheetSearchSelect
                       label="Lista de inventario"
+                      disabled={disabled||optionsUnavailable}
                       placeholder="Todas las listas"
                       value={draftList}
                       options={[
@@ -481,7 +491,7 @@ export function MetaAliasAction({
                       label="Tabla de inventario"
                       placeholder="Elige una tabla"
                       value={draftTable}
-                      disabled={disabled}
+                      disabled={disabled||optionsUnavailable}
                       options={[
                         { value: "", label: "Elige una tabla" },
                         ...tables.map((t) => ({ value: t.id, label: t.name })),
@@ -510,7 +520,7 @@ export function MetaAliasAction({
                       }
                       placeholder="Elige un elemento del inventario"
                       value={draftAlias}
-                      disabled={disabled || !draftTable}
+                      disabled={disabled||optionsUnavailable || !draftTable}
                       options={options}
                       onCreate={(name) => {
                         setCustomName(name);
@@ -531,7 +541,7 @@ export function MetaAliasAction({
                       placeholder="Selecciona un país"
                       value={draftCountry}
                       disabled={
-                        disabled ||
+                        disabled || optionsUnavailable ||
                         !draftAlias ||
                         contextLoading ||
                         !!contextError
@@ -604,7 +614,7 @@ export function MetaAliasAction({
                     label="Moneda del inventario"
                     value={draftCurrency}
                     placeholder="Conservar / sin moneda"
-                    disabled={disabled || !draftAlias}
+                    disabled={disabled||optionsUnavailable || !draftAlias}
                     options={[
                       { value: "", label: "Conservar / sin moneda" },
                       ...currencyCodes.map((value) => ({
@@ -690,6 +700,7 @@ export function MetaAliasAction({
                   disabled={
                     disabled ||
                     extraSaveDisabled ||
+                    optionsLoading || !!optionsError ||
                     !draftTable ||
                     !draftAlias ||
                     !draftCountry ||
@@ -712,7 +723,7 @@ export function MetaAliasAction({
             {allowRemove && !bulk && !!value && (
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled||optionsUnavailable}
                 onClick={() => assign(null, null)}
               >
                 Quitar inventario de esta fila
@@ -721,7 +732,7 @@ export function MetaAliasAction({
             {allowRemove && bulk && (
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled||optionsUnavailable}
                 onClick={() => assign(null, null)}
               >
                 Quitar inventario de la selección

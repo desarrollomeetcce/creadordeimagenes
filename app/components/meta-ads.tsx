@@ -550,6 +550,7 @@ function SyncIndicator({
 type MetaModuleAccess = {
   permission: "VIEW" | "EDIT" | null;
   canEdit: boolean;
+  canAssignInventory?:boolean;
   canShare: boolean;
   shared: boolean;
   pinnedAccountIds: string[];
@@ -586,6 +587,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
   }, []);
   const [sharingWorkspace, setSharingWorkspace] = useState(false);
   const owner = moduleAccess?.canEdit ?? role === "OWNER";
+  const canAssignInventory=owner||!!moduleAccess?.canAssignInventory;
   const viewOnly = moduleAccess?.shared && !moduleAccess.canEdit;
   const moduleReady = !!moduleAccess;
   const [accessError, setAccessError] = useState("");
@@ -766,6 +768,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     [reportRevision, setReportRevision] = useState(0),
     [sharing, setSharing] = useState<Account | null>(null);
   const [assignmentRequested, setAssignmentRequested] = useState(false);
+  const [assignmentOptionsLoading,setAssignmentOptionsLoading]=useState(false),[assignmentOptionsError,setAssignmentOptionsError]=useState(""),[assignmentOptionsRetry,setAssignmentOptionsRetry]=useState(0);
   useEffect(() => {
     if (!moduleReady) return;
     let active = true;
@@ -794,24 +797,27 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     };
   }, [revision, moduleReady]);
   useEffect(() => {
-    if (!moduleReady || !owner || !assignmentRequested) return;
+    if (!moduleReady || !canAssignInventory || !assignmentRequested) return;
     let active = true;
+    setAssignmentOptionsLoading(true);setAssignmentOptionsError("");
     Promise.all([
       api("meta-ads/alias-catalog"),
       api("meta-ads/meta-advisor-options"),
       api("meta-ads/workspace-inventories"),
-    ]).then(([catalog, people, sheets]) => {
+      api("meta-ads/aliases"),
+      api("meta-ads/alias-table-options"),
+    ]).then(([catalog, people, sheets,rows,tables]) => {
       if (!active) return;
       setInventories(sheets.filter((s: { kind: string }) => s.kind === "INVENTORY"));
       setAliasCatalog(catalog);
-      setAssignmentAdvisors(people);
+      setAssignmentAdvisors(people);setAliases(rows);setAliasTables(tables);
     }).catch((e) => {
-      if (active) setMessage(e.message);
-    });
+      if (active) setAssignmentOptionsError(e.message||"No se pudieron cargar las opciones del inventario.");
+    }).finally(()=>{if(active)setAssignmentOptionsLoading(false);});
     return () => {
       active = false;
     };
-  }, [revision, owner, moduleReady, assignmentRequested]);
+  }, [revision, canAssignInventory, moduleReady, assignmentRequested,assignmentOptionsRetry]);
   const aliasControl = (o: Item) => (
     <MetaAliasAction
       name={o.name}
@@ -824,7 +830,10 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       tables={aliasTables}
       onOpen={() => setAssignmentRequested(true)}
       disabled={busy}
-      readOnly={!owner}
+      readOnly={!canAssignInventory}
+      optionsLoading={assignmentOptionsLoading}
+      optionsError={assignmentOptionsError}
+      onRetryOptions={()=>setAssignmentOptionsRetry(v=>v+1)}
       onAssign={(aliasId, country, selection, details) =>
         void run(
           () =>
@@ -1961,7 +1970,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
   );
   const bulkAliasControl = () => (
     <>
-      {owner && (
+      {canAssignInventory && (
         <MetaAliasAction
           name="selección"
           aliases={aliases}
@@ -1969,6 +1978,9 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           advisors={assignmentAdvisors}
           inventories={inventories}
           tables={aliasTables}
+          optionsLoading={assignmentOptionsLoading}
+          optionsError={assignmentOptionsError}
+          onRetryOptions={()=>setAssignmentOptionsRetry(v=>v+1)}
           onOpen={() => setAssignmentRequested(true)}
           disabled={busy}
           bulkCount={

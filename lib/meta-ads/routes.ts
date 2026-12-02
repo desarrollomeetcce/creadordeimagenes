@@ -1,3 +1,4 @@
+import {inventoryLinkAccess, requireInventoryLinkAccess} from "./inventory-link-access";
 import { withProgressState } from "./progress-read";
 async function metaEditorOnly(
   actor: Actor,
@@ -147,6 +148,7 @@ export async function metaRoutes(
     return send({
       permission: a.permission,
       canEdit: a.canEdit,
+      canAssignInventory:!!(await inventoryLinkAccess(actor)),
       canShare: a.canShare,
       shared: a.shared,
       pinnedAccountIds: a.pinnedAccountIds,
@@ -159,10 +161,10 @@ export async function metaRoutes(
   if (path === "workspace-accounts" && method === "PATCH")
     return send(await changeWorkspaceAccounts(actor, await body()));
   if (path === "workspace-inventories" && method === "GET") {
-    await metaEditorOnly(actor);
+    const linkScope=await requireInventoryLinkAccess(actor);
     return send(
       await db.metaEffectivenessSheet.findMany({
-        where: { kind: "INVENTORY", archivedAt: null },
+        where: { kind: "INVENTORY", archivedAt: null,...(linkScope.full?{}:{id:{in:linkScope.inventoryIds}}) },
         select: { id: true, name: true, kind: true },
         orderBy: { name: "asc" },
       }),
@@ -184,7 +186,8 @@ export async function metaRoutes(
     !performanceRequest &&
     moduleAccess.shared &&
     !moduleAccess.canEdit &&
-    method !== "GET"
+    method !== "GET" &&
+    !(method==="PATCH"&&/^objects\/(?:alias|[^/]+\/alias)$/.test(path))
   )
     demand(false, "Este acceso a Meta Ads es solo de visualización.", 403);
   if(parts[1] === "objects" && parts[2] && parts[3] === "flow-task" && parts.length === 4 && method === "POST") {
@@ -2023,7 +2026,7 @@ export async function metaRoutes(
     );
   }
   if (path === "objects/alias" && method === "PATCH") {
-    await metaEditorOnly(actor);
+    await requireInventoryLinkAccess(actor);
     const b = z
       .object({
         inventorySync: z.literal(true).optional(),
@@ -2087,7 +2090,7 @@ export async function metaRoutes(
     parts.length === 4 &&
     method === "PATCH"
   ) {
-    await metaEditorOnly(actor);
+    await requireInventoryLinkAccess(actor);
     const b = z
       .object({
         assignmentContext: z

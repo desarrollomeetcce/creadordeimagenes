@@ -290,7 +290,7 @@ async function assignRowAdvisorInTransaction(
   metaInitial = false,
 ) {
   if (metaInitial)
-    await (await import("./workspace-access")).metaEditorOnly(actor, tx);
+    await (await import("./inventory-link-access")).requireInventoryLinkAliasEdit(actor, b.aliasId, tx);
   else await effectivenessLock(tx, actor);
   const alias = await tx.metaAlias.findUnique({
     where: { id: b.aliasId },
@@ -525,7 +525,7 @@ export async function assignMetaInitialAdvisor(
   country: string,
   advisorId: string,
 ) {
-  await (await import("./workspace-access")).metaEditorOnly(actor, tx);
+  await (await import("./inventory-link-access")).requireInventoryLinkAliasEdit(actor,aliasId,tx);
   const row = await tx.metaEffectivenessRow.findUnique({
     where: { aliasId_country_currency: { aliasId, country, currency: "" } },
   });

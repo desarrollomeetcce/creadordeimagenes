@@ -1,3 +1,4 @@
+import {inventoryLinkAccess,requireInventoryLinkAccess,checkInventoryLinkTarget,checkInventoryLinkSelection} from "./inventory-link-access";
 import {
   sheetCountryIdentities,
   renamedTableCountries,
@@ -85,10 +86,12 @@ export async function metaAssignmentContext(
     name?: string;
   },
 ) {
-  await workspaceEditorOnly(actor);
+  await requireInventoryLinkAccess(actor);
   demand(isCountryCode(input.country), "País inválido.");
   return db.$transaction(async (tx) => {
-    await workspaceEditorOnly(actor, tx);
+    const linkScope=await requireInventoryLinkAccess(actor,tx);
+    demand(linkScope.full||linkScope.tableIds.includes(input.tableId),'Hoja no compartida para vincular inventario.',403);
+    if(input.catalogId)await checkInventoryLinkSelection(linkScope,tx,input);
     const table = await tx.metaAliasTable.findUnique({
       where: { id: input.tableId },
     });
@@ -136,6 +139,7 @@ export async function metaAssignmentContext(
       );
       alias = found[0] ?? null;
     }
+    if(alias)checkInventoryLinkTarget(linkScope,alias);
     const row = alias
       ? await tx.metaEffectivenessRow.findUnique({
           where: {
@@ -260,9 +264,9 @@ export async function metaAssignmentContext(
 }
 
 export async function metaAssignmentAdvisors(actor: Actor) {
-  await workspaceEditorOnly(actor);
+  await requireInventoryLinkAccess(actor);
   return db.$transaction(async (tx) => {
-    await workspaceEditorOnly(actor, tx);
+    const linkScope=await requireInventoryLinkAccess(actor,tx);
     return tx.metaAdvisor.findMany({
       where: { sheet: { archivedAt: null } },
       select: { id: true, name: true, sheet: { select: { name: true } } },
@@ -271,12 +275,12 @@ export async function metaAssignmentAdvisors(actor: Actor) {
   });
 }
 export async function metaAliasCatalog(actor: Actor) {
-  await workspaceEditorOnly(actor);
+  await requireInventoryLinkAccess(actor);
   return db.$transaction(async (tx) => {
-    await workspaceEditorOnly(actor, tx);
+    const linkScope=await requireInventoryLinkAccess(actor,tx);
     const [items, aliases] = await Promise.all([
       tx.metaInventoryItem.findMany({
-        where: { sheet: { archivedAt: null, kind: "INVENTORY" } },
+        where: { ...(linkScope.full?{}:{sheetId:{in:linkScope.inventoryIds}}), sheet: { archivedAt: null, kind: "INVENTORY" } },
         select: {
           id: true,
           name: true,
@@ -286,7 +290,7 @@ export async function metaAliasCatalog(actor: Actor) {
         orderBy: { name: "asc" },
       }),
       tx.metaAlias.findMany({
-        where: { inventorySheet: { archivedAt: null, kind: "INVENTORY" } },
+        where: { ...(linkScope.full?{}:{inventorySheetId:{in:linkScope.inventoryIds}}), inventorySheet: { archivedAt: null, kind: "INVENTORY" } },
         select: {
           id: true,
           name: true,
@@ -450,12 +454,15 @@ async function withInventoryMembership<
   }));
 }
 export async function aliases(actor: Actor) {
+  const linkScope=isFinancialActor(actor)?null:await inventoryLinkAccess(actor);
   return withInventoryMembership(
     await db.metaAlias.findMany({
       where: isFinancialActor(actor)
         ? sharedAliasWhere(actor)
-        : (await workspaceAccess(actor)).canEdit
+        : linkScope?.full
           ? {}
+          : linkScope
+            ? {inventorySheetId:{in:linkScope.inventoryIds},tableId:{in:linkScope.tableIds}}
           : { objects: { some: { account: await accountWhere(actor) } } },
       select: {
         id: true,
@@ -567,7 +574,7 @@ export async function assignAliases(
   assignmentContext?: AssignmentContext,
   inventorySync = false,
 ) {
-  await metaEditorOnly(actor);
+  if(isFinancialActor(actor))await metaEditorOnly(actor);else await requireInventoryLinkAccess(actor);
   demand(currency === undefined || isCurrency(currency), "Moneda inválida.");
   if (selection) {
     demand(
@@ -604,19 +611,16 @@ export async function assignAliases(
   );
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(884411)`;
-    demand(
-      await tx.user.findFirst({
-        where: metaEditorUserWhere(actor.id, actor),
-      }),
-      "Sin permiso para asignar inventario.",
-      403,
-    );
+    const linkScope=isFinancialActor(actor)?null:await requireInventoryLinkAccess(actor,tx);
+    if(!linkScope)demand(await tx.user.findFirst({where:metaEditorUserWhere(actor.id,actor)}),"Sin permiso para asignar inventario.",403);
+    if(selection&&linkScope)await checkInventoryLinkSelection(linkScope,tx,selection);
     const objects = await tx.metaAdObject.findMany({
       where: { id: { in: ids }, account: await accountWhere(actor) },
       select: {
         id: true,
         aliasId: true,
         aliasCountry: true,
+        alias:{select:{tableId:true,inventorySheetId:true}},
         level: true,
         status: true,
         effectiveStatus: true,
@@ -628,6 +632,7 @@ export async function assignAliases(
       "Hay elementos no disponibles en la selección.",
       404,
     );
+    if(linkScope&&!linkScope.full)for(const o of objects)if(o.alias)checkInventoryLinkTarget(linkScope,o.alias);
     if (selection) aliasId = (await materializeMetaInventory(tx, selection)).id;
     if (inventorySync)
       demand(
@@ -643,6 +648,7 @@ export async function assignAliases(
         "Una campaña cambió de vínculo. Actualiza y revisa la selección antes de guardar.",
         409,
       );
+    if(aliasId&&linkScope&&!linkScope.full){const target=await tx.metaAlias.findUnique({where:{id:aliasId},select:{tableId:true,inventorySheetId:true}});demand(target,"Inventario no disponible.",404);checkInventoryLinkTarget(linkScope,target);}
     if (aliasId)
       demand(
         await tx.metaAlias.findFirst({
@@ -1130,12 +1136,13 @@ export async function renameAliasTable(actor: Actor, id: string, name: string) {
 }
 
 export async function aliasTableOptions(actor: Actor) {
+  const linkScope=isFinancialActor(actor)?null:await inventoryLinkAccess(actor);
   return db.metaAliasTable.findMany({
     where: isFinancialActor(actor)
       ? sharedTableWhere(actor)
-      : (await workspaceAccess(actor)).canEdit
+      : linkScope?.full
         ? {}
-        : {
+        : linkScope ? {id:{in:linkScope.tableIds}} : {
             aliases: {
               some: {
                 objects: { some: { account: await accountWhere(actor) } },
@@ -1164,7 +1171,7 @@ export async function inventoryMetaCandidates(
     q?: string;
   },
 ) {
-  await workspaceEditorOnly(actor);
+  await requireInventoryLinkAccess(actor);
   const context = await metaAssignmentContext(actor, input);
   const q = input.q?.trim() ?? "";
   demand(!q || q.length >= 2, "Escribe al menos dos caracteres.");

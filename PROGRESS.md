@@ -1,3 +1,9 @@
+## 02/12/2026 · Superadministrador: sincronizar inventarios compartidos
+
+Se reconoce edición efectiva de Inventario para vinculación interna de SUPERADMIN, con capacidad separada canAssignInventory y sin ampliar canEdit de Meta. Se conserva el acceso previo OWNER/MetaEDIT; tablas/listas/catálogo filtrados, referencias y vínculos previos validados bajo884411, guardado de asesor inicial coherente, revocación/suspensión/VIEW/catálogo ajeno rechazados. No se cambian roles, grants, fuentes financieras ni estado remoto. El formulario carga por capacidad, muestra carga/error/reintentar y no guarda opciones incompletas.
+
+394 pruebas generales,44 de integración y build/tipos pasan. Chromium de producción con sesión y PostgreSQL reales de QA verifica SUPERADMIN InventarioEDIT + MetaVIEW: recuperación tras503 simulado, todos los selectores y guardado200 del asesor/moneda/diplomado/país; una sola escritura local y estado ACTIVE intacto. Sin errores de página ni llamadas Graph/IA. Se integra sobre main edcc55c preservando los cambios concurrentes y los checkouts previos. Sin migración ni configuración nueva; no se acredita despliegue del VPS ni corrección de datos reales. Ver docs/META_INVENTORY_ADMIN_ACCESS.md.
+
 ## 28/11/2026 · Grabador compacto y biblioteca de grabaciones
 
 Al comenzar se cierra el selector grande y se ofrece barra roja con tiempo/pausa/reanudar/stop. Document PiP abre controles sobre otras ventanas en navegadores compatibles; fallback movible por puntero/Alt+flechas dentro de Pulpo. Cierre PiP pausa, devuelve controles y permite reabrir; stop pausado guarda, el reloj/archivo excluyen pausas y la finalización conserva la barra con Guardando antes de abrir revisión. Editor inerte durante captura, aviso de salida, cancelación y cleanup de fuentes/clones/timers/RAF por host.
