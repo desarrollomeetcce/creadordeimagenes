@@ -13,18 +13,23 @@ export function campaignEvaluationWindow<T extends Range>(
   periods: Record<string, T>,
   selected: string,
   today: string,
+  followSelected = false,
 ) {
   const chosen = periods[selected];
-  // Explicit calendar ranges (including historical and lifetime) must be respected.
+  // The summary/calendar does not change the classification until the user explicitly chooses an evaluation period.
   if (
-    selected !== "today" &&
+    followSelected &&
     chosen &&
     validSalesDate(chosen.since) &&
     validSalesDate(chosen.until) &&
     chosen.since <= chosen.until &&
     chosen.until <= today
   )
-    return { key: selected, period: chosen, label: "Por el período" };
+    return {
+      key: selected,
+      period: chosen,
+      label: selected === "today" ? "Solo hoy" : "Por el período",
+    };
   const recent = periods["14"];
   return {
     key: "14",

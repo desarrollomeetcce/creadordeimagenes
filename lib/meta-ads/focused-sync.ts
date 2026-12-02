@@ -1,3 +1,4 @@
+import { creativeThumbnailURL } from "./thumbnail-source";
 import { randomUUID } from "node:crypto";
 import type { Prisma, MetaAdAccount, MetaConnection } from "@prisma/client";
 import { db } from "../db";
@@ -88,22 +89,7 @@ export function metadata(
     502,
   );
   const oid = id(row.id);
-  const raw = (row.creative as { thumbnail_url?: unknown } | undefined)
-    ?.thumbnail_url;
-  let thumbnailUrl: string | null = null;
-  if (typeof raw === "string")
-    try {
-      const u = new URL(raw);
-      if (
-        u.protocol === "https:" &&
-        !u.username &&
-        !u.password &&
-        !u.searchParams.has("access_token") &&
-        (u.hostname.endsWith(".fbcdn.net") ||
-          u.hostname.endsWith(".facebook.com"))
-      )
-        thumbnailUrl = u.href;
-    } catch {}
+  const thumbnailUrl=creativeThumbnailURL(row.creative);
   return {
     id: oid,
     accountId,

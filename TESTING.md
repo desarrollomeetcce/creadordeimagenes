@@ -1,3 +1,9 @@
+## 02/12/2026 · Creatividades de anuncios y ventana de evaluación
+
+- `npm test`:395/395 (`/tmp/ad-eval-tests.log`); TypeScript y build pasan (`/tmp/ad-eval-types.log`, `/tmp/ad-eval-build.log`). Pruebas de ventana comprueban14d aunque período principal sea7/custom/histórico; elección explícita Hoy/custom/histórico y ausencia de datos. Fuente creativa prioriza imagen válida, respaldo seguro y rechaza dominios/puerto/credenciales/token ajenos.
+- PostgreSQL local, `meta-ad-image.integration.test.ts` + `meta-campaign-sales.integration.test.ts`:9/9 (`/tmp/ad-eval-integration.log`). Imagen1200×800 daWebP720×480, dos lecturas comparten un fetchCDN doblado, revocación bloquea hit y se revalida después de descargar. Regresión CAC/ventas/fuentes/orden/paginación y ausencia de Graph/FX conservada. Sin tocar producción.
+- `tests/browser/meta-artwork-evaluation.ts`, build producción localhost3193 y sesión SUPERADMIN/API/DB reales sintéticas. Solo byte-endpoint de imagen se dobla con WebP/404 sintéticos. Miniatura y ampliación tienen mismo Blob; hover/salida/X/Escape, sin nueva lectura al volver a hover, URL ausente no se solicita,404 visible con reintento único, viewport390×844 correcto. Calendario principal custom de un día conserva evaluación14d y fecha19/11–02/12; elegir Hoy en Evaluar por fecha cambia a Solo hoy y envía modo selected. Cero errores JS y cero mutaciones. `/tmp/ad-eval-browser.log`, capturas `/tmp/meta-artwork-evaluation-BcnelW` inspeccionadas visualmente. No acredita imágenes/cuotas/permisos reales de Facebook ni despliegue del VPS.
+
 ## 02/12/2026 · Permisos de sincronización del superadministrador
 
 - `npm test`:394/394; TypeScript y build correctos (`/tmp/admin-inventory-unit.log`, `/tmp/admin-inventory-types-final.log`, `/tmp/admin-inventory-build.log`). Se restauraron únicamente dependencias locales enlazadas a /tmp que faltaban al reanudar; sin editar package.json/lockfile.

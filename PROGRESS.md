@@ -1,3 +1,9 @@
+## 02/12/2026 · Miniaturas de anuncios y evaluación14d
+
+Tarjetas de Meta Ads con imagen visible/faltante explícito; preview al hover/foco/clic, X/Escape y cierre automático al salir. Una descarga visible y Blob compartido, sin nuevas consultas al mover el puntero; clamp móvil y cleanup. Fuente nativa prefiere image_url segura y respaldo thumbnail_url dentro de consulta existente; proxy720 mantiene caché/permisos/límites. No hay regeneración IA ni Graph por hover.
+
+Evaluación · estado de campañas queda en14d al entrar aunque resumen/calendario guardado sea un solo día. Selector de evaluación permite Hoy explícito u otro período; servidor y cliente comparten modo14/selected para detalle/orden/filtro, sin cambiar CAC, umbrales o hechos. 395 unitarias,9 de integración y build/tipos pasan; Chromium con sesión/API/DB sintéticas reales verifica hover/cierre/red/reintento/móvil, calendario de un día con evaluación14 y opción Solo hoy; cero errores/mutaciones. Bytes de anuncios/CDN doblados en QA, sin Graph/IA ni verificación productiva. Ver docs/META_ADS.md.
+
 ## 02/12/2026 · Superadministrador: sincronizar inventarios compartidos
 
 Se reconoce edición efectiva de Inventario para vinculación interna de SUPERADMIN, con capacidad separada canAssignInventory y sin ampliar canEdit de Meta. Se conserva el acceso previo OWNER/MetaEDIT; tablas/listas/catálogo filtrados, referencias y vínculos previos validados bajo884411, guardado de asesor inicial coherente, revocación/suspensión/VIEW/catálogo ajeno rechazados. No se cambian roles, grants, fuentes financieras ni estado remoto. El formulario carga por capacidad, muestra carga/error/reintentar y no guarda opciones incompletas.

@@ -1,3 +1,4 @@
+import { creativeThumbnailURL } from "./thumbnail-source";
 import { automaticSyncWhere, automaticSyncAllowed } from "./automatic-sync";
 import {
   historicalReadDeferral,
@@ -1197,21 +1198,7 @@ export async function syncStep(
               "Meta devolvió un objeto de otra cuenta.",
               502,
             );
-            let thumbnailUrl: string | null = null;
-            const creative = row.creative as
-              { thumbnail_url?: unknown } | undefined;
-            if (typeof creative?.thumbnail_url === "string") {
-              try {
-                const u = new URL(creative.thumbnail_url);
-                if (
-                  u.protocol === "https:" &&
-                  (u.hostname.endsWith(".fbcdn.net") ||
-                    u.hostname.endsWith(".facebook.com")) &&
-                  !u.searchParams.has("access_token")
-                )
-                  thumbnailUrl = u.href;
-              } catch {}
-            }
+            const thumbnailUrl=creativeThumbnailURL(row.creative);
             const data = {
               name: text(row.name) || oid,
               level: kind,

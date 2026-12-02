@@ -1,4 +1,5 @@
 "use client";
+import { MetaAdImage } from "./meta-ad-image";
 import { PulpoDiplomaObservations } from "./pulpo-diploma-observations";
 import dynamic from "next/dynamic";
 import { MetaCountryCampaigns } from "./meta-country-campaigns";
@@ -281,11 +282,11 @@ function periodSpend(p: Period | undefined, currency: string) {
     </small>
   );
 }
-function campaignEvaluation(o: Item, selectedPeriod = "7") {
+function campaignEvaluation(o: Item, selectedPeriod = "14", followSelected = false) {
   if (o.level !== "campaign")
     return <span title={ratings[o.rating]}>{ratings[o.rating]}</span>;
   const today = localDay(o.timezone),
-    evaluation = campaignEvaluationWindow(o.periods, selectedPeriod, today),
+    evaluation = campaignEvaluationWindow(o.periods, selectedPeriod, today, followSelected),
     p = evaluation.period,
     v = p?.sales;
   const olderSales =
@@ -744,6 +745,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     [currency, setCurrency] = useState(""),
     [sort, setSort] = useState("7"),
     [analysisPeriod, setAnalysisPeriod] = useState("today"),
+    [evaluationChoice,setEvaluationChoice]=useState<"14"|"selected">("14"),
     [direction, setDirection] = useState("asc"),
     [age, setAge] = useState(""),
     [salesSince, setSalesSince] = useState(""),
@@ -960,7 +962,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     const chosen = calendar ? "custom" : analysisPeriod;
     setDetailPeriod(
       evaluation && o.level === "campaign"
-        ? campaignEvaluationWindow(o.periods, chosen, localDay(o.timezone)).key
+        ? campaignEvaluationWindow(o.periods, chosen, localDay(o.timezone),evaluationChoice === "selected").key
         : chosen,
     );
     setSelected(o);
@@ -1512,6 +1514,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         age,
         salesSince,
         analysisPeriod,
+        evaluationChoice,
         calendar,
         since,
         until,
@@ -1553,6 +1556,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         summary: withSummary ? "1" : "0",
         salesSince,
         analysisPeriod: calendar ? "custom" : analysisPeriod,
+        evaluationPeriod:evaluationChoice,
         summarySelection: summarySelectionKey,
         ...(calendar ? { since, until } : {}),
       });
@@ -1602,6 +1606,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     visibleAccountsKey,
     analyticsTab,
     analysisPeriod,
+    evaluationChoice,
     summarySelectionKey,
     level,
     accountKey,
@@ -1963,8 +1968,8 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         })
       }
       dateControl={<EvaluationDateControl
-        period={{ value: calendar ? "custom" : analysisPeriod === "today" ? "14" : analysisPeriod, since, until }}
-        onChange={(period) => { setAnalysisPeriod(period.value); setCalendar(period.value === "custom" ? "custom" : ""); setSince(period.since); setUntil(period.until); setPage(1); }} />}
+        period={evaluationChoice === "14" ? {value:"14",since:"",until:""} : { value: calendar ? "custom" : analysisPeriod, since, until }}
+        onChange={(period) => { setEvaluationChoice(period.value === "14" ? "14" : "selected"); setAnalysisPeriod(period.value); setCalendar(period.value === "custom" ? "custom" : ""); setSince(period.since); setUntil(period.until); setPage(1); }} />}
       onCac={() => orderByCost("cac")}
     />
   );
@@ -2337,7 +2342,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           onClick={() => openDetail(o, true)}
           aria-label={`Ver evaluación de ${o.name}`}
         >
-          {campaignEvaluation(o, calendar ? "custom" : analysisPeriod)}
+          {campaignEvaluation(o, calendar ? "custom" : analysisPeriod,evaluationChoice === "selected")}
         </button>
       ),
     },
@@ -2479,19 +2484,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           </span>
         </header>
         <div className="meta-card-heading">
-          {o.thumbnailUrl && (
-            <img
-              src={`/api/meta-ads/objects/${o.id}/thumbnail?v=${encodeURIComponent(o.seenAt)}`}
-              width={84}
-              height={84}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              alt="Creatividad del anuncio"
-              onError={(e) => {
-                e.currentTarget.hidden = true;
-              }}
-            />
-          )}
+          {(o.level==="ad"||o.thumbnailUrl)&&<MetaAdImage id={o.id} name={o.name} seenAt={o.seenAt} thumbnailUrl={o.thumbnailUrl}/>}
           <div>
             <small className="meta-object-level">
               {o.level === "ad"
@@ -2641,9 +2634,9 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         <div className="meta-card-evaluation">
           {campaignSales(summary)}
           <span className="badge">
-            {campaignEvaluation(o, calendar ? "custom" : analysisPeriod)}
+            {campaignEvaluation(o, calendar ? "custom" : analysisPeriod,evaluationChoice === "selected")}
           </span>
-          <small>Evaluación orientativa · últimos 7 días</small>
+          <small>{o.level === "campaign" ? evaluationChoice === "14" ? "Evaluación orientativa · últimos 14 días" : "Evaluación orientativa · período elegido" : "Evaluación orientativa · últimos 7 días"}</small>
         </div>
         <div className="meta-dates">
           <span>

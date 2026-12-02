@@ -237,7 +237,7 @@ export function fields(op: Operation) {
       : op === "adsets"
         ? "id,name,campaign_id,optimization_goal,status,effective_status,created_time,start_time"
         : op === "ads"
-          ? "id,name,campaign_id,adset_id,status,effective_status,created_time,creative{thumbnail_url}"
+          ? "id,name,campaign_id,adset_id,status,effective_status,created_time,creative{image_url,thumbnail_url}"
           : "account_id,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,date_start,date_stop,spend,impressions,clicks,actions";
 }
 // Drain reserved reads before returning an error; no requests escape a failed batch.

@@ -3,21 +3,8 @@ import { metaPreviews } from "../preview-cache";
 import { db } from "../db";
 import { demand, AppError } from "../errors";
 import { accountWhere, type Actor } from "./service";
-export function thumbnailURL(raw: string) {
-  const u = new URL(raw);
-  demand(
-    u.protocol === "https:" &&
-      !u.username &&
-      !u.password &&
-      (!u.port || u.port === "443") &&
-      (u.hostname.endsWith(".fbcdn.net") ||
-        u.hostname.endsWith(".facebook.com")) &&
-      !u.searchParams.has("access_token"),
-    "Miniatura de Meta no disponible.",
-    404,
-  );
-  return u;
-}
+import { thumbnailURL } from "./thumbnail-source";
+export { thumbnailURL } from "./thumbnail-source";
 async function thumbnailAccess(actor: Actor, accountId: string) {
   demand(
     await db.metaAdAccount.findFirst({
@@ -81,7 +68,7 @@ export async function metaThumbnail(actor: Actor, id: string) {
           limitInputPixels: 12000000,
         })
           .rotate()
-          .resize(180, 180, { fit: "inside", withoutEnlargement: true })
+          .resize(720, 720, { fit: "inside", withoutEnlargement: true })
           .webp({ quality: 75 })
           .toBuffer();
       } catch {

@@ -6029,7 +6029,7 @@ test("CAC de campañas: estados de inventario, parcial explícito, cero, permiso
   );
 });
 
-test("Estado de campañas:14d por defecto,7d y calendario explícito incluso histórico", async () => {
+test("Estado de campañas:14d independiente del calendario; día/período solo tras elección explícita", async () => {
   const { campaignEvaluationWindow: select, isRecentCampaignPeriod: recent } =
     await import("../lib/meta-ads/campaign-evaluation-window");
   const today = "2026-11-03",
@@ -6044,7 +6044,9 @@ test("Estado de campañas:14d por defecto,7d y calendario explícito incluso his
     old,
   };
   assert.equal(select(periods, "custom", today).period, fourteen);
-  assert.equal(select(periods, "7", today).period, seven);
+  assert.equal(select(periods, "7", today).period, fourteen);
+  assert.equal(select(periods, "7", today,true).period, seven);
+  assert.equal(select({...periods,custom:old}, "custom", today).period, fourteen);
   assert.equal(select(periods, "today", today).key, "14");
   assert.equal(
     select(
@@ -6059,13 +6061,16 @@ test("Estado de campañas:14d por defecto,7d y calendario explícito incluso his
       { ...periods, custom: { since: today, until: today } },
       "custom",
       today,
+      true,
     ).period,
     { since: today, until: today },
   );
-  assert.equal(select(periods, "old", today).period, old);
-  assert.equal(select(periods, "lifetime", today).period, periods.lifetime);
-  assert.equal(select({ old }, "old", today).period, old);
-  assert.equal(select({ "7": old }, "7", today).period, old);
+  assert.equal(select(periods, "old", today,true).period, old);
+  assert.equal(select(periods, "lifetime", today,true).period, periods.lifetime);
+  assert.equal(select({ old }, "old", today,true).period, old);
+  assert.equal(select({ "7": old }, "7", today,true).period, old);
+  assert.deepEqual(select({...periods,today:{since:today,until:today}},"today",today,true).period,{since:today,until:today});
+  assert.equal(select({...periods,today:{since:today,until:today}},"today",today,true).label,"Solo hoy");
   assert(recent(seven, today));
   assert(!recent(old, today));
   assert(!recent({ since: "2026-11-04", until: "2026-11-04" }, today));
@@ -6646,4 +6651,11 @@ test("Top country board reorders only presentation and report batches preserve e
   assert.deepEqual(orderedGroupCountries(columns,order).map(c=>c.code),["bolivia:BO","argentina:AR","ecuador:EC"]);
   assert.deepEqual(columns.map(c=>c.code),["argentina:AR","ecuador:EC","bolivia:BO"]);
   assert.equal(new Set(order).size,3);
+});
+
+test("Miniaturas creativas: imagen original segura y respaldo de miniatura sin exponer tokens",async()=>{
+ const {creativeThumbnailURL:pick}=await import("../lib/meta-ads/thumbnail-source");
+ assert.equal(pick({image_url:"https://scontent.fbcdn.net/photo.jpg",thumbnail_url:"https://scontent.fbcdn.net/thumb.jpg"}),"https://scontent.fbcdn.net/photo.jpg");
+ assert.equal(pick({image_url:"https://other.example/photo.jpg",thumbnail_url:"https://scontent.fbcdn.net/thumb.jpg"}),"https://scontent.fbcdn.net/thumb.jpg");
+ for(const raw of [null,{}, {thumbnail_url:"https://facebook.com.evil.test/x"},{thumbnail_url:"https://scontent.fbcdn.net/x?access_token=secret"},{image_url:"https://user:pass@scontent.fbcdn.net/x"},{image_url:"https://scontent.fbcdn.net:444/x"}])assert.equal(pick(raw),null);
 });

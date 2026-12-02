@@ -131,6 +131,8 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
       404,
     );
   }
+  const evaluationChoice=params.get("evaluationPeriod")??"14";
+  demand(["14","selected"].includes(evaluationChoice),"Periodo de evaluación inválido.");
   const analysisPeriod = params.get("analysisPeriod") ?? "today";
   demand(
     ["today", "7", "14", "15", "30", "lifetime", "custom"].includes(
@@ -693,6 +695,7 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
           o.periods,
           analysisPeriod,
           accountContext.get(o.accountId)!.today,
+          evaluationChoice === "selected",
         ).period,
       ]),
     );
