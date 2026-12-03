@@ -10,7 +10,11 @@ import { campaignPageIssue } from "./page-errors";
 import { z } from "zod";
 import { MetaGraphError } from "../meta-ads/graph-error";
 import { MetaQuotaWait } from "../meta-ads/quota";
-import { canResumeLocalWait, canResumeReadVerification } from "./launch-wait";
+import {
+  canResumeLocalWait,
+  canResumeReadVerification,
+  interruptedMetaConfirmation,
+} from "./launch-wait";
 import { existingCampaignContext } from "./campaign-existing";
 import { verifyManualAudienceSelections } from "./campaign-audience-selection";
 import { resolvePlatformAudiencePresets } from "./campaign-audience-presets";
@@ -962,8 +966,7 @@ export async function tickLaunch(actor: Actor, id: string) {
       where: { id, revision: d.revision, status: "PUBLISHING" },
       data: {
         status: "NEEDS_REVIEW",
-        error:
-          "Se interrumpió la confirmación de una solicitud a Meta. Revisa los objetos creados; no se repetirá automáticamente.",
+        error: interruptedMetaConfirmation,
         revision: { increment: 1 },
       },
     });

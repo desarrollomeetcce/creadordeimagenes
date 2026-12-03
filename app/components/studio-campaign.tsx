@@ -2514,15 +2514,16 @@ export function StudioCampaign({
             (draft.canResumeWait || draft.canResumeVerification || halted) && (
               <>
                 <p>
-                  Se conserva la configuración y el avance confirmado al
-                  reintentar.
+                  {draft.canResumeVerification
+                    ? "Se volverá a consultar el último paso en Meta y se conservará el avance confirmado."
+                    : "Se conserva la configuración y el avance confirmado al reintentar."}
                 </p>
                 <button
                   type="button"
                   disabled={busy || aiBusy}
                   onClick={() => void retryPublication()}
                 >
-                  Reintentar
+                  {draft.canResumeVerification ? "Verificar y continuar" : "Reintentar"}
                 </button>
               </>
             )}

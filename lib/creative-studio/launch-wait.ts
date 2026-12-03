@@ -4,6 +4,8 @@ import type { LaunchStep } from "./campaign-policy";
 // Never infer safety from a generic timeout, a Meta rejection or an unknown result.
 export const legacyPacingMessage =
   "Las consultas están en cola para evitar ráfagas. El avance está guardado.";
+export const interruptedMetaConfirmation =
+  "Se interrumpió la confirmación de una solicitud a Meta. Revisa los objetos creados; no se repetirá automáticamente.";
 export function canResumeLocalWait(d: {
   status: string;
   error: string | null;
@@ -24,19 +26,24 @@ export function canResumeReadVerification(d: {
   error: string | null;
   steps: LaunchStep[];
 }) {
-  if (
-    d.status !== "NEEDS_REVIEW" ||
-    !d.error?.includes("The ids query parameter is deprecated in v26.0+")
-  )
-    return false;
+  if (d.status !== "NEEDS_REVIEW") return false;
   const index = d.steps.findIndex((s) => s.state !== "DONE");
   const step = d.steps[index];
+  if (
+    !step ||
+    step.receipt ||
+    !d.steps.slice(index + 1).every((s) => s.state === "PENDING" && !s.receipt)
+  )
+    return false;
+  if (d.error === interruptedMetaConfirmation)
+    return (
+      step.state === "RUNNING" &&
+      ["VERIFY", "VERIFY_LIVE", "VERIFY_CREATIVE", "VIDEO_READY"].includes(step.kind)
+    );
   return (
-    !!step &&
     (step.kind === "VERIFY" || step.kind === "VERIFY_LIVE") &&
     step.state === "UNCERTAIN" &&
-    !step.receipt &&
-    d.steps.slice(index + 1).every((s) => s.state === "PENDING" && !s.receipt)
+    !!d.error?.includes("The ids query parameter is deprecated in v26.0+")
   );
 }
 export function launchPollDelay(

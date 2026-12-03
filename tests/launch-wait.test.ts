@@ -4,6 +4,7 @@ import {
   canResumeLocalWait,
   launchPollDelay,
   legacyPacingMessage,
+  interruptedMetaConfirmation,
   canResumeReadVerification,
 } from "../lib/creative-studio/launch-wait";
 import type { LaunchStep } from "../lib/creative-studio/campaign-policy";
@@ -18,6 +19,31 @@ const steps: LaunchStep[] = [
   { key: "creative:0:0", kind: "CREATIVE", campaign: 0, state: "UNCERTAIN" },
   { key: "campaign:0", kind: "CAMPAIGN", campaign: 0, state: "PENDING" },
 ];
+test("Interrupted reads can resume from the saved cursor while interrupted writes stay blocked", () => {
+  for (const kind of [
+    "VERIFY", "VERIFY_LIVE", "VERIFY_CREATIVE", "VIDEO_READY",
+    "IMAGE", "VIDEO", "CAMPAIGN", "ADSET", "CREATIVE", "AD", "ACTIVATE",
+  ] as const) {
+    const plan = structuredClone(steps);
+    plan[1] = { ...plan[1], kind, state: "RUNNING" };
+    const input = {
+      status: "NEEDS_REVIEW",
+      error: interruptedMetaConfirmation,
+      steps: plan,
+    };
+    assert.equal(
+      canResumeReadVerification(input),
+      ["VERIFY", "VERIFY_LIVE", "VERIFY_CREATIVE", "VIDEO_READY"].includes(kind),
+      kind,
+    );
+  }
+  const plan = structuredClone(steps);
+  plan[1] = { ...plan[1], kind: "VERIFY_CREATIVE", state: "RUNNING" };
+  const input = { status: "NEEDS_REVIEW", error: interruptedMetaConfirmation, steps: plan };
+  assert(!canResumeReadVerification({ ...input, status: "PUBLISHING" }));
+  plan[1].receipt = { id: "confirmed" };
+  assert(!canResumeReadVerification(input));
+});
 test("Retired ids reads can resume verification only, preserving all creation receipts", () => {
   const error =
     "Meta Graph v26.0 · GET / · HTTP 500 · código 100: The ids query parameter is deprecated in v26.0+.";
