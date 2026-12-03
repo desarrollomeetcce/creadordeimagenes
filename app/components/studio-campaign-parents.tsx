@@ -59,6 +59,11 @@ export function StudioCampaignParentPicker({
   const visibleRows = kind === "adsets"
     ? searchOptions(rows, term, (row) => row.name, (row) => row.id)
     : rows;
+  const hasDifferentCountry =
+    kind === "adsets" &&
+    visibleRows.some(
+      (row) => row.supported !== false && row.country && row.country !== country,
+    );
   const ready =
     !disabled && !!accountId && (kind === "campaigns" || !!campaignId);
   const expanded = ready && open && (kind === "adsets" || term.length >= 2);
@@ -280,6 +285,12 @@ export function StudioCampaignParentPicker({
       )}
       {expanded && (
         <div className="studio-parent-search">
+          {hasDifferentCountry && (
+            <small>
+              {country ? `País actual: ${countryName(country)}.` : "Sin país seleccionado."}{" "}
+              Para usar un conjunto de otro país, cambia «Lugar · país» arriba.
+            </small>
+          )}
           <div
             id={id + "-results"}
             role="listbox"
