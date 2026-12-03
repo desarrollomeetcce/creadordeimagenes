@@ -6659,3 +6659,30 @@ test("Miniaturas creativas: imagen original segura y respaldo de miniatura sin e
  assert.equal(pick({image_url:"https://other.example/photo.jpg",thumbnail_url:"https://scontent.fbcdn.net/thumb.jpg"}),"https://scontent.fbcdn.net/thumb.jpg");
  for(const raw of [null,{}, {thumbnail_url:"https://facebook.com.evil.test/x"},{thumbnail_url:"https://scontent.fbcdn.net/x?access_token=secret"},{image_url:"https://user:pass@scontent.fbcdn.net/x"},{image_url:"https://scontent.fbcdn.net:444/x"}])assert.equal(pick(raw),null);
 });
+
+test("daily totals merge visible country amounts and preserve missing conversions", async () => {
+  const { mergeTotalValues } = await import("../lib/meta-ads/effectiveness-total-values");
+  const total = (value: number | null, partial = false) => ({
+    value, known: value === null ? 0 : 1, expected: 1, na: 0,
+    pending: false, partial,
+  });
+  assert.equal(mergeTotalValues([
+    { total: total(194), rate: 1 },
+    { total: total(330, true), rate: 1 },
+  ]).value, 524);
+  const converted = mergeTotalValues([
+    { total: total(120), rate: 1 },
+    { total: total(30, true), rate: 4 },
+    { total: total(0), rate: null },
+  ]);
+  assert.equal(converted.value, 240);
+  assert.equal(converted.partial, true);
+  const missing = mergeTotalValues([
+    { total: total(120), rate: 1 },
+    { total: total(30), rate: null },
+  ]);
+  assert.equal(missing.value, null);
+  assert.equal(missing.pending, true);
+  assert.equal(mergeTotalValues([{ total: total(null), rate: 1 }]).value, null);
+  assert.equal(mergeTotalValues([{ total: total(0), rate: null }]).value, 0);
+});

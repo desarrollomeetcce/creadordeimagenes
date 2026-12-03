@@ -18,9 +18,13 @@ import { SheetSearchSelect } from "./sheet-search-select";
 import { EffectivenessCell } from "./effectiveness-cell";
 import { countryOptions } from "../../lib/meta-ads/countries";
 import { currencyCodes } from "../../lib/meta-ads/currency-codes";
-import type { TotalValue } from "../../lib/meta-ads/effectiveness-total-values";
+import {
+  mergeTotalValues,
+  type TotalValue,
+} from "../../lib/meta-ads/effectiveness-total-values";
 import type { SheetMetric } from "../../lib/meta-ads/period-summary";
 import {
+  formatTotalDetail,
   type ManualTotalMetric as ManualMetric,
   type TotalDay as Day,
   type TotalSheet,
@@ -51,6 +55,11 @@ import {
 import { totalViewColumns } from "../../lib/meta-ads/total-detail-views";
 import { TotalsDetail } from "./totals-detail";
 const names = new Intl.DisplayNames(["es"], { type: "currency" });
+const dailyTotalColumns = [
+  { key: "sales", label: "V Σ", name: "Ventas", width: 76 },
+  { key: "base", label: "B Σ", name: "Base", width: 76 },
+  { key: "spend", label: "G Σ", name: "Gasto", width: 108 },
+] as const;
 export function EffectivenessTotals({
   tables,
   listId = "default-totals",
@@ -247,6 +256,37 @@ export function EffectivenessTotals({
     blocks.some((b) => b.table.tableId === t.tableId),
   );
   const effectiveMode = mode;
+  const showDailyTotals = mode === "automatic" && blocks.length > 0;
+  const totalCurrency = currency || "PEN";
+  const dailyTotals = useMemo(() => {
+    if (!showDailyTotals) return null;
+    const groups = blocks.flatMap((block) =>
+      block.table.groups.filter(
+        (group) =>
+          group.country === block.country && group.currency === block.currency,
+      ),
+    );
+    return new Map(
+      visibleDays.map((day) => [
+        day,
+        dailyTotalColumns.map(({ key }) =>
+          mergeTotalValues(
+            groups.map((group) => {
+              const cell = group.days[day];
+              return {
+                total:
+                  key === "sales" ? cell?.sums.sales : cell?.metaSums?.[key],
+                rate:
+                  key !== "spend" || group.currency === totalCurrency
+                    ? 1
+                    : (cell?.penRate ?? null),
+              };
+            }),
+          ),
+        ),
+      ]),
+    );
+  }, [blocks, showDailyTotals, totalCurrency, visibleDays]);
   const parameters = useTotalsParameters(listId, mode);
   const columnTools = useTotalsColumnTools(
     listId,
@@ -277,6 +317,12 @@ export function EffectivenessTotals({
 
   const layoutColumns = [
     { key: "date", width: 100 },
+    ...(showDailyTotals
+      ? dailyTotalColumns.map(({ key, width }) => ({
+          key: "daily-total:" + key,
+          width,
+        }))
+      : []),
     ...blocks.flatMap((block) => [
       { key: block.key + ":country", width: widths.country ?? 66 },
       { key: block.key + ":currency", width: widths.currency ?? 66 },
@@ -613,8 +659,9 @@ export function EffectivenessTotals({
           ? "V: suma de inventario. BM: reparto manual en Totales. GM: gasto manual por bloque."
           : "V/B/G: suma de los valores de la vista automática."}{" "}
         Países y monedas separados; N.A. no suma, — sin dato, * suma parcial.
-        Las ventas se suman únicamente desde la hoja de origen indicada en cada
-        bloque, sin combinar tablas. No modifica Meta Ads.
+        Cada bloque usa su hoja de origen.
+        {showDailyTotals &&
+          " Totales suma los bloques de los filtros actuales. Con todas las monedas, el gasto se convierte a PEN."}
       </p>
       {columnTools.message && (
         <span className="sr-only" role="status">
@@ -683,6 +730,15 @@ export function EffectivenessTotals({
               <thead>
                 <tr>
                   <th rowSpan={2}>Fecha{handle("date", "Fecha")}</th>
+                  {showDailyTotals && (
+                    <th
+                      colSpan={dailyTotalColumns.length}
+                      scope="colgroup"
+                      className="totals-daily-summary"
+                    >
+                      Totales
+                    </th>
+                  )}
                   {displayTables.map((t, index) => (
                     <th
                       key={t.tableId}
@@ -755,6 +811,19 @@ export function EffectivenessTotals({
                   ))}
                 </tr>
                 <tr>
+                  {showDailyTotals &&
+                    dailyTotalColumns.map(({ key, label, name, width }) => (
+                      <th
+                        key={key}
+                        scope="col"
+                        title={name}
+                        className="totals-daily-summary"
+                      >
+                        {label}
+                        {key === "spend" ? " · " + totalCurrency : ""}
+                        {handle("daily-total:" + key, name + " total", width)}
+                      </th>
+                    ))}
                   {blocks.flatMap((block) => [
                     <th key={block.key + ":country"}>
                       País
@@ -877,6 +946,14 @@ export function EffectivenessTotals({
                     <th>
                       {day.slice(8)}.{day.slice(5, 7)}.{day.slice(0, 4)}
                     </th>
+                    {dailyTotals?.get(day)?.map((value, index) => (
+                      <td
+                        key={dailyTotalColumns[index].key}
+                        className="totals-daily-summary"
+                      >
+                        {formatTotalDetail(value)}
+                      </td>
+                    ))}
                     {blocks.flatMap((block) => {
                       const t = block.table,
                         g = {

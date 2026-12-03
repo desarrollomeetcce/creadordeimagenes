@@ -1725,6 +1725,14 @@ select option, select optgroup { background:var(--surface); color:var(--ink); }
 .products-catalog .sheet-view .sheet-totals-grid td,.products-catalog .sheet-view .sheet-totals-grid th { width: auto; min-width: 66px; max-width: none; padding: 2px 6px; }
 .products-catalog .sheet-view .sheet-totals-grid input { min-width: 64px; max-width: 100px; }
 .products-catalog .sheet-view .sheet-totals-grid th:first-child { text-align: left; }
+.products-catalog .sheet-view .effectiveness-grid.sheet-totals-grid .totals-daily-summary {
+  background: color-mix(in srgb, #d3a94c 23%, var(--surface));
+  font-weight: 700;
+}
+.products-catalog .sheet-view .effectiveness-grid.sheet-totals-grid thead .totals-daily-summary {
+  background: color-mix(in srgb, #d3a94c 34%, var(--surface));
+  text-align: center;
+}
 .sheet-sync-panel { padding: 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; }
 .sheet-sync-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
 .sheet-sync-heading strong { font-size: 15px; }

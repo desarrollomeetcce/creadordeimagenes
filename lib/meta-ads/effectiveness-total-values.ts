@@ -11,6 +11,32 @@ export type TotalValue = {
   pending: boolean;
   partial: boolean;
 };
+
+/** Merge already grouped totals. A null rate blocks a nonzero monetary amount. */
+export function mergeTotalValues(
+  entries: { total: TotalValue | undefined; rate: number | null }[],
+): TotalValue {
+  let amount = 0;
+  const result: TotalValue = {
+    value: null,
+    known: 0,
+    expected: 0,
+    na: 0,
+    pending: false,
+    partial: false,
+  };
+  for (const { total, rate } of entries) {
+    if (!total) continue;
+    result.known += total.known;
+    result.expected += total.expected;
+    result.na += total.na;
+    result.partial ||= total.partial;
+    result.pending ||= total.pending || (rate === null && !!total.value);
+    if (total.value !== null) amount += total.value * (rate ?? 0);
+  }
+  if (result.known && !result.pending) result.value = amount;
+  return result;
+}
 /** Sum one date across aliases of ONE exact country and presentation currency. */
 export function sumEffectivenessDay(
   rows: { days: Record<string, PeriodCell>; campaigns: number }[],
