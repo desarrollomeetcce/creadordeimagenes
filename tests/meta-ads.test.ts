@@ -1,3 +1,4 @@
+import "./meta-creative-insights.test";
 import {
   inventorySheetCountries,
   inventorySheetForeignCountries,

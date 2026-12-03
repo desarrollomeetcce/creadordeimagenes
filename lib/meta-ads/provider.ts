@@ -984,6 +984,78 @@ export class MetaReader {
     }
     return { data };
   }
+  /** Creative fields have their own levels and do not support time_increment. */
+  async creativeInsights(accountId: string, ids: string[], since: string, until: string, includeAccount = true) {
+    demand(this.transport === "API", "La lectura creativa requiere Marketing API; esta conexión usa MCP.", 409);
+    demand(/^v\d{2}\.0$/.test(this.version) && /^\d{1,40}$/.test(accountId) && ids.length > 0 && ids.length <= 25 && new Set(ids).size === ids.length && ids.every(id => /^\d{1,40}$/.test(id)), "Selección creativa inválida.");
+    demand(/^\d{4}-\d{2}-\d{2}$/.test(since) && /^\d{4}-\d{2}-\d{2}$/.test(until) && since <= until, "Período creativo inválido.");
+    const warnings: string[] = [], accountWarnings: string[] = [];
+    const read = async (level: "adset" | "account", fields: string[], notices: string[]) => {
+      let requested = [...fields];
+      while (requested.length) {
+        const u = new URL(`https://graph.facebook.com/${this.version}/act_${accountId}/insights`);
+        u.searchParams.set("fields", ["account_id", ...(level === "adset" ? ["adset_id", "adset_name"] : []), "date_start", "date_stop", ...requested].join(","));
+        u.searchParams.set("level", level);
+        u.searchParams.set("limit", "25");
+        u.searchParams.set("time_range", JSON.stringify({ since, until }));
+        if (level === "adset") u.searchParams.set("filtering", JSON.stringify([{ field: "adset.id", operator: "IN", value: ids }]));
+        if (this.appSecret) u.searchParams.set("appsecret_proof", createHmac("sha256", this.appSecret).update(this.token).digest("hex"));
+        await this.quota?.beforeRead();
+        const response = await external(u.href, { headers: { Authorization: "Bearer " + this.token } });
+        let payload: any;
+        try { payload = JSON.parse(await boundedResponse(response, 2_000_000)); }
+        catch { throw new AppError("Meta devolvió un análisis creativo ilegible.", 502); }
+        if (!response.ok || payload?.error) {
+          const error = new MetaGraphError(response.status, payload, this.token, { version: this.version, endpoint: `act_${accountId}/insights`, fields: u.searchParams.get("fields")! });
+          await this.quota?.limited(error, retryDelay(response.headers.get("retry-after")));
+          const message = error.diagnostic.message;
+          const unsupported = error.diagnostic.code === 100 && /not valid|not supported|nonexisting|non-existing|unknown field|invalid field|does not exist|cannot query/i.test(message)
+            ? requested.find(field => message.includes(field)) : undefined;
+          if (!unsupported) throw error;
+          notices.push(`Meta no admite ${unsupported} a nivel ${level} en esta cuenta o versión (${this.version}).`);
+          requested = requested.filter(field => field !== unsupported);
+          continue;
+        }
+        const result = page(payload);
+        demand(!result.after && (level !== "account" || result.data.length <= 1), "Meta devolvió más resultados creativos que los solicitados. Reduce la selección.", 502);
+        for (const row of result.data) demand(String(row.account_id) === accountId && (level === "account" || ids.includes(String(row.adset_id))), "Meta devolvió análisis de otra cuenta o conjunto.", 502);
+        return result.data;
+      }
+      return [];
+    };
+    const data = await read("adset", ["creative_diversity_label", "creative_diversity_data"], warnings);
+    const missing = ids.filter(id => !data.some(row => String(row.adset_id) === id && row.creative_diversity_label != null));
+    if (missing.length) {
+      let nodeFields = ["creative_diversity_label", "creative_diversity_score"];
+      while (nodeFields.length) {
+        try {
+          const nodes = await this.selectedStatuses(missing, ["id", "account_id", ...nodeFields].join(","));
+          for (const node of nodes.data) {
+            demand(String(node.account_id) === accountId, "Meta devolvió diversidad de otra cuenta.", 502);
+            let row = data.find(item => String(item.adset_id) === String(node.id));
+            if (!row) { row = { account_id: accountId, adset_id: String(node.id) }; data.push(row); }
+            for (const field of nodeFields) if (Object.hasOwn(node, field)) row[field] = node[field];
+          }
+          break;
+        } catch (e) {
+          const field = e instanceof MetaGraphError && e.diagnostic.code === 100 && /not valid|not supported|nonexisting|non-existing|unknown field|invalid field|does not exist|cannot query/i.test(e.diagnostic.message)
+            ? nodeFields.find(field => e.diagnostic.message.includes(field)) : undefined;
+          if (!field) throw e;
+          warnings.push(`Meta no admite ${field} en la lectura del conjunto (${this.version}).`);
+          nodeFields = nodeFields.filter(item => item !== field);
+        }
+      }
+    }
+    let accountData: Record<string, unknown> = {};
+    if (includeAccount) {
+      try { accountData = (await read("account", ["creative_fatigue_summary", "creative_fatigued_ads"], accountWarnings))[0] ?? {}; }
+      catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        accountWarnings.push(e.message);
+      }
+    }
+    return { data, warnings, accountData, accountWarnings };
+  }
   async get(op: Operation, q: Query = {}): Promise<Page> {
     if (this.transport === "API") {
       demand(

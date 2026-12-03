@@ -1,3 +1,11 @@
+## 03/12/2026 · Columna Creatividad de Meta
+
+Columna185px en una línea, colores HIGH/MEDIUM/LOW de Meta, desconocido gris y error visible; detalle al clic con período/hora, X/Escape y móvil. Tabla crece horizontalmente185px conservando colgroup original; prueba compara113,0625px de fila con y sin columna. Tarjetas aprovechan línea del tipo. Conjunto informa diversidad, anuncio muestra su conjunto y campaña resume/desglosa sus conjuntos importados, sin inventar puntuación global ni mezclar CAC. Hijos acotados250 por petición/lotes25 y parciales explícitos.
+
+Lectura Graph independiente por página, agrupada/deduplicada por cuenta/conjunto; lotes25 y cuota existente, sin polling creativo, IA ni invalidación financiera. Catálogo del conector oficial confirmó label/data a nivel adset y fatigued_ads a nivel cuenta, sin time_increment/breakdowns. Consultas separadas, diagnóstico de cuenta explícito y compartido una sola vez por página. Score solo respaldo del nodo AdSet; summary de cuenta opcional con error100 de campo identificado. Permisos/revisión de conexión antes/después y límites/redacción.
+
+400 pruebas generales,10 de integración, tipos/build y Chromium producción con sesión/API/DB reales sintéticas pasan; bytes Graph doblados para QA visual, cero errores/escrituras publicitarias. Consulta real por el conector de Meta a dos conjuntos y una cuenta devolvió identidad pero omitió indicadores, por lo que no confirma valores para esa cuenta ni para el token de la aplicación. Sin nuevos permisos/scopes, migración o dependencias. main1938cbc incorporado, sin alterar cambios concurrentes; despliegue VPS sin verificar. Ver docs/META_CREATIVE_INSIGHTS.md.
+
 ## 02/12/2026 · Rendimiento de anuncios en Meta Ads
 
 Se evita expandir todos los diarios/acciones ocho veces antes de agregar períodos. MetaInsightCache existente conserva época histórica/día local y añade revisión hoy/ayer por objeto con dos búsquedas únicas indexadas: cambiar un anuncio deja intactos los demás. No cambia importes, filtros, orden global/paginación, autorización ni polling. Las miniaturas conservan Blob al cambiar seenAt/estado; nueva URL/reintento recarga, cleanup intacto.

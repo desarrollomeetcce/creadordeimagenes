@@ -96,6 +96,8 @@ export async function metaRoutes(
 ) {
   const path = parts.slice(1).join("/"),
     method = req.method;
+  if (path === "creative-insights" && method === "POST")
+    return send(await (await import("./creative-insights")).readCreativeInsights(actor, await body()));
   if (path === "pending-sales") {
     const service = await import("./pending-sales");
     if (method === "GET") return send(await service.pendingSales(actor, req.nextUrl.searchParams));

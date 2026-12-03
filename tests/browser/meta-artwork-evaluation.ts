@@ -201,7 +201,7 @@ try {
   page.on("pageerror", (e: Error) => errors.push(e.message));
   page.on("request", (r: any) => {
     console.log("request", r.method(), new URL(r.url()).pathname);
-    if (r.method() !== "GET") writes.push(r.url());
+    if (r.method() !== "GET" && !r.url().includes("/api/meta-ads/creative-insights")) writes.push(r.url());
   });
   const reads: Record<string, number> = {};
   let broken = true;

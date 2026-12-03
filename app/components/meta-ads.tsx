@@ -1,4 +1,5 @@
 "use client";
+import { MetaCreativeInsights, useMetaCreativeInsights } from "./meta-creative-insights";
 import { MetaAdImage } from "./meta-ad-image";
 import { PulpoDiplomaObservations } from "./pulpo-diploma-observations";
 import dynamic from "next/dynamic";
@@ -1391,6 +1392,8 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
   const syncVersions = useRef(new Map<string, string | null>());
   const historicalVersions = useRef(new Map<string, number>());
   const analyticsTab = ["panel", "alerts"].includes(tab);
+  const creativeInsights = useMetaCreativeInsights(items, analyticsTab && moduleReady, userId);
+  const creativeCell = (o: Item) => <MetaCreativeInsights result={creativeInsights.rows[o.id]} name={o.name} parent={o.level === "ad"} refresh={creativeInsights.refresh} busy={creativeInsights.busy}/>;
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(q);
@@ -2331,6 +2334,15 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       ),
     })),
     {
+      key: "creativity",
+      width: "185px",
+      label: "Creatividad",
+      cellClass: "meta-creative-cell",
+      title: "Diversidad e insights de Meta por conjunto. Detalle al hacer clic.",
+      toolbarAction: <button type="button" className="meta-creative-refresh" onClick={creativeInsights.refresh} disabled={creativeInsights.busy} aria-label="Actualizar creatividad desde Meta" title="Actualizar solo creatividad desde Meta">↻</button>,
+      render: creativeCell,
+    },
+    {
       key: "rating",
       width: "190px",
       label: "Evaluación · estado",
@@ -2362,7 +2374,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       .filter(Boolean)
       .join(" ") || undefined;
   const tableColumns = () => (
-    <colgroup>
+    <colgroup data-meta-creativity>
       {tableColumnSpecs.map((c) => (
         <col key={c.key} style={{ width: c.width }} />
       ))}
@@ -2486,13 +2498,13 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         <div className="meta-card-heading">
           {(o.level==="ad"||o.thumbnailUrl)&&<MetaAdImage id={o.id} name={o.name} thumbnailUrl={o.thumbnailUrl}/>}
           <div>
-            <small className="meta-object-level">
+            <div className="meta-card-creative-line"><small className="meta-object-level">
               {o.level === "ad"
                 ? "Anuncio"
                 : o.level === "adset"
                   ? "Conjunto de anuncios"
                   : "Campaña"}
-            </small>
+            </small>{creativeCell(o)}</div>
             <h2>
               <button
                 className="meta-name-button"
