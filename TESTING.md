@@ -1,3 +1,11 @@
+## 03/12/2026 · Públicos opcionales y creatividad retirada
+
+- `npm test`:403/403 (`/tmp/audience-cac-tests.log`); públicos abiertos y seguridad del editor19/19 (`/tmp/open-audience-policy.log`). Valida cuatro públicos abiertos, plan/distribución, conservación de geografía/demografía, límites y rechazo de selección caducada o de otra cuenta.
+- Tipos y build de producción correctos (`/tmp/audience-cac-types-final.log`, `/tmp/audience-cac-build-final.log`). Sin dependencias ni migraciones nuevas.
+- `tests/browser/studio-open-audiences.ts`: sesión/API/DB reales sintéticas, solo recursos de cuenta simulados. Tercero/cuarto/diez conjuntos, ajustes conservados, navegación por teclado, validación que revela pestaña, móvil y altura estable (856,625px con dos y cuatro conjuntos comparando el mismo público), sin desborde lateral; `/tmp/open-audience-browser-final.log`, capturas `/tmp/studio-open-audiences-FOKuYc` inspeccionadas en escritorio/móvil. Cero lecturas de segmentación durante edición y cero llamadas IA/publicación.
+- `tests/browser/meta-creative-insights.ts`: ahora regresión pasiva de retirada, CAC visible en1440px, tres niveles y tarjetas, cero lecturas de creatividad y escrituras (`/tmp/meta-cac-restored-browser.log`). Los escenarios de interfaz creativa descritos en entradas anteriores quedan históricos.
+- `tests/browser/meta-artwork-evaluation.ts`: ampliación, cierre, Escape, Blob estable tras refresco, cambio de fuente/reintento, móvil, default14d y opción Hoy pasan (`/tmp/meta-artwork-final.log`); cero errores/escrituras. Ninguna prueba acredita despliegue o disponibilidad real de campos Meta.
+
 ## 03/12/2026 · Creatividad e insights de Meta
 
 - npm test:400/400 (`/tmp/meta-creative-release-tests.log`), cuatro casos de creatividad dentro de la suite Meta. Etiquetas de fuente sin umbrales propios, ceros/vacíos, campos separados por nivel, ausencia de time_increment, filtros, bearer/proof, retirada únicamente del campo100 incompatible, permiso sin reintento ciego, lote GET de respaldo y rechazo de cuenta/conjunto cruzado. TypeScript y build correctos (`/tmp/meta-creative-campaign-final-types.log`, `/tmp/meta-creative-campaign-build.log`).

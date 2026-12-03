@@ -1,3 +1,11 @@
+## 03/12/2026 · Públicos abiertos y recuperación de CAC
+
+Proyectos permite segmentación opcional, «Usar público abierto» y + Conjunto hasta diez con pestañas horizontales y un solo editor visible. Ajustes conservados por conjunto; editar manualmente desactiva solo IA de públicos. Comprobantes obsoletos no usados no bloquean públicos abiertos; cada selección actual conserva validación de ámbito y vigencia. Sin cambios de esquema, publicación o restricciones de conjuntos existentes.
+
+Por la última indicación del usuario se retiran la interfaz y consultas automáticas de creatividad de Meta Ads; el servicio queda inactivo desde la vista. Se restaura el ancho anterior de la tabla y CAC permanece en Evaluación · estado con default14d. No se presenta ausencia como fatiga ni se promete acceso por una lista de espera.
+
+403 pruebas generales,19 de públicos/seguridad, tipos y build correctos. Chromium producción con sesión/API/PostgreSQL sintéticos verifica cuatro conjuntos sin aumentar altura, cero consultas de segmentación al editar, CAC visible y cero consultas de creatividad en los tres niveles; regresión de miniaturas/hover/reintento/móvil/evaluación14d pasa. Sin llamadas pagadas IA, publicación real Meta ni verificación de despliegue del VPS. Ver docs/OPEN_CAMPAIGN_AUDIENCES.md y actualización de docs/META_CREATIVE_INSIGHTS.md.
+
 ## 03/12/2026 · Columna Creatividad de Meta
 
 Columna185px en una línea, colores HIGH/MEDIUM/LOW de Meta, desconocido gris y error visible; detalle al clic con período/hora, X/Escape y móvil. Tabla crece horizontalmente185px conservando colgroup original; prueba compara113,0625px de fila con y sin columna. Tarjetas aprovechan línea del tipo. Conjunto informa diversidad, anuncio muestra su conjunto y campaña resume/desglosa sus conjuntos importados, sin inventar puntuación global ni mezclar CAC. Hijos acotados250 por petición/lotes25 y parciales explícitos.

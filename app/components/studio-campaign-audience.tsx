@@ -8,6 +8,7 @@ import {
   audienceSearchCacheMs,
   type BrowseCategory,
 } from "../../lib/creative-studio/detailed-targeting";
+import { hasAudienceSegmentation, openAudience } from "../../lib/creative-studio/open-audience";
 import type { CampaignConfig } from "../../lib/creative-studio/campaign-policy";
 type Audience = CampaignConfig["audiences"][number];
 type Kind =
@@ -355,9 +356,7 @@ export function StudioCampaignAudience({
         <strong>
           {existing ? "Conjunto existente" : `Público ${index + 1}`}
         </strong>
-        {(value.savedAudienceId || value.platformPresetId) && (
-          <small>Guardado</small>
-        )}
+        <small>{existing ? "Sin cambios" : hasAudienceSegmentation(value) ? "Segmentado" : "Público abierto"}</small>
       </header>
       <label>
         Nombre del conjunto
@@ -376,6 +375,13 @@ export function StudioCampaignAudience({
         </p>
       ) : (
         <>
+          <div className="studio-open-audience-row">
+            <small>Segmentación detallada opcional. Puedes dejarla vacía.</small>
+            <button type="button" disabled={special} aria-label={`Usar público abierto ${index + 1}`} onClick={() => {
+              invalidateSearch(); setQuery(""); onChange(openAudience(value));
+            }}>◎ Usar público abierto</button>
+          </div>
+          <small className="hint">Se mantienen el país, las edades, el género y las ubicaciones que hayas elegido.</small>
           <div className="studio-saved-audience-row">
             <select
               aria-label={`Público guardado ${index + 1}`}
@@ -633,7 +639,7 @@ export function StudioCampaignAudience({
                   if (!open) invalidateSearch();
                 }}
               >
-                <summary>Buscar segmentación en Meta</summary>
+                <summary>Agregar segmentación · opcional</summary>
                 <select
                   aria-label={`Tipo de segmentación ${index + 1}`}
                   value={kind}

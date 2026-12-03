@@ -149,26 +149,18 @@ export function verifyManualAudienceSelections(
       );
       return a;
     }
-    const proofs = (a.selectionProofs ?? []).map((token) => {
+    const hasSelections = (a.interests?.length && (a.interestSource === "MANUAL" || !config.aiSuggestionJobId)) || a.detailedTargeting?.length || a.customAudiences?.length || a.excludedCustomAudiences?.length || a.locations?.length || a.locales?.length;
+    if (!hasSelections) return { ...a, selectionProofs: [] };
+    const proofs = (a.selectionProofs ?? []).flatMap((token) => {
       let proof: z.infer<typeof proofSchema> | undefined;
       try {
         proof = proofSchema.parse(
           JSON.parse(decryptKey(token, "studio:audience-selection:v1")),
         );
       } catch {}
-      demand(
-        proof &&
-          proof.actorId === actor.id &&
-          proof.accountId === account.id &&
-          proof.connectionId === account.connectionId &&
-          proof.revision === account.connection.revision &&
-          proof.country === config.country &&
-          proof.expiresAt > Date.now(),
-        "Actualiza la búsqueda del público: su autorización cambió o venció.",
-        409,
-      );
-      return proof;
+      return proof && proof.actorId === actor.id && proof.accountId === account.id && proof.connectionId === account.connectionId && proof.revision === account.connection.revision && proof.country === config.country && proof.expiresAt > Date.now() ? [proof] : [];
     });
+    demand(!(a.selectionProofs?.length) || proofs.length, "Actualiza la búsqueda del público: su autorización cambió o venció.", 409);
     const known = (kind: z.infer<typeof kinds>, id: string, field?: string) =>
       proofs
         .flatMap((p) => (p.kind === kind ? p.items : []))

@@ -51,6 +51,7 @@ import {
   type CampaignParentOption,
 } from "./studio-campaign-parents";
 import { StudioCampaignPlacements } from "./studio-campaign-placements";
+import { StudioAudienceTabs } from "./studio-audience-tabs";
 import { StudioCampaignAudience } from "./studio-campaign-audience";
 const initial: CampaignConfig = {
   existingCampaignId: undefined,
@@ -866,6 +867,8 @@ export function StudioCampaign({
   }
 
   function changeAudienceCount(n: number) {
+    setAiFields((fields: any) => ({ ...fields, audiences: false }));
+    setAiRequest(null);
     update(
       "audiences",
       Array.from(
@@ -1191,6 +1194,9 @@ export function StudioCampaign({
       setMaximized("");
     campaignConfiguration.setEditing(true);
     adConfiguration.setEditing(true);
+    const path = campaignProblemPath(problem).split(".");
+    if (path[0] === "audiences" && /^\d+$/.test(path[1] ?? ""))
+      validationRoot.current?.querySelector<HTMLButtonElement>(`[data-audience-tab-index="${Number(path[1])}"]`)?.click();
     requestAnimationFrame(() => {
       const target = problemTarget(problem);
       if (!target) return;
@@ -2238,10 +2244,11 @@ export function StudioCampaign({
               })}
             </section>
 
-            {(mode === "TRADITIONAL" || !aiFields.audiences) && (
-              <div className="studio-audience-grid">
-                {form.audiences.map((a, i) => (
-                  <StudioCampaignAudience
+            <StudioAudienceTabs audiences={form.audiences} existing={!!form.existingAdsetId || !!form.existingAdsetIds?.length}
+              disabled={busy || aiBusy} onAdd={() => { setAudienceCountInput(null); changeAudienceCount(form.audiences.length + 1); }}
+              render={(i) => {
+                const a = form.audiences[i];
+                return <StudioCampaignAudience
                     key={
                       (form.existingAdsetIds?.[i] ??
                         form.existingAdsetId ??
@@ -2257,16 +2264,13 @@ export function StudioCampaign({
                     existing={
                       !!form.existingAdsetId || !!form.existingAdsetIds?.length
                     }
-                    onChange={(value) =>
-                      update(
-                        "audiences",
-                        form.audiences.map((a, j) => (i === j ? value : a)),
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
+                    onChange={(value) => {
+                      setAiFields((fields: any) => ({ ...fields, audiences: false }));
+                      setAiRequest(null);
+                      update("audiences", form.audiences.map((a, j) => (i === j ? value : a)));
+                    }}
+                  />;
+              }} />
           </div>
         </details>}
 

@@ -1,3 +1,11 @@
+## 03/12/2026 · Vista retirada por falta de disponibilidad confirmada
+
+Por indicación del usuario se retiran de Meta Ads la columna, los indicadores y todas las consultas automáticas de creatividad en Campañas, Conjuntos y Anuncios. Se recuperan las proporciones anteriores de la tabla y la columna «Evaluación · estado» de CAC, con su evaluación independiente de 14 días. No se sustituye CAC por creatividad ni se deduce fatiga de la falta de datos.
+
+El servicio y componente de creatividad quedan disponibles en código, sin conexión a la vista principal. El diseño descrito más abajo es histórico y ya no representa la interfaz activa. Un enlace Pro o lista de espera no confirma acceso a campos de la API; no se solicitan permisos ni suscripciones adicionales para esta corrección.
+
+Regresión en navegador de producción con sesión/API/DB sintéticas: CAC visible en 1440px, navegación por los tres niveles y tarjetas, cero consultas de creatividad y cero escrituras. Miniaturas, ampliación y evaluación predeterminada de 14 días verificadas por separado. No acredita despliegue productivo.
+
 # Creatividad en Meta Ads
 
 Columna compacta de185px en la vista de tabla, con diversidad e Insights en una línea. Se añade espacio horizontal y se conservan las proporciones anteriores de colgroup para no estrechar las cifras ni aumentar las filas. Cabecera fija y cuerpo usan las mismas columnas. Las tarjetas aprovechan la línea del tipo de objeto. El detalle usa diálogo nativo top-layer, cierre visible/Escape/foco y formato adaptable a móvil; el análisis extenso se dibuja solo al abrirlo.
