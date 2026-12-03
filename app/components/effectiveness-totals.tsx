@@ -16,7 +16,7 @@ import { MetaDateRange } from "./meta-date-range";
 import { SheetMultiFilter } from "./sheet-multi-filter";
 import { SheetSearchSelect } from "./sheet-search-select";
 import { EffectivenessCell } from "./effectiveness-cell";
-import { countryOptions } from "../../lib/meta-ads/countries";
+import { countryName, countryOptions } from "../../lib/meta-ads/countries";
 import { currencyCodes } from "../../lib/meta-ads/currency-codes";
 import {
   mergeTotalValues,
@@ -251,9 +251,6 @@ export function EffectivenessTotals({
         ),
       ),
     [blocks],
-  );
-  const displayTables = data.filter((t) =>
-    blocks.some((b) => b.table.tableId === t.tableId),
   );
   const effectiveMode = mode;
   const showDailyTotals = mode === "automatic" && blocks.length > 0;
@@ -657,7 +654,7 @@ export function EffectivenessTotals({
       <p className="sheet-help">
         {mode === "manual"
           ? "V: suma de inventario. BM: reparto manual en Totales. GM: gasto manual por bloque."
-          : "V/B/G: suma de los valores de la vista automática."}{" "}
+          : "B: conversaciones iniciadas que Meta Ads reportó para las campañas vinculadas, por país y fecha. G: gasto reportado por Meta."}{" "}
         Países y monedas separados; N.A. no suma, — sin dato, * suma parcial.
         Cada bloque usa su hoja de origen.
         {showDailyTotals &&
@@ -739,47 +736,28 @@ export function EffectivenessTotals({
                       Totales
                     </th>
                   )}
-                  {displayTables.map((t, index) => (
+                  {blocks.map((block, index) => (
                     <th
-                      key={t.tableId}
-                      colSpan={
-                        blocks.filter((b) => b.table.tableId === t.tableId)
-                          .length *
-                        (columns.length + 2 + statisticsColumns.length)
-                      }
+                      key={block.key}
+                      scope="colgroup"
+                      colSpan={columns.length + 2 + statisticsColumns.length}
                     >
                       <div className="totals-source-heading">
-                        <span>{t.name}</span>
+                        <span title={`Hoja de origen: ${block.table.name}`}>
+                          {countryName(block.country)}
+                        </span>
                         <button
                           type="button"
                           className="totals-source-detail"
-                          aria-label={`Ver detalle de la hoja ${t.name}`}
+                          aria-label={`Ver detalle de ${countryName(block.country)}, ${block.currency || "sin moneda"}, hoja ${block.table.name}`}
                           onClick={() => {
-                            const candidates = blocks.filter(
-                              (b) => b.table.tableId === t.tableId,
-                            );
-                            const first =
-                              candidates.find((b) => {
-                                const group = b.table.groups.find(
-                                  (g) =>
-                                    g.country === b.country &&
-                                    g.currency === b.currency,
-                                );
-                                return Object.values(group?.days ?? {}).some(
-                                  (d) => (d.sums?.sales?.known ?? 0) > 0,
-                                );
-                              }) ?? candidates[0];
-                            if (!first) return;
-                            setDetailSelection({
-                              blockKey: first.key,
-                              day: "",
-                            });
+                            setDetailSelection({ blockKey: block.key, day: "" });
                             setDetailOpen(true);
                           }}
                         >
                           Ver detalle
                         </button>
-                        {index === displayTables.length - 1 &&
+                        {index === blocks.length - 1 &&
                           selected !== null &&
                           tables.some(
                             (source) => !selected.includes(source.id),
