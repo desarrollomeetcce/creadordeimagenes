@@ -1556,6 +1556,22 @@ export function StudioCampaign({
           className="studio-campaign-identity"
           data-campaign-field="identity"
         >
+          {!adsOnly && onCountryChange && (
+            <label>
+              Lugar · país
+              <SheetSearchSelect
+                label="País de la campaña"
+                value={country}
+                placeholder="Selecciona un país"
+                disabled={locked || countryBusy}
+                options={countryOptions.map((c) => ({
+                  value: c.code,
+                  label: c.name + " · " + c.code,
+                }))}
+                onSelect={(v) => void onCountryChange(v)}
+              />
+            </label>
+          )}
           <label>
             Cuenta publicitaria principal
             <select
@@ -1703,22 +1719,6 @@ export function StudioCampaign({
                 <a href="?view=metaads">Revisar conexión Meta</a>
               </div>
             )}
-          {!adsOnly && onCountryChange && (
-            <label>
-              Lugar · país
-              <SheetSearchSelect
-                label="País de la campaña"
-                value={country}
-                placeholder="Selecciona un país"
-                disabled={locked || countryBusy}
-                options={countryOptions.map((c) => ({
-                  value: c.code,
-                  label: c.name + " · " + c.code,
-                }))}
-                onSelect={(v) => void onCountryChange(v)}
-              />
-            </label>
-          )}
           <div className="studio-parent-destinations" data-campaign-field="destination">
             <StudioCampaignParentPicker
               kind="campaigns"
