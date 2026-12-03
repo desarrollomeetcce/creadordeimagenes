@@ -2484,7 +2484,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           </span>
         </header>
         <div className="meta-card-heading">
-          {(o.level==="ad"||o.thumbnailUrl)&&<MetaAdImage id={o.id} name={o.name} seenAt={o.seenAt} thumbnailUrl={o.thumbnailUrl}/>}
+          {(o.level==="ad"||o.thumbnailUrl)&&<MetaAdImage id={o.id} name={o.name} thumbnailUrl={o.thumbnailUrl}/>}
           <div>
             <small className="meta-object-level">
               {o.level === "ad"

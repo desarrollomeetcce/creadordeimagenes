@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../db";
+import { shiftDay } from "./analytics";
 export type InsightSummary = {
   objectId: string;
   key: string;
@@ -21,10 +22,39 @@ export async function insightSummaries(
   until: string | null = null,
 ): Promise<InsightSummary[]> {
   if (!objects.length) return [];
-  const contexts = new Map(
-    accounts.map((a) => [a.id, { ...a, version: "evaluation14:" + a.version }]),
+  // Recent polling changes only the objects whose observed facts changed. Full
+  // historical syncs still invalidate the account epoch supplied by the caller.
+  const contexts = new Map(accounts.map((a) => [a.id, a]));
+  const wanted = objects.map((o) => {
+    const today = contexts.get(o.accountId)!.today;
+    return {
+      objectId: o.id,
+      accountId: o.accountId,
+      today,
+      yesterday: shiftDay(today, -1),
+    };
+  });
+  // The object/day/scope unique index bounds this to two daily rows per object,
+  // even when an account has years of history. No account-wide daily scan.
+  const recent = await db.$queryRaw<
+    { objectId: string; updatedAt: Date | null }[]
+  >(Prisma.sql`
+    WITH wanted AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(wanted)}::jsonb) AS w("objectId" text,"accountId" text,today text,yesterday text))
+    SELECT w."objectId",GREATEST(
+      (SELECT CASE WHEN d."accountId"=w."accountId" THEN d."updatedAt" END FROM "MetaAdDaily" d
+       WHERE d."objectId"=w."objectId" AND d.day=w.today AND d.scope='7d_click,1d_view|impression' LIMIT 1),
+      (SELECT CASE WHEN d."accountId"=w."accountId" THEN d."updatedAt" END FROM "MetaAdDaily" d
+       WHERE d."objectId"=w."objectId" AND d.day=w.yesterday AND d.scope='7d_click,1d_view|impression' LIMIT 1)
+    ) AS "updatedAt" FROM wanted w`);
+  const revisions = new Map(
+    recent.flatMap((r) =>
+      r.updatedAt ? [[r.objectId, r.updatedAt.toISOString()]] : [],
+    ),
   );
   const objectAccounts = new Map(objects.map((o) => [o.id, o.accountId]));
+  const versionFor = (o: ObjectScope) =>
+    `object-recent-v3:${o.accountId}:${contexts.get(o.accountId)!.version}:${revisions.get(o.id) ?? "none"}`;
+  const versions = new Map(objects.map((o) => [o.id, versionFor(o)]));
   const stored = await db.metaInsightCache.findMany({
     where: { objectId: { in: objects.map((o) => o.id) } },
     select: { objectId: true, day: true, version: true, rows: true },
@@ -34,7 +64,9 @@ export async function insightSummaries(
       .filter((row) => {
         const accountId = objectAccounts.get(row.objectId);
         const a = accountId ? contexts.get(accountId) : null;
-        return a && row.version === a.version && row.day === a.today;
+        return (
+          a && row.version === versions.get(row.objectId) && row.day === a.today
+        );
       })
       .map((row) => [row.objectId, row.rows as unknown as InsightSummary[]]),
   );
@@ -49,7 +81,7 @@ export async function insightSummaries(
       const batch = missing.slice(offset, offset + 250).map((o) => ({
         objectId: o.id,
         day: contexts.get(o.accountId)!.today,
-        version: contexts.get(o.accountId)!.version,
+        version: versions.get(o.id)!,
         rows: grouped.get(o.id) ?? [],
       }));
       await db.$executeRaw(
@@ -66,14 +98,72 @@ async function aggregate(
   objects: ObjectScope[],
   accounts: AccountScope[],
 ): Promise<InsightSummary[]> {
+  // Aggregate each daily/action row once, then expand the eight small aggregates.
+  // Expanding the daily history first multiplies JSON work by the period count.
+  const windows = [
+    { key: "today", start: 0, end: 0 },
+    { key: "7", start: -6, end: 0 },
+    { key: "14", start: -13, end: 0 },
+    { key: "15", start: -14, end: 0 },
+    { key: "30", start: -29, end: 0 },
+    { key: "lifetime", start: null, end: 0 },
+    { key: "previous7", start: -14, end: -8 },
+    { key: "complete7", start: -7, end: -1 },
+  ];
+  const col = (name: string) => Prisma.raw('"' + name + '"');
+  const contexts = accounts.map(
+    (a) =>
+      Prisma.sql`(${Prisma.join([a.id, ...windows.flatMap((w) => [w.start === null ? null : shiftDay(a.today, w.start), shiftDay(a.today, w.end)])])})`,
+  );
+  const headers = [
+    Prisma.sql`"accountId"`,
+    ...windows.flatMap((_, i) => [col("from" + i), col("to" + i)]),
+  ];
+  const flags = windows.map(
+    (w, i) =>
+      Prisma.sql`(${w.start === null ? Prisma.sql`d.day <= a.${col("to" + i)}` : Prisma.sql`d.day BETWEEN a.${col("from" + i)} AND a.${col("to" + i)}`}) AS ${col("p" + i)}`,
+  );
+  const sums = windows.flatMap((_, i) => [
+    Prisma.sql`count(*) FILTER(WHERE ${col("p" + i)}) AS ${col("n" + i)}`,
+    ...["spend", "impressions", "clicks"].map(
+      (field, j) =>
+        Prisma.sql`sum(${col(field)}) FILTER(WHERE ${col("p" + i)})::float8 AS ${col("v" + i + "_" + j)}`,
+    ),
+  ]);
+  const amounts = windows.map(
+    (_, i) =>
+      Prisma.sql`sum(j.value::numeric) FILTER(WHERE ${col("p" + i)})::float8 AS ${col("amount" + i)}`,
+  );
+  const expanded = windows.map(
+    (w, i) =>
+      Prisma.sql`(${w.key},${col("n" + i)},${col("v" + i + "_0")},${col("v" + i + "_1")},${col("v" + i + "_2")})`,
+  );
+  const actionValues = windows.map(
+    (w, i) => Prisma.sql`(${w.key},${col("amount" + i)})`,
+  );
   return db.$queryRaw<InsightSummary[]>(Prisma.sql`
-WITH scoped AS (SELECT d.*,a.today FROM "MetaAdDaily" d JOIN (VALUES ${Prisma.join(accounts.map((a) => Prisma.sql`(${a.id},${a.today})`))}) a(id,today) ON a.id=d."accountId" WHERE d."objectId" IN (${Prisma.join(objects.map((o) => o.id))}) AND d.scope='7d_click,1d_view|impression'),
-activity AS (SELECT "objectId",min(day) FILTER(WHERE spend>0 OR impressions>0) first,max(day) FILTER(WHERE spend>0 OR impressions>0) last,count(*) FILTER(WHERE spend>0 OR impressions>0)::int active FROM scoped GROUP BY "objectId"),
-expanded AS (SELECT s.*,p.key FROM scoped s CROSS JOIN (VALUES ('today'),('7'),('14'),('15'),('30'),('lifetime'),('previous7'),('complete7')) p(key) WHERE CASE p.key WHEN 'today' THEN s.day=s.today WHEN '7' THEN s.day BETWEEN to_char(s.today::date-6,'YYYY-MM-DD') AND s.today WHEN '14' THEN s.day BETWEEN to_char(s.today::date-13,'YYYY-MM-DD') AND s.today WHEN '15' THEN s.day BETWEEN to_char(s.today::date-14,'YYYY-MM-DD') AND s.today WHEN '30' THEN s.day BETWEEN to_char(s.today::date-29,'YYYY-MM-DD') AND s.today WHEN 'previous7' THEN s.day BETWEEN to_char(s.today::date-14,'YYYY-MM-DD') AND to_char(s.today::date-8,'YYYY-MM-DD') WHEN 'complete7' THEN s.day BETWEEN to_char(s.today::date-7,'YYYY-MM-DD') AND to_char(s.today::date-1,'YYYY-MM-DD') ELSE s.day<=s.today END),
-base AS (SELECT "objectId",key,sum(spend)::float8 spend,sum(impressions)::float8 impressions,sum(clicks)::float8 clicks FROM expanded GROUP BY "objectId",key),
-actions AS (SELECT e."objectId",e.key,j.key action,sum(j.value::numeric)::float8 amount FROM expanded e CROSS JOIN LATERAL jsonb_each_text(e.actions) j GROUP BY e."objectId",e.key,j.key),
-packed AS (SELECT "objectId",key,jsonb_object_agg(action,amount) actions FROM actions GROUP BY "objectId",key)
-SELECT b.*,COALESCE(p.actions,'{}'::jsonb) actions,a.first,a.last,a.active FROM base b LEFT JOIN packed p ON p."objectId"=b."objectId" AND p.key=b.key LEFT JOIN activity a ON a."objectId"=b."objectId"`);
+WITH scoped AS (
+ SELECT d."objectId",d.day,d.spend,d.impressions,d.clicks,d.actions,${Prisma.join(flags)}
+ FROM "MetaAdDaily" d JOIN (VALUES ${Prisma.join(contexts)}) a(${Prisma.join(headers)}) ON a."accountId"=d."accountId"
+ WHERE d."objectId" IN (${Prisma.join(objects.map((o) => o.id))}) AND d.scope='7d_click,1d_view|impression'
+),
+base AS (
+ SELECT "objectId",min(day) FILTER(WHERE spend>0 OR impressions>0) first,max(day) FILTER(WHERE spend>0 OR impressions>0) last,count(*) FILTER(WHERE spend>0 OR impressions>0)::int active,${Prisma.join(sums)}
+ FROM scoped GROUP BY "objectId"
+),
+expanded_base AS (
+ SELECT b."objectId",p.key,p.spend,p.impressions,p.clicks,b.first,b.last,b.active
+ FROM base b CROSS JOIN LATERAL (VALUES ${Prisma.join(expanded)}) p(key,n,spend,impressions,clicks) WHERE p.n>0
+),
+actions AS (
+ SELECT e."objectId",j.key action,${Prisma.join(amounts)}
+ FROM scoped e CROSS JOIN LATERAL jsonb_each_text(e.actions) j GROUP BY e."objectId",j.key
+),
+expanded_actions AS (
+ SELECT a."objectId",a.action,p.key,p.amount FROM actions a CROSS JOIN LATERAL (VALUES ${Prisma.join(actionValues)}) p(key,amount) WHERE p.amount IS NOT NULL
+),
+packed AS (SELECT "objectId",key,jsonb_object_agg(action,amount) actions FROM expanded_actions GROUP BY "objectId",key)
+SELECT b.*,COALESCE(p.actions,'{}'::jsonb) actions FROM expanded_base b LEFT JOIN packed p ON p."objectId"=b."objectId" AND p.key=b.key`);
 }
 async function aggregateCustom(
   objects: ObjectScope[],

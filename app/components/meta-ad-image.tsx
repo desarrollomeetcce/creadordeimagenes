@@ -3,18 +3,14 @@ import { useEffect, useId, useRef, useState } from "react";
 type Props = {
   id: string;
   name: string;
-  seenAt: string;
   thumbnailUrl: string | null;
 };
 export function MetaAdImage(props: Props) {
   return (
-    <AdImage
-      key={JSON.stringify([props.id, props.seenAt, props.thumbnailUrl])}
-      {...props}
-    />
+    <AdImage key={JSON.stringify([props.id, props.thumbnailUrl])} {...props} />
   );
 }
-function AdImage({ id, name, seenAt, thumbnailUrl }: Props) {
+function AdImage({ id, name, thumbnailUrl }: Props) {
   const root = useRef<HTMLDivElement>(null),
     bubble = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
@@ -51,10 +47,10 @@ function AdImage({ id, name, seenAt, thumbnailUrl }: Props) {
       objectURL = "";
     setFailed(false);
     setURL("");
-    void fetch(
-      `/api/meta-ads/objects/${id}/thumbnail?v=${encodeURIComponent(seenAt)}&attempt=${retry}`,
-      { signal: controller.signal, cache: "no-store" },
-    )
+    void fetch(`/api/meta-ads/objects/${id}/thumbnail?attempt=${retry}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
       .then(async (r) => {
         if (!r.ok || !r.headers.get("content-type")?.startsWith("image/webp"))
           throw Error("Imagen no disponible");
@@ -77,7 +73,7 @@ function AdImage({ id, name, seenAt, thumbnailUrl }: Props) {
       controller.abort();
       if (objectURL) URL.revokeObjectURL(objectURL);
     };
-  }, [visible, thumbnailUrl, id, seenAt, retry]);
+  }, [visible, thumbnailUrl, id, retry]);
   useEffect(
     () => () => {
       clearTimeout(timer.current);

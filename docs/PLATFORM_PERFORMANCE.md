@@ -1,5 +1,15 @@
 # Rendimiento y conservación · 09/11/2026
 
+## Actualización · 02/12/2026: anuncios de Meta Ads
+
+Los ocho períodos comparativos se agregan sobre cada diario y cada acción una sola vez; la expansión por período ocurre después, sobre los agregados pequeños. Conserva ceros, acciones vacías, ausencia de datos, atribución, actividad histórica y ventanas por zona horaria. La fecha personalizada mantiene su consulta acotada y el orden global continúa calculándose antes de paginar; no se reduce la selección para acelerar resultados.
+
+La caché persistente existente MetaInsightCache conserva su invalidación por día local y sincronización histórica de cuenta. Para cambios recientes consulta hoy/ayer por objeto mediante el índice único objectId/day/scope, comprobando también la cuenta. Un anuncio actualizado renueva únicamente sus agregados: realtimeState y el máximo de toda la cuenta dejan de invalidar los demás. La revisión por cuenta utilizada por el polling sigue vigente. No hay caché nueva de permisos ni respuestas financieras entre usuarios; cada informe conserva su autorización actual, cobertura/frescura, cálculos y límites.
+
+Las imágenes ya cargadas conservan su Blob cuando cambia seenAt/estado; la identidad es anuncio+URL de origen. Una URL nueva o el reintento explícito vuelve a cargar, y el desmontaje mantiene abort/revoke. Hover y refrescos de estado no vuelven a descargar los mismos bytes.
+
+Prueba local comparada con main 5a72dee: 500 anuncios, dos zonas horarias y 90.000 diarios. Agregación fría 1.504→776 ms; informe tras cambiar un anuncio 708→113 ms. El informe completo frío fluctuó (1.251→1.386 ms en esa ejecución) y el caliente 106→135 ms: no se promete una aceleración uniforme ni latencia productiva. EXPLAIN confirmó dos búsquedas únicas por anuncio y 8,4 ms para revisar cambios recientes. Todos los agregados, items y summary coincidieron con la implementación anterior. Prueba reproducible tests/meta-insight-cache.integration.test.ts, tamaño mediante META_PERF_OBJECTS; oráculo anterior opcional mediante META_PERF_BASELINE_MODULE/META_PERF_BASELINE_DASHBOARD. Sin nuevas dependencias, migraciones, llamadas Graph/IA ni cambios en el intervalo de actualización.
+
 Meta Ads conserva sus filtros, permisos y cifras. Las lecturas de cuentas, progreso e informes proyectan únicamente los campos de sincronización necesarios en PostgreSQL: las colas y cursores privados siguen almacenados para reanudar trabajos, pero no viajan al proceso de la API. La autorización de los IDs precede a esa proyección. El informe limita también la consulta inicial a las cuentas solicitadas y autorizadas.
 
 La revisión de datos recientes consulta el último `updatedAt` de hoy y ayer por cuenta y zona horaria mediante dos búsquedas indexadas, en lugar de agrupar todos los diarios de esos días. Las actualizaciones de fondo se agrupan mientras un informe está cargando: al terminar se solicita una actualización pendiente. Cambiar filtros manualmente continúa cancelando el informe anterior. No se prolongan plazos ni se presentan datos antiguos como actuales.

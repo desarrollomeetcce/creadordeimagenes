@@ -4,7 +4,6 @@ import { linkedCampaignCountryCounts } from "./linked-campaign-counts";
 import { pendingInventoryCampaigns } from "./pending-campaigns";
 import { campaignInventoryTasks } from "./campaign-inventory-status";
 import { metaSearchConditions } from "./keyword-search";
-import { recentMetaDataVersions } from "./data-versions";
 import {
   realtimeCoverage,
   metaPeriodCovered,
@@ -372,7 +371,6 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
     ),
     "Tipo de resultado inválido.",
   );
-  const dataVersions = await recentMetaDataVersions(scoped);
   const accountContext = new Map(
     scoped.map((a) => {
       const today = localDay(a.timezone);
@@ -383,11 +381,10 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
       const version = createHash("sha256")
         .update(
           JSON.stringify([
+            a.id,
             a.connectionId,
             a.syncedAt,
             a.syncState,
-            a.realtimeState,
-            dataVersions.get(a.id) ?? null,
             a.timezone,
           ]),
         )

@@ -255,6 +255,61 @@ try {
   await preview.waitFor();
   await page.keyboard.press("Escape");
   await preview.waitFor({ state: "hidden" });
+  const stableImage = await trigger.locator("img").getAttribute("src");
+  const seenAt = new Date(Date.now() + 1000);
+  await db.metaAdObject.update({ where: { id: adIds[0] }, data: { seenAt } });
+  async function changePageSize(value: string) {
+    const response = page.waitForResponse(
+      (r: any) =>
+        r.url().includes("/api/meta-ads/dashboard?") &&
+        new URL(r.url()).searchParams.get("limit") === value,
+    );
+    const input = page.getByRole("spinbutton", {
+      name: "Elementos por página en Meta Ads",
+      exact: true,
+    });
+    await input.fill(value);
+    await input
+      .locator("..")
+      .locator("..")
+      .getByRole("button", { name: "Aplicar", exact: true })
+      .click();
+    return (await response).json();
+  }
+  const refreshed = await changePageSize("50");
+  assert.equal(
+    refreshed.items.find((a: any) => a.id === adIds[0]).seenAt,
+    seenAt.toISOString(),
+  );
+  assert.equal(await trigger.locator("img").getAttribute("src"), stableImage);
+  assert.equal(
+    reads[adIds[0]],
+    1,
+    "Status refresh must retain the loaded artwork",
+  );
+  await db.metaAdObject.update({
+    where: { id: adIds[0] },
+    data: {
+      thumbnailUrl: "https://synthetic.fbcdn.net/" + adIds[0] + "?revision=2",
+    },
+  });
+  await changePageSize("25");
+  // Applying pagination moves focus to the footer. Bring the changed artwork
+  // back into view so its visibility-based loader can run.
+  await page
+    .getByRole("heading", { name: adNames[0], exact: true })
+    .scrollIntoViewIfNeeded();
+  await page.waitForFunction(
+    ({ name, old }: any) => {
+      const img = document.querySelector(
+        `button[aria-label="Ampliar imagen de ${name}"] img`,
+      ) as HTMLImageElement | null;
+      return img?.src && img.src !== old;
+    },
+    { name: adNames[0], old: stableImage },
+    { timeout: 15000 },
+  );
+  assert.equal(reads[adIds[0]], 2, "Changed artwork must load its new source");
   assert.equal(reads[adIds[1]] ?? 0, 0);
   const missing = page.getByRole("status", {
     name: "Imagen de " + adNames[1] + ": no disponible",
@@ -349,7 +404,9 @@ try {
       hoverClose: true,
       closeButton: true,
       escape: true,
-      oneImageRequestPerAd: true,
+      oneImageRequestPerSource: true,
+      stableAcrossStatusRefresh: true,
+      sourceReplacementReloads: true,
       missingVisible: true,
       retry: true,
       mobileBounds: true,

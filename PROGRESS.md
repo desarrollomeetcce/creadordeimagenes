@@ -1,3 +1,9 @@
+## 02/12/2026 · Rendimiento de anuncios en Meta Ads
+
+Se evita expandir todos los diarios/acciones ocho veces antes de agregar períodos. MetaInsightCache existente conserva época histórica/día local y añade revisión hoy/ayer por objeto con dos búsquedas únicas indexadas: cambiar un anuncio deja intactos los demás. No cambia importes, filtros, orden global/paginación, autorización ni polling. Las miniaturas conservan Blob al cambiar seenAt/estado; nueva URL/reintento recarga, cleanup intacto.
+
+Prueba local con500anuncios/90.000diarios: agregación1.504→776ms y refresco tras cambiar un anuncio708→113ms, equivalencia completa con main5a72dee. Frío completo y caliente fluctúan; no se promete mejora uniforme/productiva.395unitarias,10integración, build/tipos y Chromium producción pasan. Navegador real con sesión/API/DB sintéticas comprueba imagen estable tras estado, recarga por URL, hover/móvil y evaluación14d; cero errores/escrituras externas. Sin nuevas dependencias/migraciones ni Graph/IA. No acredita despliegue ni tiempos reales del VPS. Ver docs/PLATFORM_PERFORMANCE.md.
+
 ## 02/12/2026 · Miniaturas de anuncios y evaluación14d
 
 Tarjetas de Meta Ads con imagen visible/faltante explícito; preview al hover/foco/clic, X/Escape y cierre automático al salir. Una descarga visible y Blob compartido, sin nuevas consultas al mover el puntero; clamp móvil y cleanup. Fuente nativa prefiere image_url segura y respaldo thumbnail_url dentro de consulta existente; proxy720 mantiene caché/permisos/límites. No hay regeneración IA ni Graph por hover.
