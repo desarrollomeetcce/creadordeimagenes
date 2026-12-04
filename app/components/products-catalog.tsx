@@ -1,4 +1,5 @@
 "use client";
+import { workbookTabUrl, parseWorkbookTabLink, workbookTabModule } from "../../lib/meta-ads/workbook-tab-link";
 import dynamic from "next/dynamic";
 const PendingSales = dynamic(() => import("./pending-sales").then((m) => m.PendingSales));
 const FinancialHistoryImport = dynamic(() =>
@@ -389,8 +390,10 @@ export function ProductsCatalog({
     });
     requestAnimationFrame(() => {
       menu.current?.showPopover();
+      const bounds = menu.current?.getBoundingClientRect();
+      if (bounds) setMenuPosition({left:Math.max(8,Math.min(x,innerWidth-bounds.width-8)),top:Math.max(8,Math.min(y,innerHeight-bounds.height-8))});
       menu.current
-        ?.querySelector<HTMLButtonElement>("button")
+        ?.querySelector<HTMLElement>('[role="menuitem"]')
         ?.focus({ preventScroll: true });
     });
   };
@@ -459,7 +462,7 @@ export function ProductsCatalog({
       module !== "inventory" ||
       !specialsLoaded ||
       locationReady ||
-      parsePeriodTableLink(new URLSearchParams(window.location.search))
+      (parsePeriodTableLink(new URLSearchParams(window.location.search)) || parseWorkbookTabLink(new URLSearchParams(window.location.search)))
     )
       return;
     try {
@@ -483,6 +486,17 @@ export function ProductsCatalog({
     useState<FinancialTableWindowMode>("inline");
   useEffect(() => {
     if (loading || !specialsLoaded || locationReady) return;
+    const tabLink = parseWorkbookTabLink(new URLSearchParams(window.location.search));
+    if (tabLink && workbookTabModule(tabLink.kind) === module) {
+      const target = tabLink.kind === "TABLE" ? tables.find(t => t.id === tabLink.id) : moduleSpecials.find(t => t.id === tabLink.id && t.kind === tabLink.kind);
+      if (target && permission(tabLink.kind === "TABLE" ? "TABLE:" + target.id : "TAB:" + target.id)) {
+        if (tabLink.kind === "TABLE") { setSelected(target.id); setSpecialId(null); }
+        else setSpecialId(target.id);
+        setRestoredLocationKey(locationKey);
+        return;
+      }
+      setMessage("La hoja solicitada no está disponible o ya no tienes acceso.");
+    }
     try {
       let saved: string | null = null;
       try {
@@ -686,7 +700,7 @@ export function ProductsCatalog({
                       (editing?.id === t.id ? " sr-only" : "")
                     }
                     aria-selected={specialId === t.id}
-                    title="Clic derecho para cambiar color, editar nombre o eliminar la pestaña"
+                    title="Clic derecho para abrir en otra pestaña, cambiar color, editar nombre o eliminar la pestaña"
                     onContextMenu={(e) => {
                       e.preventDefault();
                       openMenu(t, e.clientX, e.clientY, e.currentTarget);
@@ -1083,12 +1097,12 @@ export function ProductsCatalog({
           if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
           e.preventDefault();
           const buttons = [
-              ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
-                'button[role="menuitem"]:not(:disabled)',
+              ...e.currentTarget.querySelectorAll<HTMLElement>(
+                '[role="menuitem"]:not([disabled])',
               ),
             ],
             index = buttons.indexOf(
-              document.activeElement as HTMLButtonElement,
+              document.activeElement as HTMLElement,
             );
           const next =
             e.key === "Home"
@@ -1100,6 +1114,7 @@ export function ProductsCatalog({
           buttons[next]?.focus();
         }}
       >
+        {contextTable && <a role="menuitem" href={workbookTabUrl({id:contextTable.id,kind:contextTable.kind ?? "TABLE"})} target="_blank" rel="noopener noreferrer" onClick={() => menu.current?.hidePopover()}>Abrir en una nueva pestaña</a>}
         <button
           type="button"
           role="menuitem"

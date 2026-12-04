@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { db } from "../../lib/db";
-import { localDay } from "../../lib/meta-ads/analytics";
+import { localDay, shiftDay } from "../../lib/meta-ads/analytics";
 const base = process.env.EDITOR_BASE_URL ?? "http://127.0.0.1:3196";
 assert(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
 assert(
@@ -17,7 +17,7 @@ const imported = await import(
 const { chromium } = imported.default ?? imported;
 const tag = randomUUID(),
   raw = randomUUID(),
-  today = localDay("America/Lima");
+  today = shiftDay(localDay("America/Lima"), -1);
 const owner = await db.user.create({
   data: {
     name: "QA Totales",
@@ -66,6 +66,22 @@ await db.metaEffectivenessRow.createMany({
     { aliasId: aliases[2].id, country: "PY" },
   ].map((r) => ({ ...r, currency: "", displayCurrency: "PEN" })),
 });
+const unassigned = await db.metaAlias.create({
+  data: {
+    tableId: tables[2].id,
+    inventorySheetId: inventory.id,
+    name: "Sin moneda " + tag,
+  },
+});
+aliases.push(unassigned);
+await db.metaEffectivenessRow.create({
+  data: {
+    aliasId: unassigned.id,
+    country: "PY",
+    currency: "",
+    displayCurrency: "",
+  },
+});
 const rows = await db.metaEffectivenessRow.findMany({
   where: { aliasId: { in: aliases.map((a) => a.id) } },
 });
@@ -74,7 +90,16 @@ for (const row of rows)
     data: {
       rowId: row.id,
       day: today,
-      sales: row.country === "HN" ? (row.aliasId === aliases[0].id ? 1 : 4) : 3,
+      sales:
+        row.aliasId === unassigned.id
+          ? 2
+          : row.country === "HN"
+            ? row.aliasId === aliases[0].id
+              ? 1
+              : 4
+            : row.country === "PY"
+              ? 1
+              : 3,
       salesOverridden: true,
     },
   });
@@ -116,7 +141,8 @@ try {
     },
   ]);
   await context.addInitScript(
-    ({ user, list, ids, today }: any) => {
+    ({ user, list, ids, today, origin }: any) => {
+      if (window.location.origin !== origin) return;
       const location = JSON.stringify({
         specialId: list,
         kind: "TOTALS",
@@ -136,14 +162,20 @@ try {
           JSON.stringify(value),
         );
     },
-    { user: owner.id, list: totals.id, ids: tables.map((t) => t.id), today },
+    {
+      user: owner.id,
+      list: totals.id,
+      ids: tables.map((t) => t.id),
+      today,
+      origin: new URL(base).origin,
+    },
   );
   page = await context.newPage();
   const errors: string[] = [],
     writes: string[] = [],
     requests: string[] = [];
   page.on("pageerror", (e: Error) => errors.push(e.message));
-  page.on("request", (r: any) => {
+  context.on("request", (r: any) => {
     if (r.method() !== "GET") writes.push(r.url());
     if (r.url().includes("/effectiveness/totals?")) requests.push(r.url());
   });
@@ -170,7 +202,7 @@ try {
     });
   }
   let dialog = await openSync("Honduras", 0);
-  await page.screenshot({path:path.join(artifacts,"seleccionar-hoja.png")});
+  await page.screenshot({ path: path.join(artifacts, "seleccionar-hoja.png") });
   await dialog
     .getByRole("combobox", { name: "Hoja de origen del país" })
     .selectOption(tables[1].id);
@@ -233,7 +265,9 @@ try {
   dialog = page.getByRole("dialog", {
     name: "Confirmar eliminación de bloque de Totales",
   });
-  await page.screenshot({path:path.join(artifacts,"confirmar-eliminacion.png")});
+  await page.screenshot({
+    path: path.join(artifacts, "confirmar-eliminacion.png"),
+  });
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
   assert.equal(await value(0, "MX").count(), 1);
   await remove.click();
@@ -253,7 +287,7 @@ try {
     await db.metaEffectivenessRow.count({
       where: { id: { in: rows.map((r) => r.id) } },
     }),
-    4,
+    5,
   );
   const originalHistory = await db.metaEffectivenessTotalDay.findUniqueOrThrow({
     where: {
@@ -267,26 +301,109 @@ try {
     },
   });
   assert.equal((originalHistory.values as any).historicalSales, 1);
+  const salesRows = await db.metaEffectivenessDay.findMany({
+    where: {
+      rowId: { in: rows.filter((r) => r.country === "PY").map((r) => r.id) },
+      day: today,
+    },
+  });
   assert.equal(
-    (
-      await db.metaEffectivenessDay.findFirstOrThrow({
-        where: { rowId: rows.find((r) => r.country === "PY")!.id, day: today },
-      })
-    ).sales,
+    salesRows.reduce((n, r) => n + (r.sales ?? 0), 0),
     3,
   );
-  await page.setViewportSize({width:390,height:844});
-  dialog = await openSync("México",0);
-  const bounds=await dialog.boundingBox();
-  assert(bounds && bounds.x>=0 && bounds.x+bounds.width<=390 && bounds.height<=844,"Mobile dialog remains inside viewport");
-  await page.screenshot({path:path.join(artifacts,"sincronizar-movil.png")});
-  await page.keyboard.press("Escape"); await dialog.waitFor({state:"hidden"});
+  assert.equal(
+    (
+      await db.metaEffectivenessRow.findFirstOrThrow({
+        where: { aliasId: unassigned.id },
+      })
+    ).displayCurrency,
+    "",
+  );
+  // Context-menu links open exact sheets without replacing the original tab's location.
+  for (const [name, id, kind] of [
+    [tables[2].name, tables[2].id, "TABLE"],
+    [totals.name, totals.id, "TOTALS"],
+  ]) {
+    await page
+      .getByRole("tab", { name, exact: true })
+      .click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Opciones de tabla" });
+    await menu.waitFor();
+    const link = menu.getByRole("menuitem", {
+      name: "Abrir en una nueva pestaña",
+      exact: true,
+    });
+    assert.match(
+      await link.getAttribute("href"),
+      new RegExp(`workbookSheet=${id}`),
+    );
+    await page.keyboard.press("End");
+    await page.keyboard.press("Home");
+    assert(
+      await link.evaluate((el: HTMLElement) => el === document.activeElement),
+    );
+    if (kind === "TABLE")
+      await page.screenshot({
+        path: path.join(artifacts, "abrir-nueva-pestana.png"),
+      });
+    const opened = context.waitForEvent("page");
+    await page.keyboard.press("Enter");
+    const child = await opened;
+    child.on("pageerror", (e: Error) => errors.push(e.message));
+    await child.waitForLoadState("networkidle");
+    assert.equal(new URL(child.url()).searchParams.get("workbookKind"), kind);
+    assert.equal(await child.evaluate(() => window.opener), null);
+    try {
+      if (kind === "TABLE")
+        await child
+          .locator(`button[data-sheet-id="${id}"][aria-selected="true"]`)
+          .waitFor();
+      else
+        await child
+          .getByRole("tab", { name, exact: true, selected: true })
+          .waitFor();
+    } catch (e) {
+      await child.screenshot({
+        path: path.join(artifacts, "nueva-pestana-fallo.png"),
+      });
+      console.error(
+        "New tab content:",
+        (await child.locator("body").innerText()).slice(0, 1800),
+      );
+      throw e;
+    }
+    assert.equal(
+      await page
+        .getByRole("tab", { name: totals.name, exact: true })
+        .getAttribute("aria-selected"),
+      "true",
+    );
+    await child.close();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  dialog = await openSync("México", 0);
+  const bounds = await dialog.boundingBox();
+  assert(
+    bounds &&
+      bounds.x >= 0 &&
+      bounds.x + bounds.width <= 390 &&
+      bounds.height <= 844,
+    "Mobile dialog remains inside viewport",
+  );
+  await page.screenshot({
+    path: path.join(artifacts, "sincronizar-movil.png"),
+  });
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
       artifacts,
       realSessionApiDatabase: true,
+      yesterday: today,
+      unassignedCurrencyCounted: true,
+      newTabsExactAndIndependent: true,
       paraguayBefore: 1,
       paraguayAfter: 3,
       hondurasExactSource: true,

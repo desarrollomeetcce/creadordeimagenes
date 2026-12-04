@@ -82,6 +82,7 @@ export async function readTotalsRange(
         old = groups.get(key);
       groups.set(key, {
         ...group,
+        unassignedCurrencyRows: Math.max(old?.unassignedCurrencyRows ?? 0, group.unassignedCurrencyRows ?? 0),
         hasData: !old
           ? group.hasData
           : old.hasData === true || group.hasData === true

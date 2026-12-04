@@ -1,3 +1,11 @@
+## 04/12/2026 · Nueva pestaña y filas de ventas sin moneda
+
+Menú contextual de hojas añade enlace nativo seguro para abrir el ID/tipo exacto en otra pestaña, con restauración tras validar catálogo autorizado y prioridad sobre la ubicación guardada. Soporta financieras/Totales/Inventario/Asesores y conserva la ventana original, teclado y condiciones de acceso previas del menú.
+
+Se reproduce exclusión de V por moneda vacía aun después de sincronizar: fila PEN1 + fila sin moneda2 para un mismo país/día. Sus cantidades pasan al bloque predeterminado o al único bloque explícito del país cuando no hay predeterminado; monedas explícitas distintas no se juntan, ni se asigna moneda al dinero desconocido. Importes/tasas pendientes y registros originales conservados. Metadato y tooltip indican filas sin moneda. Sin migraciones/dependencias/Graph/IA ni nuevas consultas por fila.
+
+408 unitarias y28 de integración Totales/importación/permisos pasan, más tipos/build y Chromium producción local con sesión/API/DB: día03/12con1+2→3, TABLE/TOTALS en pestañas seguras e independientes, cero errores/escrituras HTTP. El caso se verifica en QA sintética y no acredita haber leído los registros productivos de Paraguay. Ver docs/TOTAL_COUNTRY_BLOCKS.md.
+
 ## 04/12/2026 · Totales: sincronizar país y quitar bloque completo
 
 Bloques identifican hoja/país/moneda. Sincronizar permite elegir una hoja autorizada, lee su período completo, requiere el país exacto y conserva cada moneda. La preferencia personal limita ese país a la fuente elegida y transmite prioridad de V de hoja al detalle/refresco/F5. Snapshot1 frente a suma actual3 produce3 tras sincronizar; histórico se conserva como respaldo. Se mantiene la semántica histórica anterior en países sin elección explícita, incluidos totales válidos sin desglose. Ningún vínculo o registro Meta se reasigna.

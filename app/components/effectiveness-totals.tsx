@@ -987,11 +987,12 @@ export function EffectivenessTotals({
                           country: block.country,
                           currency: block.currency,
                         },
-                        cell = t.groups.find(
+                        sourceGroup = t.groups.find(
                           (x) =>
                             x.country === g.country &&
                             x.currency === g.currency,
-                        )?.days[day];
+                        ),
+                        cell = sourceGroup?.days[day];
                       const amount =
                         mode === "automatic"
                           ? (cell?.metaSums?.spend?.value ?? null)
@@ -1083,8 +1084,9 @@ export function EffectivenessTotals({
                             >
                               {m.sum ? (
                                 <span
-                                  title={
-                                    cell?.historicalSales && m.key === "sales"
+                                  title={m.key === "sales" && sourceGroup?.unassignedCurrencyRows
+                                    ? `${sourceGroup.unassignedCurrencyRows} filas sin moneda configurada: sus ventas se incluyen en el bloque de presentación de la hoja; los importes sin moneda o tasa siguen pendientes.`
+                                    : cell?.historicalSales && m.key === "sales"
                                       ? "Total histórico importado por país y día; independiente del desglose por diplomado."
                                       : sum
                                         ? `${sum.known}/${sum.expected} inventario con dato; ${sum.na} N.A.${sum.pending ? " Falta conversión." : ""}`

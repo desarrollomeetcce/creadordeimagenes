@@ -31,6 +31,7 @@ export type TotalSheet = {
     country: string;
     currency: string;
     hasData?: boolean;
+    unassignedCurrencyRows?: number;
     days: Record<string, TotalDay>;
   }[];
 };

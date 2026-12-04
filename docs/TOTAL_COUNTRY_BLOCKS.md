@@ -1,3 +1,13 @@
+## 04/12/2026 · Seguimiento de ventas omitidas y acceso en otra pestaña
+
+Se reprodujo un faltante aun después de sincronizar:1venta en una fila PEN y2ventas en otra fila del mismo país/día cuya moneda de presentación está vacía. La fuente muestra ambas filas, pero Totales creaba un bloque sin moneda y el filtro PEN dejaba fuera las2ventas.
+
+Las cantidades sin moneda se incluyen ahora en el bloque predeterminado de la hoja. Si la hoja no tiene moneda predeterminada, se usa la única moneda explícita existente en ese mismo país; varias monedas sin predeterminado conservan la ambigüedad. No se juntan monedas explícitas ni se modifica la moneda almacenada. El dinero sin moneda/tasa sigue pendiente. Un metadato por grupo y tooltip de V permiten identificar filas sin moneda; al combinar períodos paginados se conserva el máximo de filas, no se suman copias.
+
+La prueba de navegador usa ayer en Lima con1+2ventas, fuente histórica1 y sincronización al total3, F5 y actualización. Es un caso de código comprobado con datos sintéticos; no confirma la configuración ni todos los registros de Paraguay del usuario.
+
+El menú contextual de las pestañas incorpora «Abrir en una nueva pestaña». El enlace guarda el ID real y tipo de hoja en la URL; la ventana nueva valida catálogo y permisos y abre esa hoja, con prioridad sobre la ubicación que tenía guardada. La original conserva su ubicación. Enlaces nativos seguros, teclado y menú ajustado al espacio; sin mutaciones financieras o Meta.
+
 ## 04/12/2026 · Fuente por país, sincronización y eliminación de bloques
 
 Cada bloque identifica país, moneda y nombre de hoja de origen. Si hay dos bloques Honduras de hojas distintas, ya se pueden distinguir; no se deduce el país por el nombre ni se reasignan datos de Meta.

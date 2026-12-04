@@ -73,7 +73,22 @@ export async function effectivenessTotals(
     if (!groups.has(key)) groups.set(key, { country, currency, rows: [] });
     return groups.get(key)!;
   };
-  for (const r of sheet.rows) group(r.country, r.currency).rows.push(r);
+  // Keep unassigned unitless counts in the declared presentation block, or
+  // the country's sole explicit presentation currency. Unknown money stays pending.
+  const countryCurrencies = new Map<string, Set<string>>();
+  for (const r of sheet.rows) {
+    if (!countryCurrencies.has(r.country))
+      countryCurrencies.set(r.country, new Set());
+    if (r.currency) countryCurrencies.get(r.country)!.add(r.currency);
+  }
+  for (const r of sheet.rows) {
+    const units = countryCurrencies.get(r.country)!;
+    const presentation =
+      r.currency ||
+      sheet.table.defaultCurrency ||
+      (units.size === 1 ? [...units][0] : "");
+    group(r.country, presentation).rows.push(r);
+  }
   for (const r of stored) group(r.country, r.currency);
   for (const r of [...manualBase, ...advisorBase])
     if (![...groups.values()].some((g) => g.country === r.country))
@@ -93,6 +108,7 @@ export async function effectivenessTotals(
     groups: [...groups.values()].map((g) => ({
       country: g.country,
       currency: g.currency,
+      unassignedCurrencyRows: g.rows.filter((r) => !r.currency).length,
       hasData:
         g.rows.some((r) =>
           Object.values(r.days).some(

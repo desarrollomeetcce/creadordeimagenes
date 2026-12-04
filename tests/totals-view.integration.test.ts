@@ -130,6 +130,129 @@ test("Totales: bloques vacíos sin perder B/BM, ceros o N.A. ni cambiar los dato
       });
     }
     await t.test(
+      "Whole country sales include unassigned presentation currency while explicit foreign currencies and pending money remain separate",
+      async () => {
+        const extra = await db.metaAlias.create({
+          data: {
+            tableId: tables[0].id,
+            inventorySheetId: lists[0].id,
+            name: "Sin moneda " + tag,
+          },
+        });
+        const row = await db.metaEffectivenessRow.create({
+          data: {
+            aliasId: extra.id,
+            country: "AR",
+            currency: "",
+            displayCurrency: "",
+            days: {
+              create: {
+                day: "2026-10-20",
+                sales: 2,
+                salesOverridden: true,
+                annotations: { spend: { value: 11 } },
+              },
+            },
+          },
+        });
+        const first = await db.metaEffectivenessRow.findFirstOrThrow({
+          where: { aliasId: aliases[0].id, country: "AR", currency: "" },
+        });
+        const old = await db.metaEffectivenessDay.findUniqueOrThrow({
+          where: { rowId_day: { rowId: first.id, day: "2026-10-20" } },
+        });
+        try {
+          await db.metaEffectivenessDay.update({
+            where: { rowId_day: { rowId: first.id, day: "2026-10-20" } },
+            data: { sales: 1 },
+          });
+          const data = await effectivenessTotals(
+            u,
+            tables[0].id,
+            "2026-10-20",
+            "2026-10-20",
+            lists[1].id,
+            ["AR"],
+          );
+          const pen = data.groups.find(
+            (g) => g.country === "AR" && g.currency === "PEN",
+          )!;
+          assert.equal(pen.days["2026-10-20"].sums.sales.value, 3);
+          assert.equal(pen.unassignedCurrencyRows, 1);
+          assert.equal(pen.days["2026-10-20"].sums.spend.value, null);
+          assert(pen.days["2026-10-20"].sums.spend.pending);
+          assert(
+            !data.groups.some((g) => g.country === "AR" && g.currency === ""),
+          );
+          assert.equal(
+            (
+              await db.metaEffectivenessRow.findUniqueOrThrow({
+                where: { id: row.id },
+              })
+            ).displayCurrency,
+            "",
+          );
+          await db.metaAliasTable.update({
+            where: { id: tables[0].id },
+            data: { defaultCurrency: "" },
+          });
+          const noDefault = await effectivenessTotals(
+            u,
+            tables[0].id,
+            "2026-10-20",
+            "2026-10-20",
+            lists[1].id,
+            ["AR"],
+          );
+          assert.equal(
+            noDefault.groups.find(
+              (g) => g.country === "AR" && g.currency === "PEN",
+            )!.days["2026-10-20"].sums.sales.value,
+            3,
+          );
+          await db.metaAliasTable.update({
+            where: { id: tables[0].id },
+            data: { defaultCurrency: "PEN" },
+          });
+          await db.metaEffectivenessRow.update({
+            where: { id: row.id },
+            data: { displayCurrency: "USD" },
+          });
+          const distinct = await effectivenessTotals(
+            u,
+            tables[0].id,
+            "2026-10-20",
+            "2026-10-20",
+            lists[1].id,
+            ["AR"],
+          );
+          assert.equal(
+            distinct.groups.find(
+              (g) => g.country === "AR" && g.currency === "PEN",
+            )!.days["2026-10-20"].sums.sales.value,
+            1,
+          );
+          assert.equal(
+            distinct.groups.find(
+              (g) => g.country === "AR" && g.currency === "USD",
+            )!.days["2026-10-20"].sums.sales.value,
+            2,
+          );
+        } finally {
+          await db.metaAliasTable.update({
+            where: { id: tables[0].id },
+            data: { defaultCurrency: "PEN" },
+          });
+          await db.metaEffectivenessDay.update({
+            where: { rowId_day: { rowId: first.id, day: "2026-10-20" } },
+            data: { sales: old.sales },
+          });
+          await db.metaEffectivenessRow.delete({ where: { id: row.id } });
+          await db.metaAlias.delete({ where: { id: extra.id } });
+        }
+      },
+    );
+    await t.test(
       "Totales uses current whole-sheet sales instead of a stale historical count, retaining history as fallback",
       async () => {
         const row = await db.metaEffectivenessRow.findFirstOrThrow({

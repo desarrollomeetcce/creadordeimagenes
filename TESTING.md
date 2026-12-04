@@ -1,3 +1,10 @@
+## 04/12/2026 · Pestañas independientes y ventas sin moneda
+
+- `npm test`:408/408 (`/tmp/tab-paraguay-unit.log`). Nuevo test de enlaces de hoja cubre los cuatro tipos, destino de módulo, ID exacto y rechazo de ID/tipo inválido.
+- PostgreSQL17 local con base library_organization_test: Totales/importación/permisos28/28 (`/tmp/tab-paraguay-integration-final.log`). V1PEN+V2sin moneda aparece3 en bloque de presentación, incluso con moneda predeterminada vacía y moneda única del país; importes desconocidos siguen pendientes y datos físicos sin cambios. Pasar la segunda fila a USD vuelve a separar1PEN/2USD. Preserva importaciones sin desglose, ceros/N.A., fuentes/cobertura/CAC y autorización.
+- Chromium producción localhost3196 con sesión/API/DB reales sintéticas: `/tmp/tab-paraguay-browser-final.log`, capturas `/tmp/totals-country-sync-nZSjUY` inspeccionadas. Día03/12Lima, una fila PEN1+otra sin moneda2, histórico1→3 tras sincronizar, fuente ajena rechazada, F5/actualización/cancelar/eliminar/restaurar/móvil conservados. Menú por teclado Home/End/Enter abre ventanas TABLE yTOTALS exactas con opener=null y conserva Totales original. Cero errores de página/escrituras HTTP; sin llamadas Meta/IA reales. Los primeros intentos comparaban la etiqueta de tabla sin su contador dinámico: se valida ID/aria-selected. Bootstrap de fixtures omite documentos about:blank antes de usar almacenamiento; no se ocultan errores del producto.
+- Tipos/build de producción correctos (`/tmp/tab-paraguay-types-final.log`, `/tmp/tab-paraguay-build-final.log`). Sin dependencias o migraciones nuevas. No verifica el VPS ni registros reales de Paraguay; consulta de moneda de las filas al usuario pendiente.
+
 ## 04/12/2026 · Fuentes de Totales y eliminación de bloque
 
 - Suite general407/407 (`/tmp/totals-ux-unit-all.log`); Meta221/221 (`/tmp/totals-source-unit-final.log`). Fuente exacta por país, monedas separadas, datos ajenos sin cambios, restauración de fuentes y nombres que no determinan el país. IDs/países de preferencias inválidos ignorados.
