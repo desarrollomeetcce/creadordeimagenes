@@ -4,7 +4,10 @@ import { CacStateBadge } from "./cac-state-badge";
 import { useSheetTextFit } from "./use-sheet-text-fit";
 import { subscribeAdvisorSalesChanged } from "./advisor-sales-events";
 import { useSheetWidths } from "./use-sheet-widths";
-import { totalSourceBlocks } from "../../lib/meta-ads/total-source-blocks";
+import { TotalsBlockRemoval } from "./totals-block-removal";
+import { TotalsCountrySync } from "./totals-country-sync";
+import { totalCountrySources, bindTotalCountrySource } from "../../lib/meta-ads/total-country-sources";
+import { totalSourceBlocks, totalGroupHasData } from "../../lib/meta-ads/total-source-blocks";
 import { useSheetHeights } from "./use-sheet-heights";
 import { SheetColumnResizer } from "./sheet-column-resizer";
 import { SheetSizedRow } from "./sheet-sized-row";
@@ -146,6 +149,11 @@ export function EffectivenessTotals({
     [message, setMessage] = useState(""),
     [loading, setLoading] = useState(false),
     [reload, setReload] = useState(0);
+  const [hiddenBlocks, setHiddenBlocks] = useWorkbookPreference<string[]>(listId, "hiddenCountryBlocks", []);
+  const [removeBlock, setRemoveBlock] = useState<{key:string;country:string;currency:string;source:string} | null>(null);
+  const [countryBindings, setCountryBindings] = useWorkbookPreference<string[]>(listId, "countrySources", []);
+  const [countrySync, setCountrySync] = useState<{ country: string; tableId: string; context: string } | null>(null);
+  const synchronizing = useRef(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailSelection, setDetailSelection] = useState<
     { blockKey: string; day: string } | undefined
@@ -165,6 +173,9 @@ export function EffectivenessTotals({
       ? tables.map((t) => t.id)
       : selected.filter((id) => tables.some((t) => t.id === id))
   ).join(",");
+  const bindingsRef = useRef(countryBindings);
+  bindingsRef.current = countryBindings;
+  const sourceCountries = (tableId: string, bindings = bindingsRef.current) => [...totalCountrySources(bindings)].filter(([,id]) => id === tableId).map(([code]) => code || "__none").join(",");
   const context = JSON.stringify([listId, ids, since, until]);
   const requestedContext = useRef("");
   const activeContext = useRef(context);
@@ -173,7 +184,7 @@ export function EffectivenessTotals({
     let active = true,
       inFlight = false;
     const load = async () => {
-      if (inFlight) return;
+      if (inFlight || synchronizing.current) return;
       inFlight = true;
       const version = ++seq.current;
       setLoading(true);
@@ -187,7 +198,7 @@ export function EffectivenessTotals({
                 .slice(i, i + 4)
                 .map((tableId) =>
                   readTotalsRange(
-                    { sheetId: listId, tableId, since, until },
+                    { sheetId: listId, tableId, since, until, sourceCountries: sourceCountries(tableId) },
                     () => active && version === seq.current,
                   ),
                 ),
@@ -233,8 +244,13 @@ export function EffectivenessTotals({
   }, [since, until]);
   const { visibleDays, navigation } = useReportDayPages(days, pageSize);
   const blocks = useMemo(
-    () => totalSourceBlocks(data, country, currency),
-    [data, country, currency],
+    () => {
+      const sources = totalCountrySources(countryBindings);
+      const available = new Set(data.map(t => t.tableId));
+      for (const [code,id] of sources) if (!available.has(id)) sources.delete(code);
+      return totalSourceBlocks(data, country, currency, sources).filter(b => !hiddenBlocks.includes(b.key));
+    },
+    [data, country, currency, countryBindings, hiddenBlocks],
   );
   const statisticCurrencyFormats = useMemo(
     () =>
@@ -612,11 +628,38 @@ export function EffectivenessTotals({
             Ver detalle
           </button>
           <TotalsColumnPalette tools={columnTools} />
+          {!!hiddenBlocks.length && <button type="button" onClick={() => setHiddenBlocks([])} title="Recuperar en esta vista todos los bloques quitados">Restaurar bloques ({hiddenBlocks.length})</button>}
           <button disabled={loading} onClick={() => setReload((v) => v + 1)}>
             Actualizar totales
           </button>
         </div>
       </div>
+      {removeBlock && <TotalsBlockRemoval country={removeBlock.country} currency={removeBlock.currency} source={removeBlock.source}
+        onClose={() => setRemoveBlock(null)} onRemove={() => { setHiddenBlocks(old => [...new Set([...old, removeBlock.key])]); setRemoveBlock(null); }} />}
+      {countrySync?.context === context && <TotalsCountrySync
+        key={context + countrySync.country + countrySync.tableId}
+        country={countrySync.country} tableId={countrySync.tableId} tables={tables}
+        onClose={() => setCountrySync(null)}
+        onReset={() => { setCountryBindings(old => bindTotalCountrySource(old, countrySync.country, null)); setReload(v => v + 1); setCountrySync(null); }}
+        onSync={async tableId => {
+          if (synchronizing.current || activeContext.current !== context) throw Error("La hoja o el período cambió. Abre nuevamente Sincronizar.");
+          synchronizing.current = true;
+          // Invalidate a previous full refresh; wait for local cell saves before reading.
+          ++seq.current;
+          setLoading(false);
+          try {
+            await Promise.all([...queues.current.values()]);
+            const version = ++seq.current;
+            const nextBindings = bindTotalCountrySource(countryBindings, countrySync.country, tableId);
+            const fresh = await readTotalsRange({sheetId:listId, tableId, since, until, sourceCountries: sourceCountries(tableId, nextBindings)}, () => activeContext.current === context && version === seq.current);
+            if (activeContext.current !== context || version !== seq.current) throw Error("La consulta cambió. Vuelve a sincronizar.");
+            if (!fresh.groups.some(g => g.country === countrySync.country && totalGroupHasData(g))) throw Error("Esta hoja no contiene registros de " + countryName(countrySync.country) + ". Elige la hoja correcta.");
+            setData(old => old.some(t => t.tableId === tableId) ? old.map(t => t.tableId === tableId ? fresh : t) : [...old, fresh]);
+            setCountryBindings(old => bindTotalCountrySource(old, countrySync.country, tableId));
+            setSelected(old => old === null || old.includes(tableId) ? old : [...old,tableId]);
+            setMessage("");
+          } finally { synchronizing.current = false; }
+        }} />}
       {baseEditor && (
         <ManualBaseEditor
           metric={baseEditor.metric}
@@ -757,6 +800,12 @@ export function EffectivenessTotals({
                         >
                           Ver detalle
                         </button>
+                        <small className="totals-source-name" title={`Hoja de origen: ${block.table.name}`}>{block.table.name} · {block.currency || "sin moneda"}</small>
+                        <button type="button" className="totals-source-detail" disabled={loading || synchronizing.current}
+                          aria-label={`Sincronizar ${countryName(block.country)} desde ${block.table.name}, ${block.currency || "sin moneda"}`}
+                          onClick={() => setCountrySync({country:block.country,tableId:block.table.tableId,context})}>↻ Sincronizar</button>
+                        <button type="button" className="totals-source-detail" aria-label={`Eliminar bloque de ${countryName(block.country)}, ${block.currency || "sin moneda"}, hoja ${block.table.name}`}
+                          onClick={() => setRemoveBlock({key:block.key,country:block.country,currency:block.currency,source:block.table.name})}>Eliminar</button>
                         {index === blocks.length - 1 &&
                           selected !== null &&
                           tables.some(

@@ -1366,6 +1366,7 @@ export async function metaRoutes(
         tableId: z.string().min(1).max(100),
         since: z.string().date(),
         until: z.string().date(),
+        sourceCountries: z.string().max(600).refine(v => v === "" || v.split(",").every(c => c === "__none" || isCountryCode(c)), "País de origen inválido.").optional(),
       })
       .strict()
       .parse(Object.fromEntries(req.nextUrl.searchParams));
@@ -1377,7 +1378,7 @@ export async function metaRoutes(
     return send(
       await (
         await import("./effectiveness-totals")
-      ).effectivenessTotals(actor, q.tableId, q.since, q.until, q.sheetId),
+      ).effectivenessTotals(actor, q.tableId, q.since, q.until, q.sheetId, (q.sourceCountries ?? "").split(",").filter(Boolean).map(c => c === "__none" ? "" : c)),
     );
   }
   if (path === "effectiveness/totals" && method === "PATCH") {

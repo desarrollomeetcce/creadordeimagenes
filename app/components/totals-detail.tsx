@@ -118,7 +118,8 @@ export function TotalsDetail({
   const block =
     availableBlocks.find((b) => b.key === blockKey) ?? availableBlocks[0];
   const tableId = block?.table.tableId ?? "";
-  const rangeQuery = JSON.stringify([totalsSheetId, tableId, since, until]);
+  const sourceCountries = (block?.table.sourceCountries ?? []).map(c => c || "__none").join(",");
+  const rangeQuery = JSON.stringify([totalsSheetId, tableId, since, until, sourceCountries]);
   useEffect(() => {
     if (
       !tableId ||
@@ -137,7 +138,7 @@ export function TotalsDetail({
       inFlight = true;
       try {
         const data = await readTotalsRange(
-          { sheetId: totalsSheetId, tableId, since, until },
+          { sheetId: totalsSheetId, tableId, since, until, sourceCountries },
           () => active,
         );
         if (active) {

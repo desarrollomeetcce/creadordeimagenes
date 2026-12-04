@@ -36,7 +36,12 @@ export function totalSourceBlocks<
       days?: Record<string, DayData>;
     }[];
   },
->(tables: T[], country = "", currency = "") {
+>(
+  tables: T[],
+  country = "",
+  currency = "",
+  countrySources: ReadonlyMap<string, string> = new Map(),
+) {
   const nameKey = (name: string) =>
     name
       .normalize("NFD")
@@ -49,6 +54,19 @@ export function totalSourceBlocks<
       .map((t) => nameKey(t.name!)),
   );
   return tables.flatMap((table) => {
+    const originalGroups = table.groups;
+    const sourceForFilter = countrySources.get(
+      country === "__none" ? "" : country,
+    );
+    if (country && sourceForFilter && sourceForFilter !== table.tableId)
+      return [];
+    const scopedGroups = table.groups.filter(
+      (g) =>
+        !countrySources.has(g.country) ||
+        countrySources.get(g.country) === table.tableId,
+    );
+    if (originalGroups.length && !scopedGroups.length) return [];
+    table = { ...table, groups: scopedGroups };
     if (
       !country &&
       table.name &&
@@ -67,7 +85,10 @@ export function totalSourceBlocks<
       (g) =>
         // Explicit country filters keep editable templates. In Todos, do not
         // place confirmed empty countries under a populated source's heading.
-        (country || !hasPopulatedCountry || g.hasData !== false || totalGroupHasData(g)) &&
+        (country ||
+          !hasPopulatedCountry ||
+          g.hasData !== false ||
+          totalGroupHasData(g)) &&
         (country || g.country || !hasCountryData || totalGroupHasData(g)),
     );
     const pairs = new Map(

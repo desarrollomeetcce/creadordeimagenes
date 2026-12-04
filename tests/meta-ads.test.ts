@@ -6691,3 +6691,5 @@ test("daily totals merge visible country amounts and preserve missing conversion
 });
 
 import "./campaign-total-sales.test";
+
+import "./total-country-sources.test";

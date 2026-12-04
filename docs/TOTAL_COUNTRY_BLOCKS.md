@@ -1,3 +1,17 @@
+## 04/12/2026 · Fuente por país, sincronización y eliminación de bloques
+
+Cada bloque identifica país, moneda y nombre de hoja de origen. Si hay dos bloques Honduras de hojas distintas, ya se pueden distinguir; no se deduce el país por el nombre ni se reasignan datos de Meta.
+
+«Sincronizar» abre un selector de hojas autorizadas. Lee la hoja completa del período con el lector paginado existente y usa únicamente su país exacto para el bloque; conserva sus diferentes monedas. Rechaza una hoja que no contenga ese país. La elección se guarda como preferencia del usuario y pestaña de Totales, mediante país→ID real de hoja. Las demás fuentes y países siguen iguales. Se puede restablecer «Mostrar todas las fuentes de este país». Una fuente retirada o no cargada no oculta por sí sola los demás países.
+
+La lectura sincronizada prioriza V actual de la hoja para ese país: si un snapshot histórico dice1 y los diplomados suman3, muestra3 y recalcula efectividad/CAC/estado con las mismas fórmulas diarias. Se conserva el snapshot; si no hay V de hoja se usa como respaldo.0 y N.A. explícitos no se reemplazan. Sin elección explícita, la política histórica previa permanece, porque algunas importaciones contienen ventas totales válidas que no están desglosadas por diplomado o vendedor. La opción de lectura `sourceCountries` valida ISO exactos y conserva permisos/contexto; no escribe nada. La política se transmite al detalle y al cambiar período/actualizar/F5.
+
+«Eliminar» junto al bloque pide confirmación con país/moneda/hoja y quita todo su grupo de columnas de la vista personal. Cancelar no cambia nada. «Restaurar bloques» recupera los quitados. No borra hoja de origen, cifras, importaciones, inventario ni vínculos Meta. Las preferencias son por usuario/lista y no configuran otras personas.
+
+Una sincronización de una hoja ya visible solo renueva esa hoja, espera guardados locales e invalida lecturas antiguas; no consulta por celda/diplomado ni dispara Graph, IA o sincronización remota Meta. El refresco30s existente conserva las fuentes elegidas. Los bloques eliminados no entran en la suma de los filtros visibles. Sin migraciones ni dependencias nuevas.
+
+QA:407 pruebas generales,27 de integración de Totales/importaciones/permisos, tipos/build y navegador de producción con sesión/API/PostgreSQL sintéticos reales. Caso Paraguay1histórico→3fuente, Honduras de origen correcto, México intacto, rechazo de fuente sin país, F5/actualización, cancelar/eliminar/restaurar. Sin escrituras HTTP ni Meta/IA reales. No acredita datos o despliegue productivos.
+
 # Países en Totales de Ventas
 
 El encabezado Argentina corresponde a una hoja fuente. Su informe podía incluir también grupos configurados de México y Paraguay sin ningún dato. La vista Todos mostraba esos grupos vacíos junto a AR, haciendo parecer que pertenecían a Argentina.

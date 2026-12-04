@@ -130,6 +130,104 @@ test("Totales: bloques vacíos sin perder B/BM, ceros o N.A. ni cambiar los dato
       });
     }
     await t.test(
+      "Totales uses current whole-sheet sales instead of a stale historical count, retaining history as fallback",
+      async () => {
+        const row = await db.metaEffectivenessRow.findFirstOrThrow({
+          where: { aliasId: aliases[0].id, country: "AR", currency: "" },
+        });
+        await db.metaEffectivenessDay.create({
+          data: {
+            rowId: row.id,
+            day: "2026-11-01",
+            sales: 3,
+            salesOverridden: true,
+          },
+        });
+        await db.metaEffectivenessTotalDay.createMany({
+          data: ["2026-11-01", "2026-11-02"].map((day) => ({
+            sheetId: lists[1].id,
+            tableId: tables[0].id,
+            country: "AR",
+            currency: "PEN",
+            day,
+            values: { historicalSales: 1, historicalSalesImport: "synthetic" },
+          })),
+        });
+        const data = await effectivenessTotals(
+          u,
+          tables[0].id,
+          "2026-11-01",
+          "2026-11-02",
+          lists[1].id,
+          ["AR"],
+        );
+        const group = data.groups.find(
+          (g) => g.country === "AR" && g.currency === "PEN",
+        )!;
+        assert.equal(group.days["2026-11-01"].sums.sales.value, 3);
+        assert.equal(group.days["2026-11-01"].historicalSales, false);
+        assert.equal(group.days["2026-11-02"].sums.sales.value, 1);
+        assert.equal(group.days["2026-11-02"].historicalSales, true);
+        const imported = await db.metaEffectivenessTotalDay.findFirstOrThrow({
+          where: {
+            sheetId: lists[1].id,
+            tableId: tables[0].id,
+            day: "2026-11-01",
+          },
+        });
+        assert.equal((imported.values as any).historicalSales, 1);
+        await db.metaEffectivenessDay.update({
+          where: { rowId_day: { rowId: row.id, day: "2026-11-01" } },
+          data: { sales: 0 },
+        });
+        const zero = await effectivenessTotals(
+          u,
+          tables[0].id,
+          "2026-11-01",
+          "2026-11-01",
+          lists[1].id,
+          ["AR"],
+        );
+        assert.equal(
+          zero.groups.find((g) => g.country === "AR")!.days["2026-11-01"].sums
+            .sales.value,
+          0,
+        );
+        await db.metaEffectivenessDay.update({
+          where: { rowId_day: { rowId: row.id, day: "2026-11-01" } },
+          data: { annotations: { sales: { value: "NA" } } },
+        });
+        const na = await effectivenessTotals(
+          u,
+          tables[0].id,
+          "2026-11-01",
+          "2026-11-01",
+          lists[1].id,
+          ["AR"],
+        );
+        assert.equal(
+          na.groups.find((g) => g.country === "AR")!.days["2026-11-01"].sums
+            .sales.value,
+          null,
+        );
+        assert.equal(
+          na.groups.find((g) => g.country === "AR")!.days["2026-11-01"]
+            .historicalSales,
+          false,
+        );
+        await db.metaEffectivenessDay.deleteMany({
+          where: { rowId: row.id, day: "2026-11-01" },
+        });
+        await db.metaEffectivenessTotalDay.deleteMany({
+          where: {
+            sheetId: lists[1].id,
+            tableId: tables[0].id,
+            day: { in: ["2026-11-01", "2026-11-02"] },
+          },
+        });
+      },
+    );
+    await t.test(
       "Argentina y Guatemala muestran un bloque con datos; no se elimina la fila original",
       async () => {
         for (const table of tables) {
@@ -172,22 +270,82 @@ test("Totales: bloques vacíos sin perder B/BM, ceros o N.A. ni cambiar los dato
         assert.equal(g.days["2026-10-20"].sums.sales.value, 0);
       },
     );
-    await t.test("Estadísticas diarias evalúan país/fecha con GM manual separado del gasto Meta", async()=>{
-      const entry=await db.metaEffectivenessTotalDay.create({data:{sheetId:lists[1].id,tableId:tables[0].id,country:"AR",currency:"PEN",day:"2026-10-20",values:{totalSpend:70}}});
-      try {const data=await effectivenessTotals(u,tables[0].id,"2026-10-20","2026-10-20",lists[1].id);const d=data.groups.find(g=>g.country==="AR")!.days["2026-10-20"];assert.equal(d.dailyStatistics.manual.status,"CRITICAL");assert.equal(d.dailyStatistics.manual.cac,null);assert.equal(d.dailyStatistics.automatic.status,"TESTING");assert.equal(d.dailyStatistics.automatic.cac,null);}finally{await db.metaEffectivenessTotalDay.deleteMany({where:{sheetId:entry.sheetId,tableId:entry.tableId,country:entry.country,currency:entry.currency,day:entry.day}});}
-    });
-    await t.test("CAC original de Meta permanece separado de ajustes manuales de gasto", async () => {
-      const row = await db.metaEffectivenessRow.findFirstOrThrow({where:{aliasId:aliases[0].id,country:"AR"}});
-      const cell = await db.metaEffectivenessDay.findUniqueOrThrow({where:{rowId_day:{rowId:row.id,day:"2026-10-20"}}});
-      try {
-        await db.metaEffectivenessDay.update({where:{rowId_day:{rowId:cell.rowId,day:cell.day}},data:{annotations:{spend:{value:999,currency:"PEN"}}}});
-        const data = await effectivenessTotals(u,tables[0].id,"2026-10-20","2026-10-20",lists[1].id);
-        const day = data.groups.find(g=>g.country==="AR")!.days["2026-10-20"];
-        assert.equal(day.sums.spend.value,999);
-        assert.equal(day.metaSums.spend.value,15);
-        assert.equal(day.metaSums.base.value,10);
-      } finally {await db.metaEffectivenessDay.update({where:{rowId_day:{rowId:cell.rowId,day:cell.day}},data:{annotations:cell.annotations as any}});}
-    });
+    await t.test(
+      "Estadísticas diarias evalúan país/fecha con GM manual separado del gasto Meta",
+      async () => {
+        const entry = await db.metaEffectivenessTotalDay.create({
+          data: {
+            sheetId: lists[1].id,
+            tableId: tables[0].id,
+            country: "AR",
+            currency: "PEN",
+            day: "2026-10-20",
+            values: { totalSpend: 70 },
+          },
+        });
+        try {
+          const data = await effectivenessTotals(
+            u,
+            tables[0].id,
+            "2026-10-20",
+            "2026-10-20",
+            lists[1].id,
+          );
+          const d = data.groups.find((g) => g.country === "AR")!.days[
+            "2026-10-20"
+          ];
+          assert.equal(d.dailyStatistics.manual.status, "CRITICAL");
+          assert.equal(d.dailyStatistics.manual.cac, null);
+          assert.equal(d.dailyStatistics.automatic.status, "TESTING");
+          assert.equal(d.dailyStatistics.automatic.cac, null);
+        } finally {
+          await db.metaEffectivenessTotalDay.deleteMany({
+            where: {
+              sheetId: entry.sheetId,
+              tableId: entry.tableId,
+              country: entry.country,
+              currency: entry.currency,
+              day: entry.day,
+            },
+          });
+        }
+      },
+    );
+    await t.test(
+      "CAC original de Meta permanece separado de ajustes manuales de gasto",
+      async () => {
+        const row = await db.metaEffectivenessRow.findFirstOrThrow({
+          where: { aliasId: aliases[0].id, country: "AR" },
+        });
+        const cell = await db.metaEffectivenessDay.findUniqueOrThrow({
+          where: { rowId_day: { rowId: row.id, day: "2026-10-20" } },
+        });
+        try {
+          await db.metaEffectivenessDay.update({
+            where: { rowId_day: { rowId: cell.rowId, day: cell.day } },
+            data: { annotations: { spend: { value: 999, currency: "PEN" } } },
+          });
+          const data = await effectivenessTotals(
+            u,
+            tables[0].id,
+            "2026-10-20",
+            "2026-10-20",
+            lists[1].id,
+          );
+          const day = data.groups.find((g) => g.country === "AR")!.days[
+            "2026-10-20"
+          ];
+          assert.equal(day.sums.spend.value, 999);
+          assert.equal(day.metaSums.spend.value, 15);
+          assert.equal(day.metaSums.base.value, 10);
+        } finally {
+          await db.metaEffectivenessDay.update({
+            where: { rowId_day: { rowId: cell.rowId, day: cell.day } },
+            data: { annotations: cell.annotations as any },
+          });
+        }
+      },
+    );
     await t.test(
       "Una fecha sin datos conserva solo el país conocido; Sin país explícito sigue consultable",
       async () => {

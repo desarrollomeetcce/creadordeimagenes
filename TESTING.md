@@ -1,3 +1,10 @@
+## 04/12/2026 · Fuentes de Totales y eliminación de bloque
+
+- Suite general407/407 (`/tmp/totals-ux-unit-all.log`); Meta221/221 (`/tmp/totals-source-unit-final.log`). Fuente exacta por país, monedas separadas, datos ajenos sin cambios, restauración de fuentes y nombres que no determinan el país. IDs/países de preferencias inválidos ignorados.
+- PostgreSQL17 local, base library_organization_test. Totales/importación histórica/permisos secuenciales27/27 (`/tmp/totals-ux-integration-final.log`). Sincronización explícita muestra V3 de hoja ante histórico1; sin registros conserva respaldo,0 y N.A. respetados, snapshots intactos. Regresión de importaciones con totales sin desglose conserva su política previa; no se descartan ventas válidas por priorizar automáticamente una suma parcial. Se mantienen fuentes/permisos/revocación/ceros/CAC original.
+- Tipos y build de producción correctos (`/tmp/totals-ux-types-final.log`, `/tmp/totals-ux-build-final.log`). Sin nuevas dependencias ni migraciones.
+- Chromium localhost3196: `tests/browser/totals-country-sync.ts`, sesión/API/DB reales sintéticas, sin simular Totales. Paraguay1→3 tras elegir hoja, dos Honduras se reducen al origen elegido, México intacto; fuente sin país rechazada; actualizar/F5 mantienen criterio, una lectura de hoja en la sincronización del período de un día. Confirmación/cancelación/eliminación de bloque completo y restauración; ninguna fila ni snapshot borrado, cero errores de página/escrituras HTTP. Móvil390px y Escape correctos. `/tmp/totals-ux-browser-final.log`, capturas `/tmp/totals-country-sync-y7Ekww` con selector y confirmación inspeccionados visualmente. No se valida el dominio/VPS ni datos reales de los países del usuario.
+
 ## 04/12/2026 · CAC operativo con ventas totales
 
 - Suite general405/405 (`/tmp/cac-total-all-final.log`), Meta219/219 (`/tmp/cac-total-unit-final.log`). Nuevos casos verifican Normal/Revisar/Grave/Crítico aunque haya3 vínculos al mismo total, sin duplicar V; mantiene gasto no cubierto, moneda ajena,0/null y datos provisionales.

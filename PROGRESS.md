@@ -1,3 +1,9 @@
+## 04/12/2026 · Totales: sincronizar país y quitar bloque completo
+
+Bloques identifican hoja/país/moneda. Sincronizar permite elegir una hoja autorizada, lee su período completo, requiere el país exacto y conserva cada moneda. La preferencia personal limita ese país a la fuente elegida y transmite prioridad de V de hoja al detalle/refresco/F5. Snapshot1 frente a suma actual3 produce3 tras sincronizar; histórico se conserva como respaldo. Se mantiene la semántica histórica anterior en países sin elección explícita, incluidos totales válidos sin desglose. Ningún vínculo o registro Meta se reasigna.
+
+Eliminar pide confirmación y quita el bloque completo de la vista; Cancelar y Restaurar bloques conservan datos originales.407 unitarias y27 de integración Totales/importación/permisos pasan; tipos/build y Chromium producción local con sesión/API/DB reales sintéticas verifican sincronización exacta, país ajeno rechazado, otras fuentes intactas y retiro/restauración. Sin escrituras HTTP ni Graph/IA productivos, dependencias o migraciones nuevas. Despliegue del VPS no verificado. Ver docs/TOTAL_COUNTRY_BLOCKS.md.
+
 ## 04/12/2026 · CAC sobre ventas totales
 
 Se elimina el bloqueo financiero por sharedCampaigns>1. Tabla, tarjetas, evaluación, detalle diario y selección comparativa usan gasto de las campañas mostradas / ventas totales del diplomado-país del mismo período, de todos los asesores. Es referencia operativa, no atribución individual por campaña o anuncio. La interfaz muestra ventas totales y retira el aviso de CAC bloqueado. Los resúmenes deduplican ventas y los grupos suman solo gasto seleccionado, sin exigir seleccionar cada campaña vinculada.

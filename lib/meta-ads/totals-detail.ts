@@ -22,6 +22,7 @@ export type TotalDay = {
   revision: number;
 };
 export type TotalSheet = {
+  sourceCountries?: string[];
   dailyCacRules?: import("./inventory-cac-policy").CacRules;
   tableId: string;
   name: string;

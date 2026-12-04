@@ -20,6 +20,7 @@ export async function effectivenessTotals(
   since: string,
   until: string,
   sheetId?: string,
+  sourceCountries: string[] = [],
 ) {
   ownerOnly(actor);
   sheetId ??= (
@@ -86,6 +87,7 @@ export async function effectivenessTotals(
   return {
     tableId,
     name: sheet.table.name,
+    sourceCountries,
     dailyCacRules: rules,
     missingFxDays: sheet.missingFxDays,
     groups: [...groups.values()].map((g) => ({
@@ -170,7 +172,14 @@ export async function effectivenessTotals(
           const historical = (
             entry?.values as Record<string, unknown> | undefined
           )?.historicalSales;
+          const useHistoricalSales =
+            (!sourceCountries.includes(g.country) ||
+              (sums.sales.known === 0 && sums.sales.na === 0)) &&
+            typeof historical === "number" &&
+            Number.isInteger(historical) &&
+            historical >= 0;
           if (
+            useHistoricalSales &&
             typeof historical === "number" &&
             Number.isInteger(historical) &&
             historical >= 0
@@ -184,7 +193,7 @@ export async function effectivenessTotals(
               partial: false,
             };
           const totalDay = {
-            historicalSales: typeof historical === "number",
+            historicalSales: useHistoricalSales,
             sums,
             metaSums,
             manual,
