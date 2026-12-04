@@ -289,6 +289,9 @@ export function MetaEffectiveness({
       void api(
         "meta-ads/inventory/categories?listId=" +
           encodeURIComponent(inventoryId),
+        "GET",
+        undefined,
+        { documentScope: "TAB:" + inventoryId },
       )
         .then((state) => {
           if (!cancelled) setInventoryState(state as InventoryCategoryState);

@@ -5,16 +5,16 @@ export async function financialRequest(
   path: string,
   method = "GET",
   data?: unknown,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; documentScope?: string },
 ) {
   const invalidatesGroups = invalidatesGroupDirectory(path,method);
   if(invalidatesGroups) invalidateGroupDirectories();
-  const scope =
+  const scope = options?.documentScope ?? (
     typeof document === "undefined"
       ? null
       : document
           .querySelector("[data-effectiveness-document]")
-          ?.getAttribute("data-effectiveness-document");
+          ?.getAttribute("data-effectiveness-document"));
   try {
   return await fetchJsonResponse(
     "/api/" + path.replace(/^meta-ads\//, "meta-ads/financial/"),

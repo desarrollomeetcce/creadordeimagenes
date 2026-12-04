@@ -25,3 +25,11 @@ La excepción al rechazo de escrituras de un lector de Meta se limita a los dos 
 La carga de opciones utiliza la capacidad efectiva, también en selección masiva. Al abrir se actualizan listas, tablas, catálogo y asesores; no hay consultas a IA ni Graph. Carga y error aparecen dentro del formulario, con Reintentar opciones de inventario. El guardado queda bloqueado ante carga incompleta o fallida; la API sigue siendo la autoridad ante permisos obsoletos.
 
 Validación:394 pruebas generales;44 comprobaciones en los cinco recorridos de integración de asignación, contexto, acceso de superadministrador y accesos compartidos. PostgreSQL local con datos sintéticos, sin llamadas a proveedores. TypeScript y build de producción correctos. `tests/browser/meta-inventory-admin.ts` verifica sesión real SUPERADMIN y APIs reales: permisos de lista EDIT con Meta VIEW, fallo503 simulado/reintento, selección de lista/tabla/diplomado/país/asesor/moneda y PATCH200 que conserva el estado ACTIVE. Sin errores de página y una sola escritura, la vinculación solicitada. No acredita despliegue ni modificación de permisos de cuentas productivas. Sin migraciones ni variables nuevas.
+
+## Selector de asesor: seguimiento 04/12
+
+El popover principal ignora eventos toggle originados en los selectores anidados de asesor/moneda. Abrir esos selectores no vuelve a consultar ni reinicia el borrador del formulario. Un contexto guardado cuyo país/tabla no coincide muestra error recuperable, en vez de dejar el campo cargando indefinidamente. OWNER y un editor con permisos compartidos de Meta Ads, Inventario, tabla y Asesores mantienen las capacidades existentes; no se añaden roles ni se omiten comprobaciones de servidor.
+
+`tests/browser/country-advisor-sync.ts` comprueba ambos perfiles con sesiones reales sintéticas y confirma la selección y guardado sin reinicio ni consulta adicional del catálogo. La corrección explícita de país se documenta en FINANCIAL_COUNTRY_SYNC.md.
+
+La consulta de categorías desde Ventas identifica el documento de Inventario seleccionado (`TAB:<listId>`), en lugar de enviar el ámbito de la tabla de Ventas a una ruta de otra lista. El servidor vuelve a validar el acceso vigente a esa lista; no se amplían grants ni se acepta un documento por confianza del cliente. La prueba de navegador exige también cero respuestas HTTP de error.

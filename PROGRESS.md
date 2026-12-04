@@ -1,3 +1,11 @@
+## 04/12/2026 · Corregir país de fila sin desactivar y selección de asesor
+
+La corrección de Honduras a Paraguay ahora traslada la identidad local activa/inactiva, tareas y controles de Inventario y la asociación interna de Meta Ads en la misma transacción autorizada. Conserva ventas, moneda, responsables e historiales; un estado inactivo antiguo del destino no desactiva el origen corregido. Registra la corrección para rechazar observaciones de estado atrasadas. No cambia entrega, segmentación, presupuestos ni estados publicitarios reales. Respeta 409/CAS y reutilización de destino histórico solo cuando el origen está vacío. Inventario expone el país explícitamente corregido sin renombrar hojas ni aceptar otros cruces históricos.
+
+El selector de asesor conserva su borrador al abrir selectores anidados y ofrece recuperación del contexto obsoleto. La consulta de categorías desde Ventas identifica la lista de Inventario elegida, en lugar de enviar el documento de Ventas. Capacidades OWNER y editor compartido se conservan y se revalidan en servidor; ningún rol o permiso productivo se amplía. Ver docs/FINANCIAL_COUNTRY_SYNC.md y docs/META_INVENTORY_ADMIN_ACCESS.md.
+
+408 pruebas generales y47 de integración pasan; TypeScript/build correctos. Chromium de producción local verifica OWNER y editor compartido eligiendo y guardando asesor/moneda, país HN→PY con campaña ACTIVE y ventas3 conservadas, sin errores de página/HTTP ni recargas del catálogo al abrir selectores anidados. Regresión de SUPERADMIN con MetaVIEW e InventarioEDIT también pasa. Pruebas sintéticas, sin acreditar despliegue del VPS ni reparación de filas productivas.
+
 ## 04/12/2026 · Nueva pestaña y filas de ventas sin moneda
 
 Menú contextual de hojas añade enlace nativo seguro para abrir el ID/tipo exacto en otra pestaña, con restauración tras validar catálogo autorizado y prioridad sobre la ubicación guardada. Soporta financieras/Totales/Inventario/Asesores y conserva la ventana original, teclado y condiciones de acceso previas del menú.

@@ -49,6 +49,7 @@ const id = z.string().min(1).max(100),
   name = z.string().trim().min(1).max(150);
 export type InventoryCampaignTask = "NONE" | "CREATE" | "STOP" | "FLOW" | "SYNC";
 type Control = {
+  correctedFromCountry?: string;
   pinned: boolean;
   campaignTask?: InventoryCampaignTask;
   metaOrigin?: { accountIds: string[]; campaignIds: string[] };
@@ -207,7 +208,9 @@ export async function inventoryActivationDirectory(
         [...a.effectivenessRows, ...a.effectivenessStates].map(
           (r) => r.country,
         ),
-      ).map((country) => ({
+      ).filter((country) => !isCountryCode(
+        settings.rows[rowKey(a.id, country)]?.correctedFromCountry ?? "",
+      )).map((country) => ({
         aliasId: a.id,
         tableId: a.tableId,
         tableName: table.name,
@@ -259,7 +262,7 @@ export async function inventoryActivationDirectory(
       columns: tables
         .filter((t) => visible.has(t.id))
         .flatMap((t) => {
-          const countryList = inventorySheetCountries(
+          const regularCountries = inventorySheetCountries(
             t,
             settings.countries[t.id] ?? [],
             linked
@@ -270,6 +273,12 @@ export async function inventoryActivationDirectory(
                 ),
               ),
           );
+          const explicitlyCorrected = linked.filter((a) => a.tableId === t.id)
+            .flatMap((a) => a.effectivenessRows.filter((r) => !r.hidden &&
+              isCountryCode(settings.rows[rowKey(a.id, r.country)]?.correctedFromCountry ?? ""),
+            ).map((r) => r.country));
+          const countryList = [...new Set([...regularCountries, ...explicitlyCorrected])]
+            .filter(isCountryCode);
           return countryList.length
             ? countryList.map((country) => ({
                 id: t.id + ":" + country,

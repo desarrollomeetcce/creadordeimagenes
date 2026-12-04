@@ -126,6 +126,11 @@ export function MetaAliasAction({
         setSavedContext(context);
         setDraftAdvisor(context.advisorId ?? "");
         setDraftCurrency(context.currency ?? "");
+      } else if (context && !savedIdentity.loading) {
+        setContextLoading(false);
+        setContextError(
+          "El contexto del inventario cambió. Vuelve a consultar los datos guardados.",
+        );
       }
       return;
     }
@@ -336,6 +341,7 @@ export function MetaAliasAction({
         popover="auto"
         data-expanded={expanded ? "true" : undefined}
         onToggle={(e) => {
+          if (e.target !== e.currentTarget) return;
           const next = e.newState === "open";
           setOpen(next);
           if (next) onOpen?.();

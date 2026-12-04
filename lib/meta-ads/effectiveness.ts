@@ -1,3 +1,4 @@
+import { syncFinancialCountries } from "./financial-country-sync";
 import { readCacRules, type CacRules } from "./inventory-cac-policy";
 import { isPerformanceManager, performanceManager } from "./performance-access";
 import { checkFinancialContext } from "./financial-access";
@@ -1337,6 +1338,9 @@ export async function changeEffectivenessIdentity(
               revision: 1,
             },
           });
+        await syncFinancialCountries(tx, actor.id, [
+          { aliasId: b.aliasId, from: b.fromCountry, to: b.country },
+        ]);
         await recordActivity(tx, {
           data: {
             actorId: actor.id,
@@ -1395,6 +1399,9 @@ export async function changeEffectivenessIdentity(
           revision: b.revision + 1,
         },
       });
+    await syncFinancialCountries(tx, actor.id, [
+      { aliasId: b.aliasId, from: b.fromCountry, to: b.country },
+    ]);
     await recordActivity(tx, {
       data: {
         actorId: actor.id,
@@ -1881,6 +1888,14 @@ export async function setEffectivenessColumns(
           data: { displayCurrency: b.currency, revision: { increment: 1 } },
         });
       }
+      if (b.country !== undefined)
+        await syncFinancialCountries(
+          tx,
+          actor.id,
+          [...rows.values()].map((r) => ({
+            aliasId: r.aliasId, from: r.country, to: b.country!,
+          })),
+        );
       const row = await tx.metaAliasTable.update({
         where: { id: b.tableId },
         data: {
