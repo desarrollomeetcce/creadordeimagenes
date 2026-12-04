@@ -1,3 +1,10 @@
+## 04/12/2026 · CAC operativo con ventas totales
+
+- Suite general405/405 (`/tmp/cac-total-all-final.log`), Meta219/219 (`/tmp/cac-total-unit-final.log`). Nuevos casos verifican Normal/Revisar/Grave/Crítico aunque haya3 vínculos al mismo total, sin duplicar V; mantiene gasto no cubierto, moneda ajena,0/null y datos provisionales.
+- PostgreSQL17 local, base sintética library_organization_test en55440: `tests/meta-campaign-sales.integration.test.ts`8/8 (`/tmp/cac-total-integration-final.log`). Fuentes canónicas/fechas, reglas, dos campañas vinculadas con CAC5/Normal, resumen26 sin duplicación, detalles, no atribución a anuncios, orden CAC y filtros globales antes de paginar. Las expectativas anteriores que dejaban la campaña compartida pendiente se sustituyen por su evaluación real.
+- Tipos y build de producción pasan (`/tmp/cac-total-types-final.log`, `/tmp/cac-total-build-final.log`). Chromium contra build localhost3196 con sesión/API/PostgreSQL sintéticos reales, sin simular dashboard ni detalle: dos campañas,2 ventas totales, CAC70/Crítico y35/Revisar; resumen2 sin duplicación, selección de evaluación14d, detalle diario coincidente y anuncios/conjuntos sin ventas atribuidas. Cero errores de página y escrituras HTTP. `/tmp/cac-total-browser.log`, capturas `/tmp/meta-campaign-total-sales-hKCC91` inspeccionadas visualmente. Los primeros intentos de integración conservaban expectativas del bloqueo antiguo en orden/paginación/filtros: actualizadas para que la campaña ahora evaluable participe correctamente.
+- No se modifican migraciones ni dependencias del proyecto. Se restauraron en/tmp dependencias locales temporales y PostgreSQL para QA al arrancar este entorno. No hay llamadas Meta/IA reales ni cambios de negocio productivos; no acredita despliegue.
+
 ## 03/12/2026 · Públicos opcionales y creatividad retirada
 
 - `npm test`:403/403 (`/tmp/audience-cac-tests.log`); públicos abiertos y seguridad del editor19/19 (`/tmp/open-audience-policy.log`). Valida cuatro públicos abiertos, plan/distribución, conservación de geografía/demografía, límites y rechazo de selección caducada o de otra cuenta.

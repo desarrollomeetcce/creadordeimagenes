@@ -40,12 +40,12 @@ function ComparisonBars({
             <span className="meta-selection-bar-name">{r.name}</span>
             <strong>
               {r.text}
-              {r.shared ? " · compartidas" : ""}
+              {r.shared ? " · total del diplomado" : ""}
             </strong>
             <div
               className="meta-selection-bar-track"
               role="img"
-              aria-label={`${r.name}: ${r.text}${r.shared ? ", ventas compartidas" : ""}`}
+              aria-label={`${r.name}: ${r.text}${r.shared ? ", ventas totales del diplomado" : ""}`}
             >
               {r.value !== null && (
                 <span style={{ width: `${(r.value / max) * 100}%` }} />
@@ -358,8 +358,8 @@ export function MetaSelectionDetail({
               </div>
             </div>
             <p className="hint">
-              Cada barra corresponde a un elemento seleccionado. Las ventas
-              compartidas se señalan; no se suman como ventas distintas. *
+              Cada barra corresponde a un elemento seleccionado. Las ventas son el total
+              del diplomado y país, de todos los asesores; no se suman entre campañas vinculadas. *
               Parcial; sin registro no equivale a cero. Monedas separadas.
             </p>
             <div className="meta-table">
@@ -396,7 +396,7 @@ export function MetaSelectionDetail({
                             ? "No atribuibles"
                             : v?.sales == null
                               ? "Sin registro"
-                              : `${v.sales}${v.partial ? "*" : ""}${(v.sharedCampaigns ?? 0) > 1 ? " · compartidas" : ""}`}
+                              : `${v.sales}${v.partial ? "*" : ""}${(v.sharedCampaigns ?? 0) > 1 ? " · total del diplomado" : ""}`}
                         </td>
                         <td>{results ?? "Sin informe"}</td>
                         <td>

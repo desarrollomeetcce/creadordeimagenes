@@ -1,3 +1,11 @@
+## 04/12/2026 · CAC con ventas totales, sin bloqueo por vínculos repetidos
+
+La evaluación de Meta Ads usa gasto Meta de la campaña / ventas totales registradas del diplomado y país en el mismo período, de todos los asesores. El número de campañas vinculadas no bloquea CAC ni sus estados Normal/Revisar/Grave/Crítico. La referencia predeterminada sigue siendo14d y las reglas configuradas del inventario no cambian. Ejemplo: S/140 de gasto y2 ventas totales → CAC S/70 y Crítico con los límites predeterminados.
+
+Es una referencia operativa contra el total de ventas, no atribución individual por campaña, conjunto o anuncio. No reparte ventas entre campañas ni asesores. Se muestra «ventas totales»; los totales repetidos se deduplican en resumen y selección. La comparación agrupada suma solo el gasto de campañas seleccionadas y usa el total de ventas una vez. No incorpora gasto de campañas fuera de la selección.
+
+Tabla, tarjetas, detalle diario, comparación y orden/filtro CAC/estado comparten la política. Se conservan ceros, faltantes, marcas provisionales, moneda de cuenta y PEN para umbrales. Sin cobertura Meta no se clasifica como completo; sin ventas conocidas se mantiene riesgo provisional por gasto acreditado. Conjuntos/anuncios siguen sin ventas atribuidas. No se añade almacenamiento, consultas Graph, consultas por asesor ni por fila. Esta aclaración sustituye las restricciones anteriores de «Ventas compartidas» y selección incompleta de campañas.
+
 ## Calendario Meta incluyendo hoy · 2026-11-05
 
 Meta calendario05/11: Gasto por fecha suma exactamente since/until seleccionados; costo por resultado=ΣG/Σresultados, no CAC ni promedio de costos diarios. Cobertura de rango custom puede componerse de ventana histórica ya sincronizada + recibo reciente contiguo por objeto: hoy no debe invalidar todo si ambos tramos están acreditados. No cruzar huecos, objetos, días futuros ni extender ventana30 por suposición. Si hay cifras guardadas pero falta cobertura, mostrar gasto y costo observados con* y tooltip de parcial; conservar metaAvailable=false/estadoUNAVAILABLE y no inventar ceros ni clasificación completa. Sin hechos sigue Informe pendiente, sin resultados costo—. Reusar agregados/recibos existentes; cero nuevas lecturas Graph/importaciones/escrituras de negocio por calendario.
@@ -364,7 +372,7 @@ Se retira el filtro superior Evaluación y sus valores previamente guardados dej
 
 ## Ordenar por CAC o estado
 
-Junto a Desde el inicio, las campañas ofrecen CAC y Estado con flechas para alternar el sentido. El orden considera todas las campañas filtradas antes de paginar y usa el período indicado en Evaluación · estado (la misma regla de ventana reciente). CAC se ordena numéricamente dentro de cada moneda. Estado asciende Normal → Sin ventas → Revisar → Grave → Crítico y se invierte al volver a pulsar. Valores pendientes y ventas compartidas sin CAC individual quedan al final; no se convierten en cero.
+Junto a Desde el inicio, las campañas ofrecen CAC y Estado con flechas para alternar el sentido. El orden considera todas las campañas filtradas antes de paginar y usa el período indicado en Evaluación · estado (la misma regla de ventana reciente). CAC se ordena numéricamente dentro de cada moneda. Estado asciende Normal → Sin ventas → Revisar → Grave → Crítico y se invierte al volver a pulsar. Valores realmente pendientes quedan al final; no se convierten en cero. Los vínculos repetidos al mismo diplomado/país no bloquean CAC.
 
 Asignar inventario está junto a Sincronización en la fila de actualización. Mantiene los elementos seleccionados y permisos existentes. Tabla y tarjetas comparten el orden, que se recuerda al recargar. Estos órdenes usan ventas locales agrupadas y limitadas al período de evaluación; no solicitan todo el histórico de Meta ni consultan por cada campaña.
 
@@ -686,7 +694,7 @@ Moneda/fecha reutilizan objetos Intl con límite32 por moneda/zona, manteniendo 
 
 El detalle de toda la hoja admite Todos/Activos/Inactivos y conserva diplomados con cero ventas o sin registro. El detalle de selección usa únicamente sus alias/país. Cambiar ese filtro no consulta de nuevo el servidor. Las bases manuales de país no se atribuyen a un subconjunto de diplomados.
 
-En Rendimiento, Maximizar amplía la misma tabla; Detalle compara hasta100 elementos seleccionados entre páginas con el mismo período, gasto Meta por moneda, V de campañas y evaluación reciente. Las ventas compartidas conservan su etiqueta y no reciben CAC individual; conjuntos/anuncios no reciben ventas individuales. El histórico diario completo se carga solo al expandir cada elemento.
+En Rendimiento, Maximizar amplía la misma tabla; Detalle compara hasta100 elementos seleccionados entre páginas con el mismo período, gasto Meta por moneda, V de campañas y evaluación reciente. Las ventas totales del diplomado/país alimentan el CAC operativo de cada campaña, sin reparto por asesor; conjuntos/anuncios no reciben ventas individuales. El histórico diario completo se carga solo al expandir cada elemento.
 
 Sincronización en cada fila o país del inventario abre el panel de vinculación con la identidad y el asesor/moneda guardados. Busca campañas ya importadas y vincula solo las marcadas; no consulta Graph ni cambia entrega. Desmarcar una campaña no elimina su vínculo existente. El servidor exige permiso Meta y revalida contexto/revisión; una campaña que ahora pertenece a otro diplomado/país requiere revisar nuevamente la selección.
 
@@ -702,7 +710,7 @@ El refresco breve consulta hoy/ayer de los elementos visibles al abrir la vista 
 
 ### Detalle por diplomado seleccionado
 
-El detalle de campañas seleccionadas ofrece barras verticales y tabla de diplomados/países, búsqueda, clasificación de ventas, activos/pausados y orden por V. Puede alternar ventas y G Meta por moneda. Las ventas compartidas se deduplican; el gasto suma únicamente las campañas seleccionadas. Si faltan campañas del vínculo compartido, no se estima CAC con un gasto parcial. Monedas no se mezclan y distintos objetivos no generan un denominador único de efectividad. Evaluación reciente conserva sus fechas aunque se examine un rango histórico.
+El detalle de campañas seleccionadas ofrece barras verticales y tabla de diplomados/países, búsqueda, clasificación de ventas, activos/pausados y orden por V. Puede alternar ventas y G Meta por moneda. Las ventas totales del diplomado/país se deduplican; el gasto suma únicamente las campañas seleccionadas. El CAC operativo compara ese gasto con el total del mismo período, aunque existan otras campañas vinculadas; no se interpreta como atribución individual. Monedas no se mezclan y distintos objetivos no generan un denominador único de efectividad. Evaluación reciente conserva sus fechas aunque se examine un rango histórico.
 
 ReportedMeta indica cifras efectivamente guardadas; un rango incompleto las muestra con asterisco en vez de ocultarlas, sin declararlas completas ni clasificar CAC con ese gasto parcial. V ausente permanece sin registro. Una revisión automática actualiza números conservando filtros; buscar, ordenar y cambiar variable del gráfico reutilizan datos cargados. Evolución lee una campaña al elegirla, sin descargar todo el histórico de la selección. El desglose original sigue plegado.
 

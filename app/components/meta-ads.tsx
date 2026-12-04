@@ -260,14 +260,14 @@ function cost(p: Period, currency: string) {
 function campaignSales(p?: Period, start?: string | null) {
   if (!p?.sales) return null;
   const v = p.sales;
-  const hint = `${date(v.since)} – ${date(v.until)}. Ventas registradas del diplomado y país en las hojas.${v.sharedCampaigns > 1 ? ` Compartidas por ${v.sharedCampaigns} campañas; no atribución individual ni CAC por campaña.` : ""}${v.partial ? " Faltan días de ventas; suma parcial." : ""}${start ? ` Primera circulación guardada: ${date(start)}.` : ""}`;
+  const hint = `${date(v.since)} – ${date(v.until)}. Ventas totales registradas del diplomado y país, de todos los asesores. CAC = gasto de esta campaña / ventas totales del mismo período.${v.sharedCampaigns > 1 ? ` El mismo total se usa como referencia en ${v.sharedCampaigns} campañas; no sumar entre filas ni interpretar como atribución individual.` : ""}${v.partial ? " Faltan días de ventas; suma parcial." : ""}${start ? ` Primera circulación guardada: ${date(start)}.` : ""}`;
   return (
     <small className="meta-sale-count" title={hint}>
       {!v.linked
         ? "Sin vincular"
         : v.sales === null
           ? "Ventas: sin registro"
-          : `${v.sales.toLocaleString("es-PE")}${v.partial ? "*" : ""} ventas${v.sharedCampaigns > 1 ? " · compartidas" : ""}`}
+          : `${v.sales.toLocaleString("es-PE")}${v.partial ? "*" : ""} ventas totales`}
     </small>
   );
 }
@@ -4297,9 +4297,9 @@ function MetaDetail({
             </tbody>
           </table>
           <p className="hint">
-            Ventas registradas en hojas para el diplomado y país; no son compras
-            atribuidas por Meta. Si varias campañas comparten ese vínculo, se
-            muestran las mismas ventas y no se calcula CAC individual. * Suma
+            Ventas totales del diplomado y país, de todos los asesores. El CAC
+            compara el gasto de la campaña con ese total del mismo período;
+            no representa atribución individual de compras por Meta. * Suma
             parcial: faltan días de ventas; CAC y efectividad con asterisco son
             provisionales y usan las ventas registradas. Evaluación de
             resultados: {ratings[o.rating]}.

@@ -25,7 +25,7 @@ export function MetaCampaignAssessment({
       className={"meta-cac-status meta-cac-status-" + status}
       title={
         value
-          ? `${value.since} — ${value.until}. CAC = gasto Meta / ventas registradas. Efectividad = ventas / resultados Meta × 100. Límites PEN: revisar ${rules.review}, grave ${rules.severe}, crítico ${rules.critical}; sin ventas, revisar desde ${rules.zero}. ${value.statusReason}${value.provisional ? ". Cálculo provisional con las ventas registradas; puede cambiar al completar los días faltantes." : ""}`
+          ? `${value.since} — ${value.until}. CAC = gasto Meta de la campaña / ventas totales registradas del diplomado y país, de todos los asesores, en el mismo período. No es atribución individual de ventas. Efectividad = ventas / resultados Meta × 100. Límites PEN: revisar ${rules.review}, grave ${rules.severe}, crítico ${rules.critical}; sin ventas, revisar desde ${rules.zero}. ${value.statusReason}${value.provisional ? ". Cálculo provisional con las ventas registradas; puede cambiar al completar los días faltantes." : ""}`
           : "Datos pendientes"
       }
     >

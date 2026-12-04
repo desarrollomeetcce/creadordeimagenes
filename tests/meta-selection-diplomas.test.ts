@@ -59,8 +59,8 @@ test("Diploma grouping deduplicates common sales and sums only selected Meta cam
   assert.equal(all.effectiveness, 5);
   const subset = summarizeDiplomaPeriod([{ o: a, p: p(3, 30, 2) }]);
   assert.equal(subset.sales, 3);
-  assert.equal(subset.cac, null);
-  assert.equal(subset.status, "PENDING");
+  assert.equal(subset.cac, 10);
+  assert.equal(subset.status, "WITHIN");
 });
 test("Diploma grouping preserves zero, missing sales and conflicts without choosing arbitrary counts", () => {
   assert.equal(summarizeDiplomaPeriod([{ o: o("1"), p: p(0, 100) }]).sales, 0);
@@ -74,7 +74,7 @@ test("Diploma grouping preserves zero, missing sales and conflicts without choos
     assert.equal(risk.cac, null);
     assert.equal(risk.sales, sales);
     assert.equal(risk.provisional, sales === null);
-    assert.equal(summarizeDiplomaPeriod([{ o: o("1"), p: p(sales, 82.77, 2) }]).status, "PENDING");
+    assert.equal(summarizeDiplomaPeriod([{ o: o("1"), p: p(sales, 82.77, 2) }]).status, "CRITICAL");
   }
   const r = summarizeDiplomaPeriod([
     { o: o("1"), p: p(3, 30, 2) },

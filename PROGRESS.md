@@ -1,3 +1,11 @@
+## 04/12/2026 · CAC sobre ventas totales
+
+Se elimina el bloqueo financiero por sharedCampaigns>1. Tabla, tarjetas, evaluación, detalle diario y selección comparativa usan gasto de las campañas mostradas / ventas totales del diplomado-país del mismo período, de todos los asesores. Es referencia operativa, no atribución individual por campaña o anuncio. La interfaz muestra ventas totales y retira el aviso de CAC bloqueado. Los resúmenes deduplican ventas y los grupos suman solo gasto seleccionado, sin exigir seleccionar cada campaña vinculada.
+
+Se conservan default14d, reglas actuales de inventario, cobertura Meta, null/0/provisional, moneda, ámbito de permisos y ausencia de ventas atribuidas a conjuntos/anuncios. No cambia el origen de ventas ni se añaden consultas por asesor/fila/Graph, dependencias o migraciones. Ver docs/META_ADS.md.
+
+405 pruebas generales y8 de integración PostgreSQL local pasan, incluidos orden/filtro global y resumen sin duplicar. Tipos/build y Chromium de producción local con sesión/API/DB sintéticas reales verifican tabla/detalle14d, CAC70/Crítico y35/Revisar para dos campañas, resumen2 y cero atribución a anuncios; sin errores ni escrituras HTTP. Sin datos productivos, publicación Meta ni IA real; despliegue del VPS sin verificar.
+
 ## 03/12/2026 · Públicos abiertos y recuperación de CAC
 
 Proyectos permite segmentación opcional, «Usar público abierto» y + Conjunto hasta diez con pestañas horizontales y un solo editor visible. Ajustes conservados por conjunto; editar manualmente desactiva solo IA de públicos. Comprobantes obsoletos no usados no bloquean públicos abiertos; cada selección actual conserva validación de ámbito y vigencia. Sin cambios de esquema, publicación o restricciones de conjuntos existentes.

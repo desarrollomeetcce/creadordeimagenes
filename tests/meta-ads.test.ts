@@ -5769,7 +5769,9 @@ test("Campañas: ventas por rango con CAC, ceros, faltantes y vínculos comparti
     true,
   );
   assert.equal(shared.sales, 4);
-  assert.equal(shared.cac, null);
+  assert.equal(shared.cac, 7.5);
+  assert.equal(shared.status, "WITHIN");
+  assert.equal(shared.statusReason, "");
   assert.equal(
     campaignSalesPeriod(
       [entry],
@@ -6687,3 +6689,5 @@ test("daily totals merge visible country amounts and preserve missing conversion
   assert.equal(mergeTotalValues([{ total: total(null), rate: 1 }]).value, null);
   assert.equal(mergeTotalValues([{ total: total(0), rate: null }]).value, 0);
 });
+
+import "./campaign-total-sales.test";

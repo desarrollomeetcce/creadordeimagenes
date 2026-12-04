@@ -66,7 +66,6 @@ export function summarizeDiplomaPeriod(
     ...periods.map((p) => p.sales?.sharedCampaigns ?? 1),
   );
   const linked = sources.every((s) => !!s.o.aliasId && !!s.o.aliasCountry);
-  const covered = linked && sources.length >= sharedCampaigns;
   const dates = [...new Set(periods.map((p) => p.since + ":" + p.until))];
   const partial =
     periods.some(
@@ -75,7 +74,7 @@ export function summarizeDiplomaPeriod(
   const currency = sources[0]?.o.currency,
     rules = periods.find((p) => p.sales)?.sales?.rules ?? defaultCacRules();
   const complete =
-    covered &&
+    linked &&
     !conflict &&
     !metaPartial &&
     dates.length === 1 &&
@@ -86,7 +85,7 @@ export function summarizeDiplomaPeriod(
     spend,
     complete && currency === "PEN",
     rules,
-    covered &&
+    linked &&
       !conflict &&
       !metaPartial &&
       dates.length === 1 &&
@@ -94,23 +93,21 @@ export function summarizeDiplomaPeriod(
   );
   const reason = !linked
     ? "Sin vincular"
-    : !covered
-      ? "Gasto de campañas seleccionadas; ventas compartidas"
-      : conflict
-        ? "Ventas en revisión"
-        : metaPartial
-          ? "Informe Meta parcial"
-          : sales === null
-            ? "Sin ventas registradas"
-            : currency !== "PEN"
-              ? "Umbrales en PEN; moneda diferente"
-              : dates.length !== 1
-                ? "Períodos distintos"
-                : partial && sales === 0
-                  ? "Ventas incompletas"
-                  : partial
-                    ? "Provisional: faltan días de ventas"
-                    : "";
+    : conflict
+      ? "Ventas en revisión"
+      : metaPartial
+        ? "Informe Meta parcial"
+        : sales === null
+          ? "Sin ventas registradas"
+          : currency !== "PEN"
+            ? "Umbrales en PEN; moneda diferente"
+            : dates.length !== 1
+              ? "Períodos distintos"
+              : partial && sales === 0
+                ? "Ventas incompletas"
+                : partial
+                  ? "Provisional: faltan días de ventas"
+                  : "";
   return {
     sales,
     spend,

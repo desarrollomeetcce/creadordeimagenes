@@ -23,7 +23,8 @@ export type CampaignSalesPeriod = {
   rules: CacRules;
   statusReason: string;
 };
-/** Sheet sales are independent of provider results; shared links are never attributed to one campaign. */
+/** Operational campaign CAC uses total diploma/country sales, across all advisors.
+ * Repeated campaign links do not allocate sales or prevent assessment. */
 export function campaignSalesPeriod(
   entries: RegisteredSalesEntry[],
   since: string,
@@ -40,35 +41,29 @@ export function campaignSalesPeriod(
     until,
     since,
   );
-  const complete =
-    summary.total !== null && sharedCampaigns <= 1 && linked && available;
+  const complete = summary.total !== null && linked && available;
   const assessment = cacAssessment(
     summary.total,
     spend,
     complete && (summary.total !== 0 || !summary.partial),
     options.rules,
-    linked &&
-      sharedCampaigns <= 1 &&
-      available &&
-      (options.currency ?? "PEN") === "PEN",
+    linked && available && (options.currency ?? "PEN") === "PEN",
   );
   const rules = options.rules ?? defaultCacRules();
   const currency = options.currency ?? "PEN";
   const statusReason = !linked
     ? "Sin vincular"
-    : sharedCampaigns > 1
-      ? "Ventas compartidas"
-      : !available
-        ? "Informe Meta pendiente"
-        : summary.total === null
-          ? "Sin ventas registradas"
-          : currency !== "PEN"
-            ? "Umbrales en PEN; moneda diferente"
-            : summary.partial && summary.total === 0
-              ? "Ventas incompletas"
-              : summary.partial
-                ? "Provisional: faltan días de ventas"
-                : "";
+    : !available
+      ? "Informe Meta pendiente"
+      : summary.total === null
+        ? "Sin ventas registradas"
+        : currency !== "PEN"
+          ? "Umbrales en PEN; moneda diferente"
+          : summary.partial && summary.total === 0
+            ? "Ventas incompletas"
+            : summary.partial
+              ? "Provisional: faltan días de ventas"
+              : "";
   return {
     provisional:
       (complete && summary.partial) ||

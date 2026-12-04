@@ -319,7 +319,7 @@ export function MetaDailyDetail({
                 ? "Campaña sin vincular"
                 : selectedSales.sales === null
                   ? "Ventas sin registro"
-                  : `${selectedSales.sales}${selectedSales.partial ? "*" : ""} ventas`}
+                  : `${selectedSales.sales}${selectedSales.partial ? "*" : ""} ventas totales`}
             </strong>{" "}
             · CAC{" "}
             {selectedSales.cac != null
@@ -343,12 +343,11 @@ export function MetaDailyDetail({
                 : "—"}
               . CAC = G/V; efectividad = V/B × 100.
             </small>
-            {selectedSales.sharedCampaigns > 1 && (
-              <small>
-                Ventas compartidas entre {selectedSales.sharedCampaigns}{" "}
-                campañas; no hay atribución ni CAC individual.
-              </small>
-            )}
+            <small>
+              Ventas totales del diplomado y país, de todos los asesores.
+              El CAC compara el gasto de esta campaña con ese total del mismo período;
+              no atribuye ventas a conjuntos ni anuncios.
+            </small>
             {selectedSales.partial && (
               <small>
                 * Cálculo provisional con las ventas registradas: faltan días de
@@ -384,9 +383,7 @@ export function MetaDailyDetail({
               until={last}
               labels={{
                 sales:
-                  sales && sales.sharedCampaigns > 1
-                    ? "Ventas por día · compartidas"
-                    : "Ventas por día",
+                  "Ventas totales por día",
                 spend: "Gasto Meta por día",
                 cost: "Costo por resultado por día",
                 results: item.metricName + " por día",

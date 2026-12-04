@@ -367,7 +367,7 @@ test("Campañas: períodos de ventas locales, fuentes canónicas acotadas y anun
       },
     );
     await t.test(
-      "Vínculos compartidos proyectan V una vez por resumen y no inventan CAC individual",
+      "Vínculos repetidos usan ventas totales para CAC y no duplican el resumen",
       async () => {
         await db.metaAdObject.update({
           where: { id: ids.shared },
@@ -386,7 +386,9 @@ test("Campañas: períodos de ventas locales, fuentes canónicas acotadas y anun
         assert.equal(a.periods["7"].sales.sales, 14);
         assert.equal(b.periods["7"].sales.sales, 14);
         assert.equal(a.periods["7"].sales.sharedCampaigns, 2);
-        assert.equal(a.periods["7"].sales.cac, null);
+        assert.equal(a.periods["7"].sales.cac, 5);
+        assert.equal(a.periods["7"].sales.status, "WITHIN");
+        assert.equal(a.periods["7"].sales.statusReason, "");
         assert.equal(r.summary?.sales?.total, 26);
         assert.equal(
           (await metaRegisteredSales(viewer, [ids.campaign, ids.shared])).total,
@@ -493,7 +495,7 @@ test("Campañas: períodos de ventas locales, fuentes canónicas acotadas y anun
           });
           const r = await dashboard(viewer, q);
           const ordered =
-            direction === "asc" ? orderIds : [...orderIds].reverse();
+            direction === "asc" ? [ids.campaign, ...orderIds] : [ids.campaign, ...orderIds].reverse();
           assert.deepEqual(
             r.items.map((o) => o.id),
             ordered.slice(0, 10),
@@ -501,12 +503,12 @@ test("Campañas: períodos de ventas locales, fuentes canónicas acotadas y anun
           q.set("page", "2");
           const next = await dashboard(viewer, q);
           assert.deepEqual(
-            next.items.slice(0, 2).map((o) => o.id),
+            next.items.slice(0, ordered.length - 10).map((o) => o.id),
             ordered.slice(10),
           );
           assert(
             next.items
-              .slice(2)
+              .slice(ordered.length - 10)
               .every((o) => (o as any).periods["7"].sales.cac === null),
           );
           q.set("page", "1");
@@ -535,12 +537,12 @@ test("Campañas: períodos de ventas locales, fuentes canónicas acotadas y anun
           assert.equal(o.periods.custom.sales.cac, null);
         }
         for (const [status, expected] of [
-          ["WITHIN", 1],
+          ["WITHIN", 2],
           ["ALERT", 1],
           ["SEVERE", 1],
           ["CRITICAL", 9],
           ["TESTING", 0],
-          ["PENDING", 3],
+          ["PENDING", 2],
         ] as const) {
           const report = await dashboard(
             viewer,
