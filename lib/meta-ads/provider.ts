@@ -5,6 +5,7 @@ import {
 } from "../creative-studio/detailed-targeting";
 import { randomUUID, createHmac } from "node:crypto";
 import { AppError, demand } from "../errors";
+import { focusedEffectiveStatuses } from "./focused-inventory";
 import {
   MetaGraphError,
   retryDelay,
@@ -1148,7 +1149,10 @@ export class MetaReader {
       );
       u.searchParams.set("limit", "100");
       if (q.activeOnly)
-        u.searchParams.set("effective_status", JSON.stringify(["ACTIVE"]));
+        u.searchParams.set(
+          "effective_status",
+          JSON.stringify(focusedEffectiveStatuses(op === "campaigns" ? "campaign" : op)),
+        );
       if (this.appSecret)
         u.searchParams.set(
           "appsecret_proof",

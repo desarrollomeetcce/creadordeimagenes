@@ -1838,10 +1838,11 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
   const visibleUpdated = useCallback(() => {
     setReportRevision((n) => n + 1);
   }, []);
-  const requestAccountUpdate = (account: Account) =>
+  const requestAccountUpdate = (account: Account, fresh = false) =>
     api(`meta-ads/accounts/${account.id}/sync`, "POST", {
       focused: true,
       inventory: "all",
+      ...(fresh ? { fresh: true } : {}),
       recentDays: account.progress?.focused ? account.progress.recentDays : 7,
     });
   const accountUpdatePending = useRef(false);
@@ -1870,7 +1871,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       accountUpdatePending.current = false;
     }
   };
-  const updateAccountGroup = async (targets: Account[]) => {
+  const updateAccountGroup = async (targets: Account[], fresh = false) => {
     if (accountUpdatePending.current || busy || !targets.length) return;
     accountUpdatePending.current = true;
     try {
@@ -1884,7 +1885,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
             while (next < targets.length) {
               const account = targets[next++];
               try {
-                const result = await requestAccountUpdate(account);
+                const result = await requestAccountUpdate(account, fresh);
                 if (result.waiting) waiting++;
                 else queued++;
               } catch (e) {
@@ -3914,6 +3915,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                           onClick={() =>
                             void updateAccountGroup(
                               chosen.filter((a) => a.canSync),
+                              true,
                             )
                           }
                         >

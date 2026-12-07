@@ -12,6 +12,7 @@ import {
   type Page,
 } from "./provider";
 import { writeSyncPage } from "./bulk-sync";
+import { includesFocusedInventoryObject } from "./focused-inventory";
 
 import { focusedLabels } from "./focused-labels";
 export type FocusState = {
@@ -200,9 +201,10 @@ export async function focusedSyncStep(
     }
     nextAfter = result.after;
   } else if (phase < 6) {
+    const inventoryAll = !state.refreshOnly && state.inventory === "all";
     result = await r.get(operations[phase - 3], {
       accountId: a.id,
-      ...(!state.refreshOnly && state.inventory === "all"
+      ...(inventoryAll
         ? { inventoryAll: true }
         : { activeOnly: true }),
       after: state.after,
@@ -218,11 +220,7 @@ export async function focusedSyncStep(
         "Meta no informó el estado efectivo del elemento.",
         502,
       );
-      if (
-        !state.refreshOnly && state.inventory === "all"
-          ? ["DELETED", "ARCHIVED"].includes(String(row.effective_status))
-          : row.effective_status !== "ACTIVE"
-      )
+      if (!includesFocusedInventoryObject(level, row.status, row.effective_status, inventoryAll))
         continue;
       objectRows.push(object);
       selected.push(id(row.id));

@@ -8,6 +8,7 @@ import "./inventory-report-summary.test";
 import { advisorDayEffectiveness } from "../lib/meta-ads/advisor-day-effectiveness";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { includesFocusedInventoryObject } from "../lib/meta-ads/focused-inventory";
 import {
   analyze,
   summarize,
@@ -888,6 +889,28 @@ test("Meta: selección semanal independiente de diario30 y acumulado máximo sin
       JSON.parse(calls[2].searchParams.get("effective_status")!),
       ["ACTIVE"],
     );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("Meta: una campaña recién activada entra en el catálogo antes de entregar", async () => {
+  const original = globalThis.fetch;
+  const calls: URL[] = [];
+  globalThis.fetch = async (input) => {
+    calls.push(new URL(String(input)));
+    return Response.json({ data: [] });
+  };
+  try {
+    await new MetaReader("synthetic-token", "API", "v26.0").get("campaigns", {
+      accountId: "1", activeOnly: true,
+    });
+    assert.deepEqual(JSON.parse(calls[0].searchParams.get("effective_status")!),
+      ["ACTIVE", "PENDING_REVIEW", "IN_PROCESS"]);
+    assert(includesFocusedInventoryObject("campaign", "ACTIVE", "IN_PROCESS", false));
+    assert(includesFocusedInventoryObject("campaign", "ACTIVE", "PENDING_REVIEW", false));
+    assert(!includesFocusedInventoryObject("campaign", "PAUSED", "PENDING_REVIEW", false));
+    assert(!includesFocusedInventoryObject("adset", "ACTIVE", "IN_PROCESS", false));
+    assert(!includesFocusedInventoryObject("campaign", "ACTIVE", "ARCHIVED", true));
   } finally {
     globalThis.fetch = original;
   }
