@@ -6515,6 +6515,56 @@ test("Equipo: cocientes de totales observados muestran porcentaje/CAC parcial si
   assert.equal(observedPeriodRatio([{numerator:10,denominator:0}],1).value,null);
 });
 
+test("Totales de Asesores respetan días, alcance, moneda original y meta diaria vigente", async () => {
+  const { advisorSheetTotals } = await import("../lib/meta-ads/advisor-sheet-totals");
+  const { absenceSummary } = await import("../lib/meta-ads/advisor-absence");
+  const day = "2026-12-03";
+  const nextDay = "2026-12-04";
+  const cells = {
+    status: null, revision: 0, sales: null, partial: false, na: false,
+    absence: absenceSummary(null),
+  };
+  const financial = (currency: string, spend: number, base: number) => ({
+    base, metaPartial: false, assignmentPartial: false, updatedAt: null,
+    currencies: [{ currency, spend, sales: null, partial: false, budget: null }],
+  });
+  const team: import("../app/components/advisor-types").AdvisorPerson[] = [
+    {
+      id: "ana", name: "Ana", revision: 1,
+      salesTargets: [{ basis: "B", salesTarget: 7 }, { basis: "BC", salesTarget: 5 }],
+      days: {
+        [day]: { ...cells, status: "PRESENT" as const, sales: 5, advisorBase: 35, financial: financial("PEN", 120, 100) },
+        [nextDay]: { ...cells, status: "NA" as const, sales: 0, advisorBase: 0, financial: financial("PEN", 30, 50) },
+      },
+    },
+    {
+      id: "bea", name: "Bea", revision: 1,
+      salesTargets: [{ basis: "B", salesTarget: 4 }],
+      days: {
+        [day]: { ...cells, status: "ABSENT" as const, advisorBase: 0, na: true, financial: financial("USD", 15, 50),
+          absence: { ...cells.absence, hours: 2.5 } },
+      },
+    },
+  ];
+  const all = advisorSheetTotals(team, [day, nextDay], true);
+  assert.equal(all.present, 1);
+  assert.equal(all.absent, 1);
+  assert.equal(all.absenceHours, 2.5);
+  assert.equal(all.sales, 5);
+  assert.equal(all.base, 200);
+  assert.equal(all.effectiveness, 5 / 200);
+  assert.equal(all.effectivenessPartial, true);
+  assert.equal(all.dailySalesTarget, 11);
+  assert.deepEqual(all.spend, [{ currency: "PEN", amount: 150 }, { currency: "USD", amount: 15 }]);
+  const selected = advisorSheetTotals([team[0]], [nextDay], false);
+  assert.equal(selected.sales, 0);
+  assert.equal(selected.base, 0);
+  assert.equal(selected.dailySalesTarget, 5);
+  assert.equal(selected.effectiveness, null);
+  assert.deepEqual(selected.spend, []);
+  assert.equal(advisorSheetTotals(team, ["2026-12-01"], true).sales, null);
+});
+
 test("Detalle de inventario: destinos del mismo diplomado por país/hoja, sin alias ambiguos ni otros diplomados", async () => {
   const {inventoryDetailDestinations,inventoryDetailDestinationKey} = await import("../lib/meta-ads/inventory-detail-destinations");
   const aliases=[{id:"pe",tableId:"t1",name:"Criminalística Internacional",standalone:false},{id:"co",tableId:"t2",name:"CRIMINALÍSTICA INTERNACIONAL",standalone:false},{id:"other",tableId:"t2",name:"Otro",standalone:false},{id:"standalone",tableId:"t3",name:"Criminalística Internacional",standalone:true}];

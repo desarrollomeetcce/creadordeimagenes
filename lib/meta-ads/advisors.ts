@@ -739,6 +739,7 @@ export async function advisorSheet(
     advisorId?: string;
     advisorListId?: string;
     periodId?: string;
+    includeSalesTargets?: boolean;
   } = {},
 ) {
   ownerOnly(actor);
@@ -804,6 +805,7 @@ async function readAdvisorSheet(
     advisorId?: string;
     advisorListId?: string;
     periodId?: string;
+    includeSalesTargets?: boolean;
     includeInventoryStatus?: boolean;
     ownerProducts?: boolean;
     inventoryPeriods?: Parameters<typeof personalAdvisorSheet>[5];
@@ -854,6 +856,10 @@ async function readAdvisorSheet(
             name: true,
             revision: true,
             commercialRole: true,
+            targets: filters.includeSalesTargets ? {
+              where: { basis: { in: ["B", "BC"] }, salesTarget: { not: null } },
+              select: { basis: true, salesTarget: true },
+            } : false,
             sheetId: true,
             sheet: { select: { id: true, name: true, archivedAt: true } },
           },
@@ -1513,8 +1519,9 @@ async function readAdvisorSheet(
           ? advisorBaseEstimate(estimateRows, dates, filters.advisorId, new Date(), true).days
           : undefined,
         advisorOrderRevision: advisorList ? advisorOrderRevision(advisorList.config, people) : undefined,
-        rows: orderedAdvisors(people, advisorList?.config).map((p) => ({
+        rows: orderedAdvisors(people, advisorList?.config).map(({ targets, ...p }) => ({
           ...p,
+          ...(targets ? { salesTargets: targets } : {}),
           employmentActive: advisorEmploymentActive(advisorList?.config, p.id),
           ...(!personal && !managed
             ? { activeSince: activityStarts.get(p.id) ?? null }

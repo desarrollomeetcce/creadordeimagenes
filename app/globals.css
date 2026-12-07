@@ -3082,6 +3082,25 @@ tr[data-advisor-drop] > td { border-top:2px solid var(--accent)!important; }
 .campaign-sync{background:#008f92}.inventory-campaign-trigger.campaign-task-SYNC i{background:#008f92!important}.inventory-campaign-trigger.campaign-task-SYNC{border-color:#008f92!important}.inventory-group-country-campaign-state[data-campaign-state=SYNC]{color:#008f92;background:#008f921a}.financial-task-band th{padding:7px 10px!important;text-align:left;background:color-mix(in srgb,#9463dc 12%,var(--surface))!important}.financial-task-band[data-task-priority="0"] th{background:color-mix(in srgb,#008f92 14%,var(--surface))!important}.financial-task-band[data-task-priority="1"] th{background:color-mix(in srgb,#dc2787 14%,var(--surface))!important}.financial-task-band[data-task-priority="3"] th{background:color-mix(in srgb,#e89526 14%,var(--surface))!important}.financial-task-band small{margin-left:8px;color:var(--muted);font-weight:400}
 
 /* Main advisor sheet follows the page height; retain horizontal column scrolling. */
+.advisor-sheet-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  padding: 6px 4px;
+}
+.advisor-sheet-totals > strong { font-size: 12px; }
+.advisor-sheet-totals dl { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; margin: 0; }
+.advisor-sheet-totals dl > div {
+  flex: 1 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--sheet-fill-color) 32%, var(--surface));
+}
+.advisor-sheet-totals dt { font-size: 11px; color: var(--ink); }
+.advisor-sheet-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.advisor-sheet-totals dd span + span { margin-inline-start: 8px; }
 .advisor-sheet > .effectiveness-scroll { height:auto; max-height:none; overflow-x:auto; overscroll-behavior:auto; }
 
 .pulpo-product-mascot { flex: none; object-fit: contain; border-radius: 8px; }

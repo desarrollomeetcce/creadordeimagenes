@@ -1210,6 +1210,7 @@ export async function metaRoutes(
         advisorId: q.advisorId,
         advisorListId: q.advisorListId,
         periodId: q.periodId,
+        includeSalesTargets: path === "advisors/sheet",
       }),
     );
   }

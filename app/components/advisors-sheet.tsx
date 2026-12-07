@@ -1,4 +1,5 @@
 "use client";
+import { advisorSheetTotals } from "../../lib/meta-ads/advisor-sheet-totals";
 import { moveAdvisorInOrder } from "../../lib/meta-ads/advisor-order-policy";
 import { advisorFinancialSummary } from "../../lib/meta-ads/advisor-financial-summary";
 import { AdvisorCommercialRole } from "./advisor-commercial-role";
@@ -14,7 +15,7 @@ import { useSheetHeights } from "./use-sheet-heights";
 import { SheetColumnResizer } from "./sheet-column-resizer";
 import { SheetSizedRow } from "./sheet-sized-row";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWorkbookPreference } from "./use-workbook-preference";
 import { financialRequest as api } from "./financial-request";
 import { useReportDayPages } from "./report-day-pages";
@@ -132,6 +133,67 @@ function AdvisorAttendanceSummary({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function AdvisorTotals({
+  people, days, showMeta,
+}: {
+  people: Person[];
+  days: string[];
+  showMeta: boolean;
+}) {
+  const total = useMemo(() => advisorSheetTotals(people, days, showMeta), [people, days, showMeta]);
+  const count = (value: number | null, partial = false) =>
+    value === null ? "—" : advisorCountFormat.format(value) + (partial ? " *" : "");
+  const metrics: { label: string; value: ReactNode; kind: "manual" | "automatic"; title?: string }[] = [
+    { label: "Asistencias", value: count(total.present), kind: "manual" },
+    {
+      label: "Inasistencias",
+      value: total.absenceHours === null
+        ? count(total.absent)
+        : `${count(total.absent)} · ${advisorHoursFormat.format(total.absenceHours)} h`,
+      kind: "manual",
+      title: [
+        total.absenceHours === null ? "Sin horas confirmadas" : advisorHoursFormat.format(total.absenceHours) + " h de ausencia confirmadas",
+        total.pendingAbsence ? advisorCountFormat.format(total.pendingAbsence) + " registros abiertos" : "",
+      ].filter(Boolean).join(" · "),
+    },
+    { label: "Ventas", value: count(total.sales, total.salesPartial), kind: "automatic" },
+    { label: showMeta ? "Base de Meta" : "Base por contactar", value: count(total.base, total.basePartial), kind: showMeta ? "automatic" : "manual" },
+    ...(showMeta ? [{
+      label: "Gasto de Meta",
+      kind: "automatic" as const,
+      value: total.spend.length ? total.spend.map(({ currency, amount }) => (
+        <span key={currency}>{formatMetaMoney(amount, currency)}{total.basePartial ? " *" : ""}</span>
+      )) : "—",
+      title: "Gasto original separado por moneda",
+    }] : []),
+    {
+      label: "Efectividad",
+      kind: "automatic",
+      value: total.effectiveness === null ? "—" : advisorRateFormat.format(total.effectiveness) + (total.effectivenessPartial ? " *" : ""),
+      title: "Ventas totales divididas entre la base total del período",
+    },
+    {
+      label: "Meta diaria de ventas",
+      kind: "manual",
+      value: count(total.dailySalesTarget, total.targetCount < people.length),
+      title: `Objetivos vigentes de ${total.targetCount} de ${people.length} asesores filtrados`,
+    },
+  ];
+  return (
+    <section className="advisor-sheet-totals" aria-label="Totales del período">
+      <strong>Totales del período</strong>
+      <dl>
+        {metrics.map(({ label, value, kind, title }) => (
+          <div key={label} data-fill-kind={kind} title={title}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -408,18 +470,22 @@ export function AdvisorsSheet({
     });
     return () => cancelAnimationFrame(frame);
   }, [editingName]);
-  const days: string[] = [];
-  if (valid)
-    for (let d = Date.parse(since); d <= Date.parse(until); d += 86400000)
-      days.push(new Date(d).toISOString().slice(0, 10));
+  const days = useMemo(() => {
+    const dates: string[] = [];
+    if (valid)
+      for (let d = Date.parse(since); d <= Date.parse(until); d += 86400000)
+        dates.push(new Date(d).toISOString().slice(0, 10));
+    return dates;
+  }, [since, until, valid]);
   const { visibleDays, navigation } = useReportDayPages(days);
-  const filtered = (rowsContext === key ? rows : [])
-    .filter(
-      (p) =>
-        employment === "all" ||
-        (p.employmentActive !== false) === (employment === "active"),
-    )
-    .filter((p) => matchesSearchWords(p.name, query));
+  const filtered = useMemo(
+    () => (rowsContext === key ? rows : []).filter(
+      (person) => (employment === "all" ||
+        (person.employmentActive !== false) === (employment === "active")) &&
+        matchesSearchWords(person.name, query),
+    ),
+    [rows, rowsContext, key, employment, query],
+  );
   return (
     <section
       className="sheet-view advisor-sheet"
@@ -560,6 +626,9 @@ export function AdvisorsSheet({
       {sheetTabs}
       {showAttendanceSummary && valid && rowsContext === key && (
         <AdvisorAttendanceSummary people={filtered} id={attendanceSummaryId} />
+      )}
+      {valid && filtered.length > 0 && (
+        <AdvisorTotals people={filtered} days={days} showMeta={showMeta} />
       )}
       {valid && (
         <div className="table-scroll effectiveness-scroll">
