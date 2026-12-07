@@ -1,6 +1,10 @@
 import { performanceRatio } from "./performance-metrics";
 import type { AdvisorDayData, AdvisorPerson } from "../../app/components/advisor-types";
 
+export function advisorDailySalesTarget(person: AdvisorPerson, showMeta: boolean) {
+  return person.salesTargets?.find(({ basis }) => basis === (showMeta ? "B" : "BC"))?.salesTarget ?? null;
+}
+
 export function advisorSheetTotals(
   people: readonly AdvisorPerson[],
   days: readonly string[],
@@ -24,7 +28,7 @@ export function advisorSheetTotals(
   const add = (total: number | null, value: number | null | undefined) =>
     value == null ? total : (total ?? 0) + value;
   for (const person of people) {
-    const target = person.salesTargets?.find(({ basis }) => basis === (showMeta ? "B" : "BC"))?.salesTarget;
+    const target = advisorDailySalesTarget(person, showMeta);
     if (target != null) {
       totals.dailySalesTarget = add(totals.dailySalesTarget, target);
       totals.targetCount++;

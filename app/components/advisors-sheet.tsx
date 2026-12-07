@@ -1,5 +1,5 @@
 "use client";
-import { advisorSheetTotals } from "../../lib/meta-ads/advisor-sheet-totals";
+import { advisorDailySalesTarget, advisorSheetTotals } from "../../lib/meta-ads/advisor-sheet-totals";
 import { moveAdvisorInOrder } from "../../lib/meta-ads/advisor-order-policy";
 import { advisorFinancialSummary } from "../../lib/meta-ads/advisor-financial-summary";
 import { AdvisorCommercialRole } from "./advisor-commercial-role";
@@ -70,6 +70,24 @@ const statuses = [
   { value: "ABSENT", label: "Ausente" },
   { value: "NA", label: "N.A." },
 ];
+type AdvisorMetric = "attendance" | "absence" | "sales" | "base" | "spend" | "effectiveness" | "target";
+type MetricFilter = AdvisorMetric | "all";
+
+const autoDayColumns = [
+  ["attendance", 84, "attendance"],
+  ["absence", 76, "absence"],
+  ["sales", 60, "sales"],
+  ["metaBase", 90, "base"],
+  ["metaSpend", 110, "spend"],
+  ["metaEffectiveness", 86, "effectiveness"],
+] as const;
+const manualDayColumns = [
+  ["attendance", 84, "attendance"],
+  ["absence", 76, "absence"],
+  ["advisorBase", 100, "base"],
+  ["sales", 60, "sales"],
+  ["effectivenessBC", 112, "effectiveness"],
+] as const;
 
 function AdvisorAttendanceSummary({
   people,
@@ -137,62 +155,135 @@ function AdvisorAttendanceSummary({
 }
 
 function AdvisorTotals({
-  people, days, showMeta,
+  people,
+  days,
+  showMeta,
+  metric,
+  onMetricChange,
 }: {
   people: Person[];
   days: string[];
   showMeta: boolean;
+  metric: MetricFilter;
+  onMetricChange: (metric: MetricFilter) => void;
 }) {
-  const total = useMemo(() => advisorSheetTotals(people, days, showMeta), [people, days, showMeta]);
+  const total = useMemo(
+    () => advisorSheetTotals(people, days, showMeta),
+    [people, days, showMeta],
+  );
   const count = (value: number | null, partial = false) =>
-    value === null ? "—" : advisorCountFormat.format(value) + (partial ? " *" : "");
-  const metrics: { label: string; value: ReactNode; kind: "manual" | "automatic"; title?: string }[] = [
-    { label: "Asistencias", value: count(total.present), kind: "manual" },
+    value === null
+      ? "—"
+      : advisorCountFormat.format(value) + (partial ? " *" : "");
+  const metrics: {
+    id: AdvisorMetric;
+    label: string;
+    value: ReactNode;
+    kind: "manual" | "automatic";
+    title?: string;
+  }[] = [
     {
+      id: "attendance",
+      label: "Asistencias",
+      value: count(total.present),
+      kind: "manual",
+    },
+    {
+      id: "absence",
       label: "Inasistencias",
-      value: total.absenceHours === null
-        ? count(total.absent)
-        : `${count(total.absent)} · ${advisorHoursFormat.format(total.absenceHours)} h`,
+      value:
+        total.absenceHours === null
+          ? count(total.absent)
+          : `${count(total.absent)} · ${advisorHoursFormat.format(total.absenceHours)} h`,
       kind: "manual",
       title: [
-        total.absenceHours === null ? "Sin horas confirmadas" : advisorHoursFormat.format(total.absenceHours) + " h de ausencia confirmadas",
-        total.pendingAbsence ? advisorCountFormat.format(total.pendingAbsence) + " registros abiertos" : "",
-      ].filter(Boolean).join(" · "),
+        total.absenceHours === null
+          ? "Sin horas confirmadas"
+          : advisorHoursFormat.format(total.absenceHours) +
+            " h de ausencia confirmadas",
+        total.pendingAbsence
+          ? advisorCountFormat.format(total.pendingAbsence) +
+            " registros abiertos"
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
     },
-    { label: "Ventas", value: count(total.sales, total.salesPartial), kind: "automatic" },
-    { label: showMeta ? "Base de Meta" : "Base por contactar", value: count(total.base, total.basePartial), kind: showMeta ? "automatic" : "manual" },
-    ...(showMeta ? [{
-      label: "Gasto de Meta",
-      kind: "automatic" as const,
-      value: total.spend.length ? total.spend.map(({ currency, amount }) => (
-        <span key={currency}>{formatMetaMoney(amount, currency)}{total.basePartial ? " *" : ""}</span>
-      )) : "—",
-      title: "Gasto original separado por moneda",
-    }] : []),
     {
+      id: "sales",
+      label: "Ventas",
+      value: count(total.sales, total.salesPartial),
+      kind: "automatic",
+    },
+    {
+      id: "base",
+      label: showMeta ? "Base de Meta" : "Base por contactar",
+      value: count(total.base, total.basePartial),
+      kind: showMeta ? "automatic" : "manual",
+    },
+    {
+      id: "spend",
+      label: "Gasto de Meta",
+      kind: "automatic",
+      value: total.spend.length
+        ? total.spend.map(({ currency, amount }) => (
+            <span key={currency}>
+              {formatMetaMoney(amount, currency)}
+              {total.basePartial ? " *" : ""}
+            </span>
+          ))
+        : "—",
+      title: "Gasto original separado por moneda",
+    },
+    {
+      id: "effectiveness",
       label: "Efectividad",
       kind: "automatic",
-      value: total.effectiveness === null ? "—" : advisorRateFormat.format(total.effectiveness) + (total.effectivenessPartial ? " *" : ""),
+      value:
+        total.effectiveness === null
+          ? "—"
+          : advisorRateFormat.format(total.effectiveness) +
+            (total.effectivenessPartial ? " *" : ""),
       title: "Ventas totales divididas entre la base total del período",
     },
     {
+      id: "target",
       label: "Meta diaria de ventas",
       kind: "manual",
       value: count(total.dailySalesTarget, total.targetCount < people.length),
       title: `Objetivos vigentes de ${total.targetCount} de ${people.length} asesores filtrados`,
     },
   ];
+  const availableMetrics = metrics.filter(
+    ({ id }) => showMeta || id !== "spend",
+  );
   return (
     <section className="advisor-sheet-totals" aria-label="Totales del período">
       <strong>Totales del período</strong>
-      <dl>
-        {metrics.map(({ label, value, kind, title }) => (
-          <div key={label} data-fill-kind={kind} title={title}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+      <select
+        aria-label="Métrica de la tabla y del período"
+        value={metric}
+        onChange={(e) => onMetricChange(e.target.value as MetricFilter)}
+      >
+        <option value="all">Todas las métricas</option>
+        {availableMetrics.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
         ))}
-      </dl>
+      </select>
+      {people.length > 0 && (
+        <dl className={metric === "all" ? undefined : "advisor-single-total"}>
+          {availableMetrics
+            .filter(({ id }) => metric === "all" || metric === id)
+            .map(({ id, label, value, kind, title }) => (
+              <div key={id} data-fill-kind={kind} title={title}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
     </section>
   );
 }
@@ -248,24 +339,14 @@ export function AdvisorsSheet({
     day: "2-digit",
   }).format(new Date());
   const [dataView, setDataView] = useState("meta");
+  const [metric, setMetric] = useState<MetricFilter>("all");
   useEffect(() => setDataView("meta"), [listId]);
   const showMeta = dataView === "meta";
-  const dayColumns = showMeta
-    ? ([
-        ["attendance", 84],
-        ["absence", 76],
-        ["sales", 60],
-        ["metaBase", 90],
-        ["metaSpend", 110],
-        ["metaEffectiveness", 86],
-      ] as const)
-    : ([
-        ["attendance", 84],
-        ["absence", 76],
-        ["advisorBase", 100],
-        ["sales", 60],
-        ["effectivenessBC", 112],
-      ] as const);
+  const dayColumns = (showMeta ? autoDayColumns : manualDayColumns)
+    .filter(([, , columnMetric]) => metric === "all" || metric === columnMetric);
+  const dayColumnKeys = new Set<string>(dayColumns.map(([key]) => key));
+  const showDailyTarget = metric === "target";
+  const targetWidth = widths.salesTarget ?? 136;
   const [employment, setEmployment] = useState("all");
   const [teamAnalysis, setTeamAnalysis] = useState(false);
   const [detailVersion, setDetailVersion] = useState(0);
@@ -523,7 +604,10 @@ export function AdvisorsSheet({
               type="button"
               aria-pressed={!showMeta}
               className={!showMeta ? "primary" : ""}
-              onClick={() => setDataView("manual")}
+              onClick={() => {
+                setDataView("manual");
+                if (metric === "spend") setMetric("all");
+              }}
             >
               Vista manual
             </button>
@@ -627,8 +711,8 @@ export function AdvisorsSheet({
       {showAttendanceSummary && valid && rowsContext === key && (
         <AdvisorAttendanceSummary people={filtered} id={attendanceSummaryId} />
       )}
-      {valid && filtered.length > 0 && (
-        <AdvisorTotals people={filtered} days={days} showMeta={showMeta} />
+      {valid && (
+        <AdvisorTotals people={filtered} days={days} showMeta={showMeta} metric={metric} onMetricChange={setMetric} />
       )}
       {valid && (
         <div className="table-scroll effectiveness-scroll">
@@ -639,6 +723,7 @@ export function AdvisorsSheet({
               width:
                 (widths.advisor ?? 260) +
                 90 +
+                (showDailyTarget ? targetWidth : 0) +
                 visibleDays.reduce(
                   (sum, day) =>
                     sum +
@@ -654,7 +739,8 @@ export function AdvisorsSheet({
             <colgroup>
               <col style={{ width: widths.advisor ?? 260 }} />
               <col style={{ width: 90 }} />
-              {visibleDays.flatMap((day) =>
+              {showDailyTarget && <col style={{ width: targetWidth }} />}
+              {!showDailyTarget && visibleDays.flatMap((day) =>
                 dayColumns.map(([column, fallback]) => (
                   <col
                     key={day + column}
@@ -664,11 +750,11 @@ export function AdvisorsSheet({
               )}
             </colgroup>
             <caption className="sr-only">
-              Asistencia y ventas diarias por asesor
+              {showDailyTarget ? "Meta diaria de ventas por asesor" : "Datos diarios por asesor"}
             </caption>
             <thead>
               <tr>
-                <th className="advisor-name" rowSpan={2}>
+                <th className="advisor-name" rowSpan={showDailyTarget ? 1 : 2} scope="col">
                   <div className="advisor-column-title">
                     Asesor{handle("advisor", "Asesor")}
                   </div>
@@ -713,7 +799,7 @@ export function AdvisorsSheet({
                     )}
                   </div>
                 </th>
-                <th rowSpan={2} scope="col">
+                <th rowSpan={showDailyTarget ? 1 : 2} scope="col">
                   Estado del asesor
                   <label>
                     <select
@@ -727,22 +813,27 @@ export function AdvisorsSheet({
                     </select>
                   </label>
                 </th>
-                {visibleDays.map((d) => (
+                {showDailyTarget ? (
+                  <th scope="col" data-fill-kind="manual" title="Objetivo diario vigente del asesor">
+                    Meta diaria de ventas
+                    {handle("salesTarget", "Meta diaria de ventas")}
+                  </th>
+                ) : visibleDays.map((d) => (
                   <th key={d} colSpan={dayColumns.length} scope="colgroup">
                     {d.slice(8)}.{d.slice(5, 7)}
                   </th>
                 ))}
               </tr>
-              <tr>
+              {!showDailyTarget && <tr>
                 {visibleDays.map((d) => (
                   <FragmentHeaders
                     key={d}
                     day={d}
                     handle={handle}
-                    showMeta={showMeta}
+                    columns={dayColumnKeys}
                   />
                 ))}
-              </tr>
+              </tr>}
             </thead>
             <tbody>
               {filtered.map((p) => (
@@ -915,7 +1006,11 @@ export function AdvisorsSheet({
                       <option value="inactive">Inactivo</option>
                     </select>
                   </td>
-                  {visibleDays.map((d) => {
+                  {showDailyTarget ? (
+                    <td data-readonly="true" data-fill-kind="manual">
+                      {advisorDailySalesTarget(p, showMeta)?.toLocaleString("es-PE") ?? "—"}
+                    </td>
+                  ) : visibleDays.map((d) => {
                     const c = p.days[d];
                     return (
                       <AdvisorDay
@@ -923,7 +1018,7 @@ export function AdvisorsSheet({
                         person={p}
                         day={d}
                         cell={c}
-                        showMeta={showMeta}
+                        columns={dayColumnKeys}
                         today={today}
                         disabled={busy || loading}
                         onError={setMessage}
@@ -970,7 +1065,7 @@ export function AdvisorsSheet({
           )}
         </div>
       )}
-      {navigation}
+      {!showDailyTarget && navigation}
       {rolePerson && (
         <AdvisorCommercialRole
           name={rolePerson.name}
@@ -1021,10 +1116,10 @@ export function AdvisorsSheet({
 function FragmentHeaders({
   day,
   handle,
-  showMeta,
+  columns,
 }: {
   day: string;
-  showMeta: boolean;
+  columns: ReadonlySet<string>;
   handle: (key: string, label: string) => ReactNode;
 }) {
   const header = (
@@ -1034,49 +1129,44 @@ function FragmentHeaders({
     kind: "manual" | "automatic",
     formula?: string,
     nextDay = false,
-  ) => (
-    <th
-      scope="col"
-      aria-label={label}
-      data-fill-kind={kind}
-      title={formula ?? label}
-    >
-      {code}
-      {handle(day + key, label + " " + day)}
-      <small className="advisor-column-description">{label}</small>
-      {formula ? (
-        <small>{formula}</small>
-      ) : (
-        <SheetDataFillBadge kind={kind} nextDay={nextDay} />
-      )}
-    </th>
-  );
+  ) =>
+    columns.has(key) ? (
+      <th
+        scope="col"
+        aria-label={label}
+        data-fill-kind={kind}
+        title={formula ?? label}
+      >
+        {code}
+        {handle(day + key, label + " " + day)}
+        <small className="advisor-column-description">{label}</small>
+        {formula ? (
+          <small>{formula}</small>
+        ) : (
+          <SheetDataFillBadge kind={kind} nextDay={nextDay} />
+        )}
+      </th>
+    ) : null;
   return (
     <>
       {header("attendance", "A", "Asistencia", "manual")}
       {header("absence", "H", "Inasistencia", "manual")}
-      {!showMeta && header("advisorBase", "BC", "Base por contactar", "manual")}
+      {header("advisorBase", "BC", "Base por contactar", "manual")}
       {header("sales", "V", "Ventas", "automatic")}
-      {!showMeta && (
-        <>
-          {header(
-            "effectivenessBC",
-            "Efectividad",
-            "Ventas / BC",
-            "automatic",
-            "V / BC × 100",
-          )}
-        </>
+      {header(
+        "effectivenessBC",
+        "Efectividad",
+        "Ventas / BC",
+        "automatic",
+        "V / BC × 100",
       )}
-      {showMeta && (
-        <>
-          {header("metaBase", "B Meta", "Base de Meta", "automatic")}
-          {header("metaSpend", "G Meta", "Gasto de Meta", "automatic")}
-          <th scope="col" data-fill-kind="automatic" title="V / B Meta × 100">
-            Efectividad
-            {handle(day + "metaEffectiveness", "Efectividad Meta " + day)}
-          </th>
-        </>
+      {header("metaBase", "B Meta", "Base de Meta", "automatic")}
+      {header("metaSpend", "G Meta", "Gasto de Meta", "automatic")}
+      {columns.has("metaEffectiveness") && (
+        <th scope="col" data-fill-kind="automatic" title="V / B Meta × 100">
+          Efectividad
+          {handle(day + "metaEffectiveness", "Efectividad Meta " + day)}
+        </th>
       )}
     </>
   );
@@ -1084,7 +1174,7 @@ function FragmentHeaders({
 function AdvisorDay({
   person,
   day,
-  showMeta,
+  columns,
   today,
   cell,
   disabled,
@@ -1096,7 +1186,7 @@ function AdvisorDay({
 }: {
   person: Person;
   day: string;
-  showMeta: boolean;
+  columns: ReadonlySet<string>;
   today: string;
   cell: Day;
   disabled: boolean;
@@ -1108,7 +1198,7 @@ function AdvisorDay({
     v: import("../../lib/meta-ads/advisor-absence").AbsenceInput,
   ) => Promise<void>;
 }) {
-  const metaMoney = showMeta
+  const metaMoney = columns.has("metaSpend")
     ? advisorFinancialSummary([
         { day, sales: cell.sales, financial: cell.financial },
       ]).money
@@ -1153,40 +1243,44 @@ function AdvisorDay({
   };
   return (
     <>
-      <td
-        data-fill-kind="manual"
-        className="advisor-attendance"
-        data-status={cell.status ?? ""}
-      >
-        {disabled ? (
-          <span>
-            {statuses.find((s) => s.value === (cell.status ?? ""))?.label}
-          </span>
-        ) : (
-          <SheetSearchSelect
-            compact
-            displayLabel
-            placeholder="Sin registrar"
-            label={`Asistencia ${person.name} ${day}`}
-            value={cell.status ?? ""}
-            options={statuses}
-            onSelect={(v) => onSave((v || null) as Attendance)}
+      {columns.has("attendance") && (
+        <td
+          data-fill-kind="manual"
+          className="advisor-attendance"
+          data-status={cell.status ?? ""}
+        >
+          {disabled ? (
+            <span>
+              {statuses.find((s) => s.value === (cell.status ?? ""))?.label}
+            </span>
+          ) : (
+            <SheetSearchSelect
+              compact
+              displayLabel
+              placeholder="Sin registrar"
+              label={`Asistencia ${person.name} ${day}`}
+              value={cell.status ?? ""}
+              options={statuses}
+              onSelect={(v) => onSave((v || null) as Attendance)}
+              onError={onError}
+            />
+          )}
+        </td>
+      )}
+      {columns.has("absence") && (
+        <td className="advisor-hours" data-fill-kind="manual">
+          <AdvisorAbsenceCell
+            advisorId={person.id}
+            name={person.name}
+            day={day}
+            value={cell.absence}
+            disabled={disabled}
+            onSave={onAbsenceSave}
             onError={onError}
           />
-        )}
-      </td>
-      <td className="advisor-hours" data-fill-kind="manual">
-        <AdvisorAbsenceCell
-          advisorId={person.id}
-          name={person.name}
-          day={day}
-          value={cell.absence}
-          disabled={disabled}
-          onSave={onAbsenceSave}
-          onError={onError}
-        />
-      </td>
-      {!showMeta && (
+        </td>
+      )}
+      {columns.has("advisorBase") && (
         <td
           aria-label={`BC ${person.name} ${day}`}
           data-fill-kind="manual"
@@ -1206,69 +1300,73 @@ function AdvisorDay({
           </button>
         </td>
       )}
-      <td
-        data-fill-kind="automatic"
-        title={
-          cell.historicalSales
-            ? "Total histórico importado del asesor, independiente de los diplomados sin vendedor identificado."
-            : "Ventas recibidas de las hojas, registradas a nombre del asesor"
-        }
-      >
-        <button
-          type="button"
-          className="advisor-sales-detail-trigger"
-          aria-label={`Detalle de ventas ${person.name} ${day}`}
-          onClick={onDetail}
+      {columns.has("sales") && (
+        <td
+          data-fill-kind="automatic"
+          title={
+            cell.historicalSales
+              ? "Total histórico importado del asesor, independiente de los diplomados sin vendedor identificado."
+              : "Ventas recibidas de las hojas, registradas a nombre del asesor"
+          }
         >
-          {cell.na
-            ? "N.A."
-            : cell.sales === null
-              ? "—"
-              : advisorCountFormat.format(cell.sales)}
-          {cell.partial ? " *" : ""}
-        </button>
-      </td>
-      {!showMeta && rateCell("BC")}
-      {showMeta && (
-        <>
-          <td
-            aria-label={`B Meta ${person.name} ${day}`}
-            data-readonly="true"
-            data-fill-kind="automatic"
-            title="Base original de Meta de las campañas asignadas en esta fecha; el asterisco indica datos parciales."
+          <button
+            type="button"
+            className="advisor-sales-detail-trigger"
+            aria-label={`Detalle de ventas ${person.name} ${day}`}
+            onClick={onDetail}
           >
-            {cell.financial?.base == null
-              ? "—"
-              : advisorCountFormat.format(cell.financial.base) +
-                (metaPartial ? " *" : "")}
-          </td>
-          <td
-            aria-label={`G Meta ${person.name} ${day}`}
-            data-readonly="true"
-            data-fill-kind="automatic"
-            title="Gasto original de Meta, separado por moneda."
-          >
-            {metaMoney.length
-              ? metaMoney.map((v) => (
-                  <span key={v.currency} style={{ display: "block" }}>
-                    {formatMetaMoney(v.spend, v.currency)}
-                    {v.spend !== null && metaPartial ? " *" : ""}
-                  </span>
-                ))
-              : "—"}
-          </td>
-          <td
-            aria-label={`Efectividad Meta ${person.name} ${day}`}
-            data-readonly="true"
-            data-fill-kind="automatic"
-            title={metaRate.reason}
-          >
-            {metaRate.value === null
-              ? "—"
-              : advisorRateFormat.format(metaRate.value) +
-                (metaPartial || cell.partial ? " *" : "")}
-          </td>
-        </>
+            {cell.na
+              ? "N.A."
+              : cell.sales === null
+                ? "—"
+                : advisorCountFormat.format(cell.sales)}
+            {cell.partial ? " *" : ""}
+          </button>
+        </td>
+      )}
+      {columns.has("effectivenessBC") && rateCell("BC")}
+      {columns.has("metaBase") && (
+        <td
+          aria-label={`B Meta ${person.name} ${day}`}
+          data-readonly="true"
+          data-fill-kind="automatic"
+          title="Base original de Meta de las campañas asignadas en esta fecha; el asterisco indica datos parciales."
+        >
+          {cell.financial?.base == null
+            ? "—"
+            : advisorCountFormat.format(cell.financial.base) +
+              (metaPartial ? " *" : "")}
+        </td>
+      )}
+      {columns.has("metaSpend") && (
+        <td
+          aria-label={`G Meta ${person.name} ${day}`}
+          data-readonly="true"
+          data-fill-kind="automatic"
+          title="Gasto original de Meta, separado por moneda."
+        >
+          {metaMoney.length
+            ? metaMoney.map((v) => (
+                <span key={v.currency} style={{ display: "block" }}>
+                  {formatMetaMoney(v.spend, v.currency)}
+                  {v.spend !== null && metaPartial ? " *" : ""}
+                </span>
+              ))
+            : "—"}
+        </td>
+      )}
+      {columns.has("metaEffectiveness") && (
+        <td
+          aria-label={`Efectividad Meta ${person.name} ${day}`}
+          data-readonly="true"
+          data-fill-kind="automatic"
+          title={metaRate.reason}
+        >
+          {metaRate.value === null
+            ? "—"
+            : advisorRateFormat.format(metaRate.value) +
+              (metaPartial || cell.partial ? " *" : "")}
+        </td>
       )}
     </>
   );

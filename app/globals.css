@@ -3090,7 +3090,9 @@ tr[data-advisor-drop] > td { border-top:2px solid var(--accent)!important; }
   padding: 6px 4px;
 }
 .advisor-sheet-totals > strong { font-size: 12px; }
+.advisor-sheet-totals > select { font-size: 12px; max-width: 100%; }
 .advisor-sheet-totals dl { display: flex; flex: 1; flex-wrap: wrap; gap: 4px; margin: 0; }
+.advisor-sheet-totals dl.advisor-single-total { flex: 0 1 auto; }
 .advisor-sheet-totals dl > div {
   flex: 1 0 auto;
   padding: 4px 8px;
