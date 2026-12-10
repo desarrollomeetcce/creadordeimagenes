@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import {
   MAX_BYTES,
   MAX_CLIPS,
@@ -43,6 +44,9 @@ import { useStudioDevice } from "./device";
 import { Recordings } from "./recordings";
 import { ScreenCapture } from "./capture";
 import "./video-editor.css";
+const VideoCompressor = dynamic(() =>
+  import("./compressor").then((m) => m.VideoCompressor),
+);
 type Tab = "medios" | "estilo" | "subtitulos" | "clips";
 export function VideoEditor({
   userId,
@@ -54,6 +58,9 @@ export function VideoEditor({
   standalone?: boolean;
 }) {
   const [reviewId, setReviewId] = useState("");
+  const [compression, setCompression] = useState<{
+    initialAsset?: MediaAsset;
+  } | null>(null);
   const pendingRecordingSave = useRef("");
   const [assets, setAssets] = useState<MediaAsset[]>([]),
     [clips, setClips] = useState<Clip[]>([]),
@@ -706,6 +713,22 @@ export function VideoEditor({
             <StudioIcon name="download" size={16} />
             <span>Instalar app</span>
           </a>
+          <button
+            type="button"
+            className="ve-compress-launch"
+            aria-label="Comprimir"
+            disabled={!!busy}
+            onClick={() => {
+              video.current?.pause();
+              setPlaying(false);
+              setCompression({
+                initialAsset: asset?.kind === "video" ? asset : undefined,
+              });
+            }}
+          >
+            <StudioIcon name="compress" size={17} />
+            <span>Comprimir</span>
+          </button>
           <button
             type="button"
             className="ve-primary"
@@ -1719,6 +1742,10 @@ export function VideoEditor({
           storageError={error}
           onSelect={setReviewId}
           onClose={() => setReviewId("")}
+          onCompress={(a) => {
+            setReviewId("");
+            setCompression({ initialAsset: a });
+          }}
           onAdd={(a) => {
             addClip(a);
             setReviewId("");
@@ -1749,6 +1776,13 @@ export function VideoEditor({
                 "",
             );
           }}
+        />
+      )}
+      {compression && (
+        <VideoCompressor
+          assets={assets}
+          initialAsset={compression.initialAsset}
+          onClose={() => setCompression(null)}
         />
       )}
       {capture && canCapture && (

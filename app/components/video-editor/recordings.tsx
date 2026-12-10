@@ -21,6 +21,7 @@ export function Recordings({
   onRemove,
   onAdd,
   onSaveProject,
+  onCompress,
   storageMessage,
   storageError,
 }: {
@@ -31,6 +32,7 @@ export function Recordings({
   onRemove: (asset: MediaAsset) => void;
   onAdd: (asset: MediaAsset) => void;
   onSaveProject: () => void;
+  onCompress: (asset: MediaAsset) => void;
   storageMessage: string;
   storageError: string;
 }) {
@@ -259,6 +261,9 @@ export function Recordings({
           </small>
           <button type="button" disabled={!!busy} onClick={() => onAdd(asset)}>
             Añadir al montaje
+          </button>
+          <button type="button" disabled={!!busy} onClick={() => onCompress(asset)}>
+            <StudioIcon name="compress" size={16} /> Comprimir grabación
           </button>
           <button type="button" disabled={!!busy} onClick={onSaveProject}>
             Guardar proyecto local

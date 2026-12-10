@@ -1,3 +1,11 @@
+## 10/12/2026 · Compresor de video en Pulpo Studio
+
+Nuevo acceso Comprimir, independiente del montaje, y Comprimir grabación desde la revisión. Web y PWA instalada reutilizan la misma interfaz. Calidad alta/Equilibrado/Más ligero conservan proporción y audio, ajustan bitrate de origen y no aumentan resolución. Tamaño estimado antes de procesar y resultado real al finalizar, con aviso honesto si el archivo no se reduce. Vista previa Original/Comprimido, progreso/cancelación, guardar con carpeta cuando esté disponible y descarga directa. Cancelar el selector conserva el resultado.
+
+Procesamiento local con el encoder existente, modal/motor bajo demanda y sin nueva dependencia ni subida al servidor. Fuente y proyecto intactos; límites100MB/5min existentes. No cambia permisos, campañas, IA, IndexedDB ni exportación normal. Se incorporaron primero las tres actualizaciones remotas de main sin conflicto. Ver docs/VIDEO_EDITOR.md.
+
+18 pruebas del editor y410 generales pasan; TypeScript/build de producción correctos. Chromium/FFprobe verifican compresión real con audio y descarga, cancelación/guardado, tamaño mayor correctamente señalado, móvil sin desbordamiento y montaje intacto. Regresión completa del grabador/editor pasa, incluida compresión directa de grabación sin audio con fotogramas reales y duración válida. Metadatos ya cargados se leen sin depender de un nuevo evento, evitando botón deshabilitado con videos de biblioteca. QA sintética; despliegue del VPS e instalación nativa no verificados.
+
 ## 04/12/2026 · Corregir país de fila sin desactivar y selección de asesor
 
 La corrección de Honduras a Paraguay ahora traslada la identidad local activa/inactiva, tareas y controles de Inventario y la asociación interna de Meta Ads en la misma transacción autorizada. Conserva ventas, moneda, responsables e historiales; un estado inactivo antiguo del destino no desactiva el origen corregido. Registra la corrección para rechazar observaciones de estado atrasadas. No cambia entrega, segmentación, presupuestos ni estados publicitarios reales. Respeta 409/CAS y reutilización de destino histórico solo cuando el origen está vacío. Inventario expone el país explícitamente corregido sin renombrar hojas ni aceptar otros cruces históricos.

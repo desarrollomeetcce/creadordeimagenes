@@ -486,6 +486,78 @@ try {
   );
   const review = page.getByRole("dialog", { name: "Tu video está listo" });
   await review.waitFor();
+  await review
+    .getByRole("button", { name: "Comprimir grabación", exact: true })
+    .click();
+  const compressor = page.getByRole("dialog", {
+    name: "Comprimir video",
+    exact: true,
+  });
+  await compressor.waitFor();
+  await compressor.locator("video").waitFor();
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector(".ve-compressor-start");
+      return button && !button.disabled;
+    },
+    null,
+    { timeout: 15000 },
+  );
+  await page.screenshot({
+    path: path.join(artifacts, "compresor-grabacion.png"),
+  });
+  await compressor
+    .getByRole("button", { name: "Comprimir video", exact: true })
+    .click();
+  await compressor
+    .getByRole("button", { name: "Guardar video comprimido", exact: true })
+    .waitFor({ timeout: 30000 });
+  const compressedDownload = page.waitForEvent("download");
+  await compressor
+    .getByRole("button", {
+      name: "Descargar resultado directamente",
+      exact: true,
+    })
+    .click();
+  const compressedRecording = await compressedDownload;
+  const compressedRecordingPath = path.join(
+    artifacts,
+    compressedRecording.suggestedFilename(),
+  );
+  await compressedRecording.saveAs(compressedRecordingPath);
+  const compressedProbe = JSON.parse(
+    execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "quiet",
+        "-count_frames",
+        "-show_format",
+        "-show_streams",
+        "-of",
+        "json",
+        compressedRecordingPath,
+      ],
+      { encoding: "utf8" },
+    ),
+  );
+  const compressedVideo = compressedProbe.streams.find(
+    (s) => s.codec_type === "video",
+  );
+  assert.equal(compressedVideo.width, 640);
+  assert.equal(compressedVideo.height, 360);
+  assert(
+    Number(compressedVideo.nb_read_frames) > 0,
+    "Silent screen recordings must retain actual video frames",
+  );
+  assert(Number(compressedProbe.format.duration) > 1);
+  await compressor
+    .getByRole("button", { name: "Cerrar compresor", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Ver mis grabaciones", exact: true })
+    .click();
+  await review.waitFor();
   await review.getByText("640 × 360 píxeles", { exact: false }).waitFor();
   await review
     .locator(".ve-recording-stage video")

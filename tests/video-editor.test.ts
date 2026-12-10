@@ -266,3 +266,69 @@ test("recording resolution preserves aspect, stays bounded and never upscales th
   for (const invalid of [NaN, Infinity, 0, 20000])
     assert.throws(() => recordingDimensions(invalid, 1080, 720));
 });
+
+import { compressionPlan } from "../lib/video-editor/compression";
+import { exportVideo } from "../lib/video-editor/export";
+test("compression targets preserve portrait/landscape aspect and reduce bitrate without upscaling", () => {
+  for (const [w, h] of [
+    [3840, 2160],
+    [2160, 3840],
+    [320, 240],
+  ]) {
+    const plans = (["high", "balanced", "light"] as const).map((p) =>
+      compressionPlan(w, h, 60, 60 * 1048576, p),
+    );
+    for (const p of plans) {
+      assert(p.size[0] <= w && p.size[1] <= h);
+      assert.equal(p.size[0] % 2, 0);
+      assert.equal(p.size[1] % 2, 0);
+      assert(Math.abs(p.size[0] / p.size[1] - w / h) < 0.01);
+      assert(p.estimatedBytes < 60 * 1048576);
+      assert(p.videoBitsPerSecond >= 80000);
+    }
+    assert(plans[0].estimatedBytes > plans[1].estimatedBytes);
+    assert(plans[1].estimatedBytes > plans[2].estimatedBytes);
+  }
+});
+test("compression estimates adapt to the source and do not promise savings for already tiny files", () => {
+  const small = compressionPlan(320, 240, 10, 4096, "balanced");
+  assert(small.estimatedBytes > 4096);
+  const source = compressionPlan(1280, 720, 20, 1048576, "balanced");
+  assert(source.estimatedBytes < 1048576);
+  assert(source.videoBitsPerSecond < 1600000);
+  for (const duration of [0, 0.1, NaN, Infinity, 301])
+    assert.throws(() => compressionPlan(640, 480, duration, 1048576, "light"));
+  for (const bytes of [0, -1, Infinity, 101 * 1048576])
+    assert.throws(() => compressionPlan(640, 480, 10, bytes, "light"));
+  assert.throws(() => compressionPlan(0, 480, 10, 1048576, "light"));
+  assert.throws(() => compressionPlan(640, 480, 10, 1048576, "bad" as never));
+});
+test("invalid compression parameters fail before any browser encoder or media resource is allocated", async () => {
+  for (const patch of [
+    { videoBitsPerSecond: NaN },
+    { videoBitsPerSecond: 9000000 },
+    { audioBitsPerSecond: 0 },
+    { frameRate: 200 },
+  ]) {
+    await assert.rejects(
+      () =>
+        exportVideo(
+          [],
+          [],
+          "16:9",
+          false,
+          new AbortController().signal,
+          () => {},
+          "classic",
+          [640, 480],
+          {
+            videoBitsPerSecond: 650000,
+            audioBitsPerSecond: 64000,
+            frameRate: 24,
+            ...patch,
+          },
+        ),
+      /compresión inválidos/,
+    );
+  }
+});

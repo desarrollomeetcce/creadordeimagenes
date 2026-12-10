@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 const shapes = {
+  compress: (
+    <>
+      <path d="M8 3v5H3m5 0L2 2m14 1v5h5m-5 0 6-6M8 21v-5H3m5 0-6 6m14-1v-5h5m-5 0 6 6" />
+    </>
+  ),
   media: (
     <>
       <rect x="3" y="3" width="18" height="18" rx="4" />

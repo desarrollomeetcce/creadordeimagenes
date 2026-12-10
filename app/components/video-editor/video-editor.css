@@ -2810,3 +2810,281 @@ body:has(.ve-editor) > .theme-toggle {
   border: 1px solid #aa778c;
   color: #ffe5ed;
 }
+
+/* Video compressor: shared by the browser and installed Pulpo Studio. */
+.ve-dialog.ve-compressor {
+  width: min(960px, 96vw);
+  background: linear-gradient(145deg, #242034, #191923);
+  border-color: #544468;
+}
+.ve-compressor-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ve-compressor-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  color: #d9c4ff;
+  background: #bb92ff1a;
+  border: 1px solid #bba0f333;
+  border-radius: 17px;
+}
+.ve-compressor h2 {
+  margin: 3px 0 0;
+}
+.ve-compressor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 26px;
+  margin-top: 22px;
+}
+.ve-compressor-media,
+.ve-compressor-settings {
+  min-width: 0;
+}
+.ve-compressor h3 {
+  color: #eee6ff;
+  margin: 0 0 13px;
+  font-size: 15px;
+}
+.ve-compressor-player,
+.ve-compressor-empty {
+  border: 1px solid #42394f;
+  border-radius: 15px;
+  background: #100e18;
+  overflow: hidden;
+}
+.ve-compressor-player {
+  height: 250px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ve-compressor-player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.ve-compressor-empty {
+  min-height: 280px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.ve-compressor-empty > svg {
+  color: #ba9de1;
+  margin-bottom: 18px;
+}
+.ve-compressor-file {
+  display: grid;
+  gap: 3px;
+  margin: 12px 0;
+}
+.ve-compressor-file strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ve-compressor small {
+  font-size: 11px;
+  color: #b7acc8;
+}
+.ve-compressor-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  margin-top: 15px;
+}
+.ve-compressor-sources label {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 150px;
+}
+.ve-compressor select {
+  width: 100%;
+  min-width: 0;
+  color: #eee6ff;
+  background: #2a2535;
+  border: 1px solid #50435f;
+  border-radius: 9px;
+  padding: 9px;
+}
+.ve-compressor-presets {
+  display: grid;
+  gap: 8px;
+}
+.ve-compressor-presets > button {
+  justify-content: space-between;
+  text-align: left;
+  padding: 12px 14px;
+  min-height: 62px;
+  background: #25222f;
+  border-color: #40394e;
+}
+.ve-compressor-presets > button[aria-pressed="true"] {
+  background: #b799f014;
+  border-color: #bf9ff7;
+  box-shadow: inset 3px 0 #bf9ff7;
+}
+.ve-compressor-presets > button > span:first-child {
+  display: grid;
+  gap: 2px;
+}
+.ve-compressor-radio {
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #655778;
+  border-radius: 50%;
+  color: #e9daff;
+}
+.ve-compressor-presets [aria-pressed="true"] .ve-compressor-radio {
+  background: #8260b9;
+  border-color: #b798e4;
+}
+.ve-compressor-sizes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px;
+  margin: 17px 0 10px;
+  border-radius: 12px;
+  border: 1px solid #4b3b5e;
+  background: #100d183b;
+}
+.ve-compressor-sizes > div {
+  display: grid;
+  gap: 4px;
+}
+.ve-compressor-sizes strong {
+  font-size: 23px;
+  color: #f5edff;
+}
+.ve-compressor-sizes > svg {
+  color: #9b84b9;
+}
+.ve-compressor .ve-compressor-note {
+  display: block;
+  line-height: 1.7;
+  margin-top: 10px;
+}
+.ve-compressor .ve-compressor-start {
+  width: 100%;
+  margin-top: 14px;
+  min-height: 42px;
+}
+.ve-compressor-compare {
+  display: flex;
+  gap: 6px;
+}
+.ve-compressor-compare button {
+  flex: 1;
+}
+.ve-compressor-compare [aria-pressed="true"] {
+  color: #e5d2ff;
+  border-color: #b294dd;
+  background: #8e65c12a;
+}
+.ve-compressor .ve-compressor-outcome {
+  padding: 11px;
+  background: #c4963920;
+  color: #f3d899;
+  border-radius: 9px;
+}
+.ve-compressor .ve-compressor-outcome[data-reduced="true"] {
+  background: #58bd9020;
+  color: #9ee6c5;
+}
+.ve-compressor .ve-compressor-error {
+  color: #ffb9c4;
+  background: #e0657920;
+  padding: 12px;
+  border-radius: 9px;
+}
+.ve-compressor-progress {
+  margin-top: 18px;
+  padding: 14px;
+  background: #0d0c1655;
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.ve-compressor-progress progress {
+  flex: 1;
+  min-width: 100px;
+  accent-color: #bfa0f6;
+}
+.ve-compressor > footer {
+  justify-content: space-between;
+  border-top: 1px solid #3e334d;
+  padding-top: 16px;
+}
+.ve-compressor > footer > small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #b6d4c7;
+}
+@media (max-width: 700px) {
+  .ve-dialog.ve-compressor {
+    padding: 18px;
+    max-height: 94dvh;
+    border-radius: 16px;
+  }
+  .ve-compressor-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ve-compressor-player {
+    height: 190px;
+  }
+  .ve-compressor-empty {
+    min-height: 180px;
+    padding: 20px;
+  }
+  .ve-compressor-heading {
+    gap: 9px;
+  }
+  .ve-compressor-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .ve-compressor h2 {
+    font-size: 21px;
+  }
+  .ve-compressor .ve-kicker {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  .ve-compressor select {
+    font-size: 16px;
+  }
+  .ve-compressor-presets > button {
+    min-height: 55px;
+  }
+  .ve-editor .ve-header-actions > .ve-compress-launch {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    justify-self: stretch;
+  }
+}
+.ve-editor .ve-header-actions > .ve-compress-launch > span {
+  display: inline;
+}
+.ve-compressor input[type="file"] { display: none; }
+.ve-compressor-sources label { color: #c7badc; }

@@ -66,7 +66,23 @@ export async function exportVideo(
   progress: (value: number) => void,
   style: CaptionStyle = "classic",
   outputSize?: [number, number],
+  encoding?: {
+    videoBitsPerSecond: number;
+    audioBitsPerSecond: number;
+    frameRate: number;
+  },
 ) {
+  if (
+    encoding &&
+    (!Number.isInteger(encoding.videoBitsPerSecond) ||
+      encoding.videoBitsPerSecond < 80000 ||
+      encoding.videoBitsPerSecond > 8000000 ||
+      !Number.isInteger(encoding.audioBitsPerSecond) ||
+      encoding.audioBitsPerSecond < 32000 ||
+      encoding.audioBitsPerSecond > 256000 ||
+      ![15, 24, 30].includes(encoding.frameRate))
+  )
+    throw new Error("Parámetros de compresión inválidos.");
   if (
     outputSize &&
     (outputSize.some(
@@ -99,14 +115,15 @@ export async function exportVideo(
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
-  const stream = canvas.captureStream(30),
+  const stream = canvas.captureStream(encoding?.frameRate ?? 30),
     audio = new AudioContext(),
     dest = audio.createMediaStreamDestination();
   await audio.resume();
   dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 2400000,
+    videoBitsPerSecond: encoding?.videoBitsPerSecond ?? 2400000,
+    ...(encoding ? { audioBitsPerSecond: encoding.audioBitsPerSecond } : {}),
   });
   let chunks: Blob[] = [],
     bytes = 0,

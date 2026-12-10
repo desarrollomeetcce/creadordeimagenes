@@ -72,3 +72,18 @@ Guardar original conserva el archivo tal cual. Exportar esta grabación ofrece48
 Guardar original/video usa showSaveFilePicker, si está disponible, desde el clic del usuario para elegir nombre y carpeta. En otros navegadores usa descarga normal y la ubicación que estos configuren. Descargar original directamente siempre permite evitar el selector. Cancelar conserva el video; un fallo de escritura intenta abortar el destino y mantiene el original. No requiere permisos globales al disco ni sube archivos.
 
 Referencias oficiales consultadas: [Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture/) (requestWindow, estilos, pagehide y controles propios), [MediaRecorder.pause](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/pause) y [showSaveFilePicker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker). Su disponibilidad depende del navegador y no equivale a instalar un programa nativo.
+
+
+## Compresor de video · 10/12/2026
+
+**Pulpo Studio → Comprimir** abre una herramienta independiente del montaje, tanto en web como en la misma app instalada desde el navegador. La revisión de una grabación también ofrece **Comprimir grabación** y precarga ese original. Se puede elegir otro archivo o video de la biblioteca sin añadirlo al proyecto ni modificar clips, subtítulos, copias guardadas o archivos originales.
+
+Tres presets locales: Calidad alta (hasta1080p), Equilibrado (hasta720p) y Más ligero (hasta480p). Conserva proporción, dimensiones pares y el límite de1920px; no amplía un original pequeño. Reutiliza el encoder del editor con bitrate de video/audio explícitos y ajustados al peso/duración de origen. El montaje y la exportación habitual mantienen sus valores anteriores cuando no se pasan opciones de compresión. Conserva audio, sin añadir filtros, texto o subtítulos del proyecto al video independiente.
+
+La estimación es aproximada y se etiqueta como tal. Al terminar se muestra el tamaño real, el porcentaje de reducción cuando es positivo y vista previa Original/Comprimido. Si el resultado pesa igual o más, lo indica y propone Más ligero o conservar el original. No garantiza porcentajes o un tamaño máximo exacto. El formato resultante es MP4 o WebM según las capacidades reales del navegador, con extensión correcta y duración WebM finalizada.
+
+Progreso y Cancelar compresión; cerrar cancela el trabajo y libera recursos. El resultado permanece en memoria hasta cambiar fuente/preset o cerrar la herramienta, por lo que debe guardarse antes. Guardar permite elegir carpeta/nombre donde exista showSaveFilePicker; en los demás casos usa descarga normal. Cancelar el selector conserva el resultado y existe descarga directa de respaldo. La experiencia móvil se adapta a una columna con controles accesibles y cierre/Escape/foco de retorno.
+
+Límites heredados:100MB por archivo, duración entre0,2segundos y5minutos, MP4/MOV/WebM que el navegador pueda decodificar. Codificación local en tiempo real; mantener la ventana visible, sin prometer exportación acelerada ni captura móvil. El modal y el motor se cargan solo al solicitarlos; no hay nueva dependencia, API, permiso, consulta periódica, IA, subida al servidor ni duplicación persistente de archivos. No se crean instaladores EXE/DMG/APK; esta función se comparte con la PWA existente.
+
+QA reproducible de compresión: `node tests/browser/video-compressor.mjs`, con las mismas variables locales de Playwright/Chromium/servidor que el editor. Genera videos sintéticos mediante FFmpeg; la identidad/API se simula, pero decodificación, canvas, encoder, audio, descarga y FFprobe son reales. No equivale a probar instalación nativa Windows/Mac ni el despliegue productivo.
