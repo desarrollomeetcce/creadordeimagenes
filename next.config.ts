@@ -6,6 +6,12 @@ const config: NextConfig = {
       "./assets/fonts/*",
       "./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded*",
     ],
+    "/api/studio-runtime/*": [
+      "./node_modules/@ffmpeg/ffmpeg/dist/esm/*.js",
+      "./node_modules/@ffmpeg/core/dist/esm/*",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./assets/fonts/DejaVuSans.ttf",
+    ],
   },
   serverExternalPackages: [
     "argon2",

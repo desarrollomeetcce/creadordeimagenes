@@ -87,3 +87,8 @@ Progreso y Cancelar compresión; cerrar cancela el trabajo y libera recursos. El
 Límites heredados:100MB por archivo, duración entre0,2segundos y5minutos, MP4/MOV/WebM que el navegador pueda decodificar. Codificación local en tiempo real; mantener la ventana visible, sin prometer exportación acelerada ni captura móvil. El modal y el motor se cargan solo al solicitarlos; no hay nueva dependencia, API, permiso, consulta periódica, IA, subida al servidor ni duplicación persistente de archivos. No se crean instaladores EXE/DMG/APK; esta función se comparte con la PWA existente.
 
 QA reproducible de compresión: `node tests/browser/video-compressor.mjs`, con las mismas variables locales de Playwright/Chromium/servidor que el editor. Genera videos sintéticos mediante FFmpeg; la identidad/API se simula, pero decodificación, canvas, encoder, audio, descarga y FFprobe son reales. No equivale a probar instalación nativa Windows/Mac ni el despliegue productivo.
+
+
+## Herramientas de archivos · 10/12/2026
+
+La cabecera incorpora **Herramientas** para convertir audio/video, recuperar y editar texto DOCX/PDF/TXT, manipular páginas PDF e imágenes. Web y app instalada comparten esta sección, bajo demanda y sin subir archivos. OGG/Opus de WhatsApp→MP3, salidas MP3/M4A/WAV/OGG-Vorbis/FLAC y MP4/MOV/WebM reales; texto→Word/PDF, notas/orden/giro/unión de páginas e imágenes→PDF. La edición de texto reconstruye el diseño y no incluye OCR para escaneados. Los archivos originales y el montaje se conservan. Formatos, límites, motores, licencias, pruebas y despliegue en [STUDIO_FILE_TOOLS.md](STUDIO_FILE_TOOLS.md).

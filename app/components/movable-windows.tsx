@@ -27,7 +27,7 @@ export function MovableWindows() {
     const isOpen = (el: HTMLElement) =>
       el.matches("dialog[open], [popover]:popover-open") &&
       !el.matches(
-        ".expandable-panel.inline, .financial-table-window[data-table-window-mode=inline]",
+        ".expandable-panel.inline, .financial-table-window[data-table-window-mode=inline], [data-window-static=true]",
       );
     const isExpanded = (el: HTMLElement) =>
       el.dataset.expanded === "true" ||

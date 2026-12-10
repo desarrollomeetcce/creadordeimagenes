@@ -47,6 +47,9 @@ import "./video-editor.css";
 const VideoCompressor = dynamic(() =>
   import("./compressor").then((m) => m.VideoCompressor),
 );
+const StudioTools = dynamic(() =>
+  import("../studio-tools").then((m) => m.StudioTools),
+);
 type Tab = "medios" | "estilo" | "subtitulos" | "clips";
 export function VideoEditor({
   userId,
@@ -58,6 +61,7 @@ export function VideoEditor({
   standalone?: boolean;
 }) {
   const [reviewId, setReviewId] = useState("");
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [compression, setCompression] = useState<{
     initialAsset?: MediaAsset;
   } | null>(null);
@@ -737,6 +741,20 @@ export function VideoEditor({
           >
             <span>Exportar</span>
             <StudioIcon name="download" size={17} />
+          </button>
+          <button
+            type="button"
+            className="ve-tools-launch"
+            aria-label="Herramientas de archivos"
+            disabled={!!busy}
+            onClick={() => {
+              video.current?.pause();
+              setPlaying(false);
+              setToolsOpen(true);
+            }}
+          >
+            <StudioIcon name="tools" size={17} />
+            <span>Herramientas</span>
           </button>
         </div>
       </header>
@@ -1784,6 +1802,9 @@ export function VideoEditor({
           initialAsset={compression.initialAsset}
           onClose={() => setCompression(null)}
         />
+      )}
+      {toolsOpen && (
+        <StudioTools assets={assets} onClose={() => setToolsOpen(false)} />
       )}
       {capture && canCapture && (
         <ScreenCapture

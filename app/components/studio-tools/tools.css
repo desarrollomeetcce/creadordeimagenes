@@ -1,0 +1,370 @@
+.ve-dialog.st-tools {
+  width: min(1080px, 96vw);
+  padding: 24px;
+  background: linear-gradient(135deg, #242034, #171820);
+  color: #f5efff;
+  border-color: #5a4970;
+  max-height: 94dvh;
+}
+.st-tools .st-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.st-tools .st-heading-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #b59ae923;
+  color: #d2b5ff;
+  border: 1px solid #8062a548;
+}
+.st-tools h2 {
+  margin: 3px 0 0;
+  font-size: 23px;
+}
+.st-tools h3 {
+  color: #efe5fc;
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+.st-tools p {
+  margin: 0 0 16px;
+  color: #bdb0cc;
+  font-size: 13px;
+}
+.st-tools .st-note {
+  display: block;
+  color: #b8aeca;
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 10px 0;
+}
+.st-tools .st-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 6px 0 17px;
+  border-bottom: 1px solid #3c3349;
+  margin-bottom: 20px;
+}
+.st-tools .st-tabs button {
+  white-space: nowrap;
+  flex: 1;
+  background: #292435;
+}
+.st-tools .st-tabs [aria-pressed="true"] {
+  color: #21152d;
+  background: #c4a4f4;
+  border-color: #d5b8ff;
+}
+.st-tools .st-content {
+  min-height: 340px;
+}
+.st-tools .st-pane {
+  min-width: 0;
+}
+.st-tools label {
+  display: grid;
+  gap: 7px;
+  color: #d5c6e7;
+  font-size: 12px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.st-tools input:not([type="file"]),
+.st-tools textarea,
+.st-tools select {
+  font: inherit;
+  font-size: 14px;
+  color: #eee5f8;
+  background: #17131e;
+  border: 1px solid #594368;
+  border-radius: 9px;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  box-shadow: none;
+}
+.st-tools input[type="file"] {
+  display: none;
+}
+.st-tools textarea {
+  resize: vertical;
+  line-height: 1.6;
+  min-height: 100px;
+}
+.st-tools .st-source,
+.st-tools .st-fields,
+.st-tools .st-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.st-tools .st-fields > label,
+.st-tools .st-source > label {
+  flex: 1;
+  min-width: 160px;
+}
+.st-tools .st-file {
+  display: grid;
+  gap: 5px;
+  padding: 13px 15px;
+  background: #13121b77;
+  border: 1px solid #42354f;
+  border-radius: 11px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.st-tools .st-file small {
+  color: #b8abc7;
+  font-size: 11px;
+}
+.st-tools .st-notice {
+  background: #baa2ec12;
+  border-left: 3px solid #a88bc8;
+  padding: 12px 15px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.st-tools .st-error {
+  background: #e7849620;
+  color: #ffc4cf;
+  padding: 13px;
+  border: 1px solid #df7a9040;
+  border-radius: 10px;
+  margin-top: 14px;
+}
+.st-tools .st-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background: #100e1855;
+  padding: 14px;
+  margin: 16px 0;
+  border-radius: 10px;
+  color: #ddd0ed;
+}
+.st-tools .st-job progress {
+  accent-color: #be9ded;
+  min-width: 100px;
+  flex: 1;
+}
+.st-tools .st-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px;
+  border: 1px solid #77b99c4d;
+  border-radius: 12px;
+  background: #71dba912;
+  margin-top: 20px;
+}
+.st-tools .st-result > div {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 140px;
+  overflow-wrap: anywhere;
+}
+.st-tools .st-result small {
+  color: #bdcfbf;
+}
+.st-tools .st-success {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: #9ae1bd;
+  background: #60987922;
+  border-radius: 50%;
+}
+.st-tools > footer {
+  border-top: 1px solid #41324d;
+  padding-top: 16px;
+  justify-content: space-between;
+}
+.st-tools > footer > small {
+  color: #aaa0b8;
+  max-width: 65%;
+  line-height: 1.5;
+  font-size: 11px;
+}
+.st-tools a {
+  color: #d5baff;
+  font-size: 11px;
+}
+.st-tools .st-pdf-list {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+}
+.st-tools .st-pdf-list > div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #12101a66;
+  border-radius: 9px;
+}
+.st-tools .st-pdf-list span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.st-tools .st-pdf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.65fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 16px;
+}
+.st-tools .st-pdf-preview {
+  position: relative;
+  background: #fff;
+  overflow: hidden;
+  line-height: 0;
+  border-radius: 8px;
+}
+.st-tools .st-pdf-preview canvas {
+  width: 100%;
+  display: block;
+  max-width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+.st-tools .st-pdf-note {
+  position: absolute;
+  transform: translateY(-100%);
+  pointer-events: none;
+  color: #17131e;
+  font: 14px/1.3 sans-serif;
+  white-space: pre-wrap;
+  max-width: 80%;
+  background: #c7a0f433;
+  border-bottom: 1px solid #8f63be;
+}
+.st-tools .st-pdf-options {
+  display: grid;
+  gap: 6px;
+}
+.st-tools .st-page-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.st-tools .st-page-nav span {
+  color: #cec0dc;
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .ve-dialog.st-tools {
+    padding: 18px;
+    max-height: 94dvh;
+  }
+  .st-tools h2 {
+    font-size: 19px;
+  }
+  .st-tools .ve-kicker {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  .st-tools .st-heading {
+    gap: 8px;
+  }
+  .st-tools .st-heading-icon {
+    width: 37px;
+    height: 37px;
+    border-radius: 11px;
+  }
+  .st-tools .st-tabs {
+    gap: 5px;
+  }
+  .st-tools .st-tabs button {
+    font-size: 12px;
+    padding: 8px 10px;
+    min-height: 38px;
+  }
+  .st-tools input:not([type="file"]),
+  .st-tools textarea,
+  .st-tools select {
+    font-size: 16px;
+  }
+  .st-tools .st-fields {
+    gap: 0;
+  }
+  .st-tools .st-fields > label {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .st-tools .st-pdf-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .st-tools .st-result > button {
+    flex: 1;
+  }
+  .st-tools > footer > small {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+  .st-tools .st-pdf-list span {
+    font-size: 12px;
+  }
+}
+
+/* A stable workspace: controls remain visible while only the active tool scrolls. */
+.ve-dialog.st-tools[open] {
+  display: flex;
+  flex-direction: column;
+  height: min(900px, 94dvh);
+  overflow: hidden;
+}
+.st-tools > header,
+.st-tools > footer,
+.st-tools .st-tabs {
+  flex-shrink: 0;
+}
+.st-tools .st-tabs {
+  flex-direction: row;
+  align-items: stretch;
+}
+.st-tools .st-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 5px;
+}
+.st-tools .st-pdf-preview {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+.st-tools .st-pdf-preview canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 540px;
+}
+.st-tools .st-pdf-options {
+  position: sticky;
+  top: 0;
+}
+@media (max-width: 700px) {
+  .st-tools .st-tabs button {
+    flex: 0 0 auto;
+  }
+  .st-tools .st-pdf-preview canvas {
+    max-height: 300px;
+  }
+  .st-tools .st-pdf-options {
+    position: static;
+  }
+}

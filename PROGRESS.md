@@ -1,3 +1,11 @@
+## 10/12/2026 · Audio, video, documentos, PDF e imágenes en Pulpo Studio
+
+Herramientas añade cinco espacios bajo demanda en web/PWA: audio (OGG/Opus de WhatsApp→MP3 y MP3/M4A/WAV/OGG-Vorbis/FLAC), video (MP4/MOV/WebM transcodificados con audio), documentos (texto de DOCX/PDF/TXT editable y nueva salida Word/PDF/TXT), PDF con páginas originales (unir/extraer/ordenar/girar/notas/PNG) e imágenes (JPG/PNG/WebP, dimensiones y PDF). Conserva originales/proyectos y no sube archivos ni llama IA/Meta. Guardado con selector o descarga directa y cancelación recuperable.
+
+Panel estable con navegación compacta, contenido desplazable y cierre siempre disponible; opt-out explícito del ajuste global de ventanas sin cambiar los otros diálogos. No simula edición exacta de texto en PDF: reconstrucción de texto y notas/páginas son herramientas separadas, con pérdida de diseño y necesidad de OCR para escaneados claramente indicadas. FFmpeg/core monohilo31MB solo al convertir, assets locales/URLs absolutas y tracing limitado a su endpoint; runtime cerrado y licencias/fuentes disponibles. OGG/WebM salida usa Vorbis porque libopus falló en QA real, manteniendo entrada Opus→MP3 verificada.
+
+Pruebas de herramientas7/7, editor18/18 y generales410/410 pasan; tipos/build correctos. Chromium/WASM/FFprobe/PDF.js/Mammoth/canvas/descargas reales comprueban ocho salidas multimedia, Word/PDF editable, anotación extraíble, escaneado rechazado con aviso OCR, páginas/imágenes y móvil, sin errores de página, escrituras HTTP ni destinos externos. La regresión completa del grabador/editor también pasa sin errores. Identidad/API sintéticas, sin datos productivos ni certificación de instalación nativa o despliegue del VPS. Ver docs/STUDIO_FILE_TOOLS.md y TESTING.md.
+
 ## 10/12/2026 · Compresor de video en Pulpo Studio
 
 Nuevo acceso Comprimir, independiente del montaje, y Comprimir grabación desde la revisión. Web y PWA instalada reutilizan la misma interfaz. Calidad alta/Equilibrado/Más ligero conservan proporción y audio, ajustan bitrate de origen y no aumentan resolución. Tamaño estimado antes de procesar y resultado real al finalizar, con aviso honesto si el archivo no se reduce. Vista previa Original/Comprimido, progreso/cancelación, guardar con carpeta cuando esté disponible y descarga directa. Cancelar el selector conserva el resultado.

@@ -3088,3 +3088,8 @@ body:has(.ve-editor) > .theme-toggle {
 }
 .ve-compressor input[type="file"] { display: none; }
 .ve-compressor-sources label { color: #c7badc; }
+.ve-editor .ve-header-actions > .ve-tools-launch > span { display: inline; }
+@media (max-width: 700px) {
+  .ve-editor .ve-header-actions > .ve-compress-launch { grid-column: 1 / 3; grid-row: 4; }
+  .ve-editor .ve-header-actions > .ve-tools-launch { grid-column: 3 / 5; grid-row: 4; justify-self: stretch; }
+}

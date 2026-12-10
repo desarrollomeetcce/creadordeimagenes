@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
 const shapes = {
+  tools: (
+    <>
+      <path d="M14 5a5 5 0 0 0-6 6L3 16a3 3 0 0 0 5 5l5-5a5 5 0 0 0 6-6l-4 3-4-4Z" />
+      <path d="m18 2 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z" />
+    </>
+  ),
   compress: (
     <>
       <path d="M8 3v5H3m5 0L2 2m14 1v5h5m-5 0 6-6M8 21v-5H3m5 0-6 6m14-1v-5h5m-5 0 6 6" />

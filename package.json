@@ -24,7 +24,8 @@
     "test:mail": "tsx --test tests/mail.test.ts",
     "test:meta-workflow": "tsx --test tests/meta-workflow.test.ts",
     "test:courses": "tsx --test tests/courses-ai.test.ts tests/courses-ai.integration.test.ts tests/ai-media.test.ts tests/ai-media.integration.test.ts",
-    "test:editor": "tsx --test tests/video-editor.test.ts"
+    "test:editor": "tsx --test tests/video-editor.test.ts",
+    "test:studio-tools": "tsx --test tests/studio-tools.test.ts"
   },
   "repository": {
     "type": "git",
@@ -39,6 +40,11 @@
   },
   "homepage": "https://github.com/desarrollomeetcce/creadordeimagenes#readme",
   "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@fix-webm-duration/fix": "1.0.1",
+    "@huggingface/transformers": "3.8.1",
+    "@pdf-lib/fontkit": "1.1.1",
     "@prisma/adapter-pg": "^7.6.0",
     "@prisma/client": "^7.6.0",
     "@xmldom/xmldom": "^0.8.15",
@@ -47,16 +53,16 @@
     "mammoth": "^1.13.0",
     "next": "^16.4.2",
     "nodemailer": "^10.1.2",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
+    "pdf-lib": "1.17.1",
     "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "5.4.296",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.5",
     "workflow": "^5.2.2",
-    "zod": "^4.6.7",
-    "@huggingface/transformers": "3.8.1",
-    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
-    "@fix-webm-duration/fix": "1.0.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
