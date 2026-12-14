@@ -1,0 +1,816 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import type { CampaignItem } from "../../lib/creative-studio/campaign-policy";
+import "./studio-social-publishing.css";
+export type PublicationDefaults = {
+  pageId?: string;
+  caption?: string;
+  whatsapp?: string;
+};
+async function request(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  signal?: AbortSignal,
+) {
+  const r = await fetch("/api/" + path, {
+    method,
+    cache: "no-store",
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      : AbortSignal.timeout(120000),
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const value = await r.json();
+  if (!r.ok) {
+    const e = new Error(value.error ?? "No se pudo completar la operación.");
+    Object.assign(e, { status: r.status });
+    throw e;
+  }
+  return value;
+}
+const labels: Record<string, string> = {
+  SCHEDULED: "Programada / procesando",
+  PUBLISHING: "Publicando",
+  PUBLISHED: "Publicada",
+  PUBLISHED_WARNING: "Publicada · revisar",
+  FAILED: "Pendiente de revisión",
+  UNCERTAIN: "Resultado incierto · revisar en Meta",
+  CANCELLED: "Cancelada",
+};
+function localDate(date: Date) {
+  return new Date(date.valueOf() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+export function StudioSocialPublishing({
+  categoryId,
+  items,
+  defaults,
+  onClose,
+}: {
+  categoryId: string;
+  items: CampaignItem[];
+  defaults: PublicationDefaults;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    lock = useRef(false),
+    requestId = useRef(crypto.randomUUID());
+  const [tab, setTab] = useState("meta"),
+    [context, setContext] = useState<any>(null),
+    [history, setHistory] = useState<any[]>([]),
+    [connection, setConnection] = useState(""),
+    [authorization, setAuthorization] = useState(""),
+    [targets, setTargets] = useState<any>(null),
+    [pageId, setPageId] = useState(defaults.pageId ?? ""),
+    [facebook, setFacebook] = useState(true),
+    [instagram, setInstagram] = useState(false),
+    [mode, setMode] = useState("INDIVIDUAL"),
+    [caption, setCaption] = useState(defaults.caption ?? ""),
+    [whatsapp, setWhatsapp] = useState(defaults.whatsapp ?? ""),
+    [comments, setComments] = useState(false),
+    [consent, setConsent] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [review, setReview] = useState(false),
+    [uncertain, setUncertain] = useState(false);
+  const [resources, setResources] = useState(() =>
+    items.flatMap((item) =>
+      item.variationIds.map((id, i) => ({
+        id,
+        name: `${item.name} · ${i + 1}`,
+        type: item.mediaTypes?.[id] ?? "UNKNOWN",
+      })),
+    ),
+  );
+  const [times, setTimes] = useState(() =>
+    Array.from({ length: Math.max(1, resources.length) }, (_, i) =>
+      localDate(new Date(Date.now() + 3600000 + i * 86400000)),
+    ),
+  );
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const page = targets?.pages?.find((p: any) => p.id === pageId),
+    auth = context?.authorizations?.find((a: any) => a.id === authorization);
+  const count = mode === "CAROUSEL" ? 1 : resources.length;
+  const captionLength =
+    caption.length +
+    (whatsapp ? `\n\nWhatsApp: https://wa.me/${whatsapp}`.length : 0);
+  async function refresh(signal?: AbortSignal) {
+    setHistory(
+      await request(
+        `social-publications?categoryId=${encodeURIComponent(categoryId)}`,
+        "GET",
+        undefined,
+        signal,
+      ),
+    );
+  }
+  useEffect(() => {
+    dialog.current?.showModal();
+    const abort = new AbortController();
+    Promise.all([
+      request("social-publications/context", "GET", undefined, abort.signal),
+      request(
+        `social-publications?categoryId=${encodeURIComponent(categoryId)}`,
+        "GET",
+        undefined,
+        abort.signal,
+      ),
+    ])
+      .then(([c, h]) => {
+        setContext(c);
+        setHistory(h);
+        const a = c.authorizations.find((a: any) => a.valid);
+        setAuthorization(a?.id ?? "");
+        setConnection(a?.connectionId ?? c.connections[0]?.id ?? "");
+      })
+      .catch((e) => {
+        if (!abort.signal.aborted) setError(e.message);
+      });
+    return () => abort.abort();
+  }, [categoryId]);
+  async function action(fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo completar.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function close() {
+    if (!lock.current) onClose();
+  }
+  function edit() {
+    setReview(false);
+    if (!uncertain) requestId.current = crypto.randomUUID();
+  }
+  async function loadPages() {
+    await action(async () => {
+      const t = await request(
+        `social-publications/targets/${encodeURIComponent(authorization)}`,
+      );
+      setTargets(t);
+      if (!t.pages.some((p: any) => p.id === pageId))
+        setPageId(t.pages[0]?.id ?? "");
+      setInstagram(false);
+      setComments(false);
+    });
+  }
+  async function schedule() {
+    await action(async () => {
+      if (resources.length > 30)
+        throw new Error("Selecciona como máximo 30 recursos por programación.");
+      if (!resources.length || !page || (!facebook && !instagram))
+        throw new Error("Selecciona recursos, página y al menos un destino.");
+      if (whatsapp && !/^\d{7,15}$/.test(whatsapp))
+        throw new Error(
+          "Escribe el número completo de WhatsApp con código de país (7–15 dígitos).",
+        );
+      if (captionLength > 2200)
+        throw new Error(
+          "El texto con el enlace de WhatsApp supera 2200 caracteres.",
+        );
+      if (!consent)
+        throw new Error(
+          "Confirma la programación y la conservación temporal de los recursos.",
+        );
+      const selected = times.slice(0, count).map((t) => {
+        const d = new Date(t);
+        if (
+          !Number.isFinite(d.valueOf()) ||
+          d.valueOf() < Date.now() + 60000 ||
+          d.valueOf() > Date.now() + 30 * 86400000
+        )
+          throw new Error(
+            "Elige fechas entre un minuto y 30 días desde ahora.",
+          );
+        return d.toISOString();
+      });
+      if (
+        mode === "CAROUSEL" &&
+        (resources.length < 2 ||
+          resources.length > 10 ||
+          resources.some((r) => r.type === "VIDEO"))
+      )
+        throw new Error(
+          "El carrusel admite de 2 a 10 imágenes. Los videos van individualmente.",
+        );
+      if (!review) {
+        setReview(true);
+        return;
+      }
+      const payload = {
+        requestId: requestId.current,
+        categoryId,
+        authorizationId: authorization,
+        pageId,
+        instagramId: instagram ? page.instagramId : undefined,
+        platforms: [
+          ...(facebook ? ["FACEBOOK"] : []),
+          ...(instagram ? ["INSTAGRAM"] : []),
+        ],
+        mode,
+        variationIds: resources.map((r) => r.id),
+        caption,
+        times: selected,
+        timezone,
+        whatsapp: whatsapp || undefined,
+        disableInstagramComments: instagram && comments,
+        consent: true,
+      };
+      let result: any;
+      try {
+        result = await request("social-publications", "POST", payload);
+      } catch (e) {
+        if ((e as any)?.status && (e as any).status < 500) {
+          requestId.current = crypto.randomUUID();
+          setReview(false);
+          throw e;
+        }
+        setUncertain(true);
+        throw new Error(
+          `${e instanceof Error ? e.message : "Respuesta no recibida."} Actualiza el historial antes de intentar otra programación. No cambies los datos mientras se comprueba.`,
+        );
+      }
+      if (result.status !== "READY") {
+        setUncertain(true);
+        throw new Error(
+          result.status === "PREPARING"
+            ? "La solicitud sigue preparándose. Actualiza el historial; no crees otra."
+            : "No se pudo preparar. Cierra y vuelve a abrir para corregir los datos.",
+        );
+      }
+      setUncertain(false);
+      setNotice(
+        "Programación guardada. El historial mostrará la confirmación de Meta cuando llegue la hora.",
+      );
+      setReview(false);
+      setConsent(false);
+      requestId.current = crypto.randomUUID();
+      await refresh();
+    });
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="social-publisher"
+      data-window-static="true"
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      aria-labelledby="social-title"
+    >
+      <header>
+        <div>
+          <small>DEL ESTUDIO A TUS REDES</small>
+          <h2 id="social-title">Publicaciones</h2>
+          <p>Tus recursos, con su propio calendario.</p>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={close}
+          aria-label="Cerrar publicaciones"
+        >
+          ✕ Cerrar
+        </button>
+      </header>
+      <nav aria-label="Red de publicación">
+        <button
+          type="button"
+          aria-pressed={tab === "meta"}
+          onClick={() => setTab("meta")}
+        >
+          Facebook · Instagram
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "tiktok"}
+          onClick={() => setTab("tiktok")}
+        >
+          TikTok · cómo conectar
+        </button>
+      </nav>
+      <div className="social-scroll">
+        {error && (
+          <p role="alert" className="social-error">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="social-notice">
+            {notice}
+          </p>
+        )}
+        {tab === "tiktok" ? (
+          <section className="social-guide">
+            <h3>Prepara tu aplicación de TikTok</h3>
+            <p>
+              Esta versión publica en Meta. TikTok requiere su propia conexión;
+              todavía no se envían publicaciones a TikTok desde este panel.
+            </p>
+            <ol>
+              <li>
+                Registra una aplicación en{" "}
+                <a
+                  href="https://developers.tiktok.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  TikTok for Developers ↗
+                </a>
+                , con tu sitio, política de privacidad y términos.
+              </li>
+              <li>
+                Solicita Login Kit y Content Posting API, con Direct Post. La
+                publicación de video y fotos utiliza <code>video.publish</code>;
+                añade <code>user.info.basic</code> si se mostrará la identidad
+                conectada.
+              </li>
+              <li>
+                Solicita la revisión de permisos y la auditoría de Direct Post
+                para publicar públicamente. Las aplicaciones sin auditar tienen
+                restricciones; TikTok decide la aprobación y la elegibilidad de
+                herramientas internas.
+              </li>
+              <li>
+                Después se implementará el inicio de sesión en esta plataforma y
+                su URL de retorno exacta. No coloques una URL inventada ni
+                compartas tu Client Secret por chat.
+              </li>
+            </ol>
+            <p>
+              La cuenta autoriza la publicación. La privacidad, comentarios y
+              opciones disponibles deben consultarse para ese creador; el
+              carrusel de fotos se publica como una sola publicación.
+            </p>
+            <a
+              href="https://developers.tiktok.com/doc/content-posting-api-get-started"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Documentación oficial de Content Posting API ↗
+            </a>
+          </section>
+        ) : (
+          <>
+            <fieldset
+              disabled={busy || uncertain}
+              onChange={edit}
+              className="social-setup"
+            >
+              <legend>1 · Conecta tu página</legend>
+              <div className="social-row">
+                <label>
+                  Aplicación de Meta
+                  <select
+                    value={connection}
+                    onChange={(e) => {
+                      setConnection(e.target.value);
+                      const a = context?.authorizations.find(
+                        (a: any) =>
+                          a.connectionId === e.target.value && a.valid,
+                      );
+                      setAuthorization(a?.id ?? "");
+                      setTargets(null);
+                      setInstagram(false);
+                    }}
+                  >
+                    <option value="">Selecciona una conexión</option>
+                    {context?.connections.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  disabled={!connection}
+                  onClick={() =>
+                    action(async () => {
+                      const { url } = await request(
+                        `meta-ads/connections/${encodeURIComponent(connection)}/publishing-oauth`,
+                        "POST",
+                        {},
+                      );
+                      const u = new URL(url);
+                      if (
+                        u.protocol !== "https:" ||
+                        !/(^|\.)facebook\.com$/.test(u.hostname)
+                      )
+                        throw new Error("URL de autorización inválida.");
+                      location.assign(u.href);
+                    })
+                  }
+                >
+                  Autorizar publicaciones
+                </button>
+                <button
+                  type="button"
+                  disabled={!auth?.valid}
+                  onClick={loadPages}
+                >
+                  Cargar páginas
+                </button>
+              </div>
+              <small>
+                Autoriza permisos de publicación en tu aplicación de Meta. Esta
+                conexión se guarda aparte de Meta Ads. No necesitas pegar tokens
+                de cada página.
+              </small>
+              <div className="social-row">
+                <label>
+                  Página
+                  <select
+                    value={pageId}
+                    onChange={(e) => {
+                      setPageId(e.target.value);
+                      setInstagram(false);
+                      setComments(false);
+                    }}
+                  >
+                    <option value="">Carga tus páginas autorizadas</option>
+                    {targets?.pages.map((p: any) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="social-check">
+                  <input
+                    type="checkbox"
+                    checked={facebook}
+                    onChange={(e) => setFacebook(e.target.checked)}
+                  />
+                  Facebook
+                </label>
+                <label className="social-check">
+                  <input
+                    type="checkbox"
+                    disabled={!page?.instagramId}
+                    checked={instagram}
+                    onChange={(e) => setInstagram(e.target.checked)}
+                  />
+                  Instagram{" "}
+                  {page?.instagramName
+                    ? `@${page.instagramName}`
+                    : "profesional vinculado"}
+                </label>
+              </div>
+            </fieldset>
+            <fieldset disabled={busy || uncertain} onChange={edit}>
+              <legend>2 · Prepara el contenido</legend>
+              <div className="social-row">
+                <label>
+                  Formato
+                  <select
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value)}
+                  >
+                    <option value="INDIVIDUAL">
+                      Una publicación por recurso
+                    </option>
+                    <option value="CAROUSEL">
+                      Álbum / carrusel de imágenes (2–10)
+                    </option>
+                  </select>
+                </label>
+                <span>
+                  {resources.length} recursos · {count} publicaciones por red
+                </span>
+              </div>
+              {!resources.length && (
+                <p>
+                  Selecciona primero los afiches o videos en el centro de
+                  Proyectos. Puedes revisar el historial desde aquí.
+                </p>
+              )}
+              <div className="social-resources">
+                {resources.map((r, i) => (
+                  <div key={r.id}>
+                    {r.type === "VIDEO" ? (
+                      <span className="social-video-icon" aria-label="Video">
+                        ▶ Video
+                      </span>
+                    ) : (
+                      <img
+                        src={`/api/variations/${encodeURIComponent(r.id)}?thumbnail=true`}
+                        alt=""
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.hidden = true;
+                        }}
+                      />
+                    )}
+                    <span>{r.name}</span>
+                    <button
+                      type="button"
+                      disabled={i === 0}
+                      aria-label={`Subir ${r.name}`}
+                      onClick={() => {
+                        edit();
+                        setResources((a) => {
+                          const n = [...a];
+                          [n[i - 1], n[i]] = [n[i], n[i - 1]];
+                          return n;
+                        });
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={i === resources.length - 1}
+                      aria-label={`Bajar ${r.name}`}
+                      onClick={() => {
+                        edit();
+                        setResources((a) => {
+                          const n = [...a];
+                          [n[i + 1], n[i]] = [n[i], n[i + 1]];
+                          return n;
+                        });
+                      }}
+                    >
+                      ↓
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <label>
+                Texto de la publicación · común a estos recursos
+                <textarea
+                  rows={4}
+                  maxLength={2200}
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                />
+              </label>
+              <small>
+                {captionLength}/2200 caracteres, incluido el enlace si añades
+                WhatsApp.
+              </small>
+              <label>
+                WhatsApp opcional · código de país y número
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={whatsapp}
+                  placeholder="51999999999"
+                  maxLength={15}
+                  onChange={(e) =>
+                    setWhatsapp(e.target.value.replace(/\D/g, ""))
+                  }
+                />
+              </label>
+              <small>
+                Se añade un enlace wa.me al texto, no el botón del anuncio. En
+                Instagram el enlace del texto no es clicable; configura el
+                contacto de WhatsApp en tu perfil.
+              </small>
+              <label className="social-check">
+                <input
+                  type="checkbox"
+                  disabled={!instagram || !targets?.canDisableInstagramComments}
+                  checked={comments}
+                  onChange={(e) => setComments(e.target.checked)}
+                />
+                Desactivar comentarios en Instagram después de publicar
+              </label>
+              <small>
+                Requiere instagram_manage_comments. Si Meta no lo confirma,
+                figurará «Publicada · revisar». En Facebook no se ofrece este
+                control.
+              </small>
+            </fieldset>
+            <fieldset disabled={busy || uncertain} onChange={edit}>
+              <legend>3 · Elige cuándo publicar</legend>
+              <p>
+                Zona horaria: <strong>{timezone}</strong>. Hasta 30 días; el
+                procesamiento de Meta puede retrasar la publicación.
+              </p>
+              <div className="social-calendar">
+                {Array.from({ length: count }, (_, i) => (
+                  <label key={i}>
+                    <span>
+                      {mode === "CAROUSEL"
+                        ? "Álbum / carrusel"
+                        : resources[i]?.name}
+                    </span>
+                    <input
+                      type="datetime-local"
+                      value={times[i] ?? ""}
+                      required
+                      onChange={(e) =>
+                        setTimes((a) =>
+                          a.map((v, j) => (j === i ? e.target.value : v)),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              {count > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    edit();
+                    const first = new Date(times[0]);
+                    if (!Number.isFinite(first.valueOf())) return;
+                    setTimes(
+                      Array.from({ length: resources.length }, (_, i) => {
+                        const next = new Date(first);
+                        next.setDate(next.getDate() + i);
+                        return localDate(next);
+                      }),
+                    );
+                  }}
+                >
+                  Distribuir uno por día desde la primera fecha
+                </button>
+              )}
+              <label className="social-check">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                Confirmo los destinos y las fechas. Conservar una copia de estos
+                recursos hasta 48 horas después de la última fecha programada.
+              </label>
+              <small>
+                Las imágenes se adaptan con márgenes cuando hace falta; los
+                originales se conservan. Crear una campaña pagada no programa
+                estas publicaciones.
+              </small>
+            </fieldset>
+            {review && (
+              <div className="social-review" role="status">
+                <strong>Revisa antes de confirmar</strong>
+                <p>
+                  {page?.name} · {facebook ? "Facebook " : ""}
+                  {instagram ? "Instagram" : ""} · {count} publicaciones por
+                  red. Texto común y fechas arriba.{" "}
+                  {comments
+                    ? "Se solicitará desactivar comentarios en Instagram."
+                    : "Comentarios sin cambios."}
+                </p>
+              </div>
+            )}
+            {uncertain && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  action(async () => {
+                    const r = await request(
+                      `social-publications/requests/${requestId.current}`,
+                    );
+                    if (r.status === "READY") {
+                      setUncertain(false);
+                      setConsent(false);
+                      setReview(false);
+                      setNotice(
+                        "Programación confirmada. Consulta el historial.",
+                      );
+                      requestId.current = crypto.randomUUID();
+                      await refresh();
+                    } else if (r.status === "FAILED") {
+                      setUncertain(false);
+                      setReview(false);
+                      requestId.current = crypto.randomUUID();
+                      setNotice(
+                        "La preparación falló sin programar publicaciones. Puedes corregir y volver a revisar.",
+                      );
+                    } else
+                      setNotice(
+                        "La solicitud sigue preparándose; vuelve a comprobar en unos instantes.",
+                      );
+                  })
+                }
+              >
+                Comprobar solicitud guardada
+              </button>
+            )}
+            <div className="social-row">
+              <button
+                type="button"
+                className="social-primary"
+                disabled={
+                  busy ||
+                  !resources.length ||
+                  resources.length > 30 ||
+                  !page ||
+                  !consent ||
+                  uncertain
+                }
+                onClick={schedule}
+              >
+                {busy
+                  ? "Procesando…"
+                  : review
+                    ? "Confirmar programación"
+                    : "Revisar programación"}
+              </button>
+              {review && !uncertain && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setReview(false)}
+                >
+                  Volver a editar
+                </button>
+              )}
+            </div>
+            <section className="social-history">
+              <div className="social-row">
+                <h3>Historial y próximas publicaciones</h3>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => action(() => refresh())}
+                >
+                  Actualizar historial
+                </button>
+              </div>
+              <small>
+                Solo consulta este historial; no vuelve a cargar páginas ni
+                anuncios de Meta.
+              </small>
+              {!history.length && (
+                <p>Aún no hay publicaciones programadas en esta carpeta.</p>
+              )}
+              {history.map((p) => (
+                <article key={p.id} data-status={p.status}>
+                  <div>
+                    <strong>
+                      {p.platform === "FACEBOOK" ? "Facebook" : "Instagram"} ·{" "}
+                      {labels[p.status] ?? p.status}
+                    </strong>
+                    <time dateTime={p.scheduledAt}>
+                      {new Date(p.scheduledAt).toLocaleString()}
+                    </time>
+                    <p>{p.caption.slice(0, 130) || "Sin texto"}</p>
+                    {p.error && <small>{p.error}</small>}
+                  </div>
+                  <div>
+                    {p.permalink && (
+                      <a
+                        href={p.permalink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Ver en Meta ↗
+                      </a>
+                    )}
+                    {["SCHEDULED", "FAILED"].includes(p.status) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          action(async () => {
+                            if (
+                              !confirm(
+                                p.status === "SCHEDULED"
+                                  ? "¿Cancelar esta publicación programada?"
+                                  : "¿Reintentar esta publicación? Comprueba antes que no se haya publicado en Meta.",
+                              )
+                            )
+                              return;
+                            await request(
+                              `social-publications/${p.id}`,
+                              "PATCH",
+                              {
+                                revision: p.revision,
+                                action:
+                                  p.status === "SCHEDULED" ? "cancel" : "retry",
+                              },
+                            );
+                            await refresh();
+                          })
+                        }
+                      >
+                        {p.status === "SCHEDULED" ? "Cancelar" : "Reintentar"}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </section>
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}

@@ -681,6 +681,11 @@ async function main() {
   const meta = workerLane(15000, async () => {
     await (await import("../lib/meta-ads/service")).runDueSync(1);
   });
+  const social = workerLane(15000, async () => {
+    const publishing = await import("../lib/social-publishing/worker");
+    await publishing.runSocialPublications();
+    await publishing.cleanupSocialMedia();
+  });
   let classroomWork: Promise<unknown> | null = null;
   let nextClassroomCheck = 0;
   while (true) {
@@ -694,7 +699,7 @@ async function main() {
     }
     // Jobs remain serial, with their existing approval/lease/budget fences.
     // Drain ready work without an artificial delay between successful images.
-    if (!(await generationCycle([maintenance, meta], runOne)))
+    if (!(await generationCycle([maintenance, meta, social], runOne)))
       await new Promise((r) => setTimeout(r, 1500));
   }
 }

@@ -323,6 +323,7 @@ async function handle(
       return send(result);
     }
     const user = await actor();
+    if(parts[0]==="social-publications")return await (await import("@/lib/social-publishing/routes")).socialPublishingRoutes(req,parts,user,()=>body(req));
     if (parts[0] === "diploma-api") return await (await import("@/lib/diploma-api")).diplomaApiManagement(req,parts,user,()=>body(req));
     if(parts[0]==="fixed-costs")return await (await import("@/lib/fixed-costs")).fixedCostRoutes(req,parts,user,()=>body(req));
     if(parts[0]==="creative-studio") {

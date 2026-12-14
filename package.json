@@ -25,7 +25,9 @@
     "test:meta-workflow": "tsx --test tests/meta-workflow.test.ts",
     "test:courses": "tsx --test tests/courses-ai.test.ts tests/courses-ai.integration.test.ts tests/ai-media.test.ts tests/ai-media.integration.test.ts",
     "test:editor": "tsx --test tests/video-editor.test.ts",
-    "test:studio-tools": "tsx --test tests/studio-tools.test.ts"
+    "test:studio-tools": "tsx --test tests/studio-tools.test.ts",
+    "test:social-publishing": "tsx --test tests/social-publishing.test.ts",
+    "test:social-publishing:integration": "tsx --test tests/social-publishing.integration.test.ts"
   },
   "repository": {
     "type": "git",

@@ -1,0 +1,729 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { NextRequest } from "next/server";
+import { db } from "../lib/db";
+import { encryptKey, decryptKey } from "../lib/crypto";
+import { tokenHash } from "../lib/auth";
+import { store, load, remove } from "../lib/storage";
+import { saveSocialAuthorization } from "../lib/social-publishing/authorization";
+import {
+  publishingScopes,
+  type SocialMedia,
+} from "../lib/social-publishing/policy";
+import { publishingTargets, socialGraph } from "../lib/social-publishing/graph";
+import {
+  preparePublications,
+  listPublications,
+  publicationContext,
+  publicationRequest,
+  changePublication,
+} from "../lib/social-publishing/service";
+import {
+  runSocialPublications,
+  cleanupSocialMedia,
+  publicMediaURL,
+} from "../lib/social-publishing/worker";
+import { GET as mediaGET } from "../app/api/social-media/[id]/route";
+import {
+  beginMarketingOAuth,
+  finishMarketingOAuth,
+} from "../lib/meta-ads/marketing-oauth";
+
+test("isolated PostgreSQL social scheduling and provider receipts", async (t) => {
+  assert.match(
+    process.env.DATABASE_URL ?? "",
+    /\/social_publishing_qa$/,
+    "Requires disposable QA DB",
+  );
+  process.env.STORAGE_PATH = "/tmp/social-publishing-test-assets";
+  process.env.APP_ORIGIN = "https://generator.example.invalid";
+  const originalFetch = globalThis.fetch;
+  const users = await Promise.all(
+    ["OWNER", "ADMIN", "ADVISOR", "USER"].map((role, i) =>
+      db.user.create({
+        data: {
+          email: `social-${randomUUID()}@example.invalid`,
+          name: `Social QA ${i}`,
+          passwordHash: "synthetic",
+          role: role as any,
+          status: "APPROVED",
+        },
+      }),
+    ),
+  );
+  const [owner, editor, advisor, outsider] = users;
+  const project = await db.project.create({
+    data: {
+      name: "Social QA",
+      ownerId: owner.id,
+      members: { create: { userId: editor.id, permission: "EDIT" } },
+    },
+  });
+  const category = await db.category.create({
+    data: { name: "QA category", projectId: project.id },
+  });
+  const sub = await db.subproduct.create({
+    data: { name: "Diplomado QA", categoryId: category.id },
+  });
+  await db.metaWorkspaceGrant.createMany({
+    data: [editor, advisor, outsider].map((u) => ({
+      userId: u.id,
+      grantedById: owner.id,
+      permission: "EDIT",
+    })),
+  });
+  const connection = await db.metaConnection.create({
+    data: {
+      ownerId: owner.id,
+      name: "Social QA",
+      transport: "API",
+      apiVersion: "v26.0",
+      appId: "111",
+      encryptedToken: "advertising-token-unchanged",
+    },
+  });
+  await db.metaConnection.update({
+    where: { id: connection.id },
+    data: {
+      encryptedAppSecret: encryptKey(
+        "synthetic-secret",
+        "meta-app:" + connection.id,
+      ),
+    },
+  });
+  await saveSocialAuthorization(
+    owner,
+    connection.id,
+    1,
+    "synthetic-social-token",
+    "123",
+    [...publishingScopes],
+    new Date(Date.now() + 86400000),
+  );
+  await saveSocialAuthorization(
+    editor,
+    connection.id,
+    1,
+    "synthetic-editor-token",
+    "124",
+    [...publishingScopes],
+    null,
+  );
+  const auth = (await publicationContext(owner)).authorizations[0];
+  const variations = [] as any[];
+  for (let i = 0; i < 3; i++) {
+    const bytes = await sharp({
+      create: {
+        width: 320,
+        height: 480,
+        channels: 3,
+        background: i ? "#5533aa" : "#24aa77",
+      },
+    })
+      .png()
+      .toBuffer();
+    const path = await store(bytes),
+      job = await db.generationJob.create({
+        data: {
+          actorId: owner.id,
+          projectId: project.id,
+          subproductId: sub.id,
+          idempotencyKey: randomUUID(),
+          snapshot: {},
+          reservedMicros: 0n,
+          status: "COMPLETED",
+        },
+      });
+    variations.push(
+      await db.variation.create({
+        data: {
+          subproductId: sub.id,
+          jobId: job.id,
+          path,
+          model: "own-resource",
+          mediaType: i === 2 ? "VIDEO" : "IMAGE",
+          mime: i === 2 ? "video/mp4" : "image/png",
+          expiresAt: new Date(Date.now() + 86400000),
+        },
+      }),
+    );
+  }
+  let counter = 1000,
+    behavior = "ok",
+    pending = false,
+    disableFailure = false,
+    videoPending = false,
+    revocation = false;
+  const calls: { method: string; edge: string; body: Record<string, any> }[] =
+    [];
+  globalThis.fetch = async (raw, init) => {
+    const url = new URL(String(raw));
+    assert.equal(url.hostname, "graph.facebook.com", "No real service request");
+    const edge = url.pathname.replace(/^\/v\d+\.0\//, "");
+    const method = init?.method ?? "GET";
+    if (edge === "oauth/access_token")
+      return Response.json({
+        access_token: "synthetic-social-token-updated",
+        token_type: "bearer",
+        expires_in: 86400,
+      });
+    if (edge === "me") return Response.json({ id: "123" });
+    if (edge === "me/permissions")
+      return Response.json({
+        data: publishingScopes.map((permission) => ({
+          permission,
+          status: "granted",
+        })),
+      });
+    assert.match(
+      new Headers(init?.headers).get("authorization") ?? "",
+      /^Bearer synthetic-/,
+    );
+    const body = Object.fromEntries(
+      init?.body instanceof FormData || init?.body instanceof URLSearchParams
+        ? init.body.entries()
+        : [],
+    );
+    calls.push({ method, edge, body });
+    if (edge === "me/accounts") {
+      if (revocation)
+        await db.metaWorkspaceGrant.update({
+          where: { userId: editor.id },
+          data: { permission: "VIEW" },
+        });
+      return Response.json({
+        data: [
+          {
+            id: "321",
+            name: "QA Page",
+            tasks: ["CREATE_CONTENT"],
+            access_token: "synthetic-page-token",
+            instagram_business_account: { id: "456", username: "qa" },
+          },
+        ],
+      });
+    }
+    if (method === "POST") {
+      if (behavior === "network") throw Error("simulated lost response");
+      if (behavior === "reject")
+        return Response.json(
+          { error: { code: 100, message: "invalid" } },
+          { status: 400 },
+        );
+      if (behavior === "quota")
+        return Response.json(
+          { error: { code: 4, message: "limited" } },
+          { status: 429, headers: { "retry-after": "60" } },
+        );
+      if (disableFailure && body.comment_enabled === "false")
+        return Response.json(
+          { error: { code: 10, message: "denied" } },
+          { status: 403 },
+        );
+      return Response.json(
+        edge.endsWith("/photos") && body.published === "true"
+          ? { post_id: `321_${++counter}` }
+          : { id: String(++counter) },
+      );
+    }
+    if (url.searchParams.get("fields") === "status_code")
+      return Response.json({
+        status_code: pending ? "IN_PROGRESS" : "FINISHED",
+      });
+    if (url.searchParams.get("fields")?.startsWith("status,"))
+      return Response.json({
+        status: { video_status: videoPending ? "processing" : "ready" },
+        permalink_url: `https://www.facebook.com/${edge}`,
+      });
+    if (url.searchParams.get("fields")?.startsWith("is_published"))
+      return Response.json({
+        is_published: true,
+        permalink_url: `https://www.facebook.com/${edge}`,
+      });
+    return Response.json({
+      permalink: `https://www.instagram.com/p/${edge}/`,
+      is_comment_enabled: false,
+    });
+  };
+  const input = (extra: Record<string, unknown> = {}) => ({
+    requestId: randomUUID(),
+    categoryId: category.id,
+    authorizationId: auth.id,
+    pageId: "321",
+    platforms: ["FACEBOOK"],
+    mode: "INDIVIDUAL",
+    variationIds: [variations[0].id],
+    caption: "Texto QA",
+    times: [new Date(Date.now() + 300000).toISOString()],
+    timezone: "America/Lima",
+    consent: true,
+    ...extra,
+  });
+  async function posts(batchId: string) {
+    return db.$queryRaw<
+      any[]
+    >`SELECT * FROM "SocialPublication" WHERE "batchId"=${batchId} ORDER BY platform`;
+  }
+  async function makeDue(id: string) {
+    await db.$executeRaw`UPDATE "SocialPublication" SET "scheduledAt"=NOW()-INTERVAL '1 minute',"nextAttemptAt"=NOW()-INTERVAL '1 second' WHERE "batchId"=${id}`;
+  }
+  async function clearPacing() {
+    await db.metaApiQuota.deleteMany();
+  }
+  async function work(id: string) {
+    await clearPacing();
+    await makeDue(id);
+    await runSocialPublications();
+    return (await posts(id))[0];
+  }
+  const writes = () => calls.filter((c) => c.method === "POST");
+  try {
+    await t.test(
+      "scoped destinations redact tokens and publishing authorization leaves Ads intact",
+      async () => {
+        const targets = await publishingTargets(owner, auth.id);
+        assert.equal(targets.pages[0].instagramId, "456");
+        assert(!JSON.stringify(targets).includes("token"));
+        assert.equal(
+          (
+            await db.metaConnection.findUniqueOrThrow({
+              where: { id: connection.id },
+            })
+          ).encryptedToken,
+          "advertising-token-unchanged",
+        );
+        await assert.rejects(
+          () => publicationContext(advisor),
+          /edición|estudio/,
+        );
+        await assert.rejects(
+          () => listPublications(outsider, category.id),
+          /acceso/,
+        );
+        await assert.rejects(
+          () => publishingTargets(editor, auth.id),
+          /Autoriza/,
+        );
+        const g = await socialGraph(owner, auth.id);
+        await assert.rejects(
+          () => g.call("POST", "https://evil.invalid"),
+          /permitido/,
+        );
+      },
+    );
+    let batch: any;
+    await t.test(
+      "future scheduling, idempotency, retained copy and scoped public delivery",
+      async () => {
+        const body = input();
+        batch = await preparePublications(owner, body);
+        assert.equal(batch.status, "READY");
+        assert.equal((await preparePublications(owner, body)).id, batch.id);
+        await assert.rejects(
+          () => preparePublications(owner, { ...body, caption: "changed" }),
+          /otros datos/,
+        );
+        assert.equal(writes().length, 0);
+        assert.equal((await posts(batch.id)).length, 1);
+        assert.equal(await runSocialPublications(), false);
+        const [m] = await db.$queryRaw<
+          SocialMedia[]
+        >`SELECT * FROM "SocialPublicationMedia" WHERE "batchId"=${batch.id}`;
+        assert.notEqual(m.path, variations[0].path);
+        const info = await sharp(await load(m.path)).metadata();
+        assert.equal(info.format, "jpeg");
+        assert.equal(info.height, 1350);
+        assert.equal(info.width, 1080);
+        const url = publicMediaURL(m);
+        const valid = await mediaGET(new Request(url), {
+          params: Promise.resolve({ id: m.id }),
+        });
+        assert.equal(valid.status, 200);
+        assert.equal(
+          (
+            await mediaGET(
+              new Request(url.replace(/token=.*/, "token=" + "x".repeat(43))),
+              { params: Promise.resolve({ id: m.id }) },
+            )
+          ).status,
+          404,
+        );
+        assert.equal(
+          (await publicationRequest(owner, body.requestId)).status,
+          "READY",
+        );
+        await assert.rejects(
+          () => publicationRequest(editor, body.requestId),
+          /encontrada/,
+        );
+      },
+    );
+    await t.test(
+      "concurrent workers publish a Facebook image once and confirm receipt",
+      async () => {
+        await clearPacing();
+        await makeDue(batch.id);
+        await Promise.all([runSocialPublications(), runSocialPublications()]);
+        const [p] = await posts(batch.id);
+        assert.equal(p.status, "PUBLISHED");
+        assert.match(p.permalink, /facebook/);
+        assert.equal(writes().length, 1);
+        assert.equal(writes()[0].body.published, "true");
+        assert.equal((await posts(batch.id)).length, 1);
+      },
+    );
+    await t.test(
+      "Facebook image album attaches uploaded images in selected order",
+      async () => {
+        const b = await preparePublications(
+          owner,
+          input({
+            mode: "CAROUSEL",
+            variationIds: variations.slice(0, 2).map((v) => v.id),
+          }),
+        );
+        const before = writes().length;
+        assert.equal((await work(b.id)).status, "PUBLISHED");
+        const w = writes().slice(before);
+        assert.deepEqual(
+          w.map((c) => c.edge),
+          ["321/photos", "321/photos", "321/feed"],
+        );
+        assert.equal(w[0].body.published, "false");
+        assert.equal(JSON.parse(w[2].body.attached_media).length, 2);
+      },
+    );
+    await t.test(
+      "Facebook video processing resumes by receipt without a second upload",
+      async () => {
+        videoPending = true;
+        const b = await preparePublications(
+            owner,
+            input({ variationIds: [variations[2].id] }),
+          ),
+          before = writes().length;
+        let p = await work(b.id);
+        assert.equal(p.status, "SCHEDULED");
+        assert(p.remoteId);
+        videoPending = false;
+        p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED");
+        assert.equal(writes().length - before, 1);
+        assert.equal(writes().at(-1)?.edge, "321/videos");
+      },
+    );
+    await t.test(
+      "Instagram carousel resumes containers and flags unconfirmed comment control",
+      async () => {
+        pending = true;
+        const b = await preparePublications(
+          owner,
+          input({
+            mode: "CAROUSEL",
+            variationIds: variations.slice(0, 2).map((v) => v.id),
+            platforms: ["INSTAGRAM"],
+            instagramId: "456",
+            disableInstagramComments: true,
+          }),
+        );
+        const before = writes().length;
+        let p = await work(b.id);
+        assert.equal(p.status, "SCHEDULED");
+        assert.equal(writes().length - before, 2);
+        pending = false;
+        disableFailure = true;
+        p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED_WARNING");
+        assert(p.remoteId);
+        const w = writes().slice(before);
+        assert.equal(w.filter((c) => c.edge === "456/media_publish").length, 1);
+        assert.equal(
+          w.filter((c) => c.body.is_carousel_item === "true").length,
+          2,
+        );
+        assert.equal(
+          w.find((c) => c.body.media_type === "CAROUSEL")?.body.children !==
+            undefined,
+          true,
+        );
+        disableFailure = false;
+      },
+    );
+    await t.test(
+      "Instagram single image and Reel have independent confirmed jobs",
+      async () => {
+        for (const v of [variations[0], variations[2]]) {
+          const b = await preparePublications(
+            owner,
+            input({
+              variationIds: [v.id],
+              platforms: ["INSTAGRAM"],
+              instagramId: "456",
+            }),
+          );
+          assert.equal((await work(b.id)).status, "PUBLISHED");
+        }
+        assert(
+          writes().some(
+            (c) => c.body.media_type === "REELS" && c.body.video_url,
+          ),
+        );
+      },
+    );
+    await t.test(
+      "a known processing timeout can be retried with a fresh processing window",
+      async () => {
+        pending = true;
+        const b = await preparePublications(
+          owner,
+          input({ platforms: ["INSTAGRAM"], instagramId: "456" }),
+        );
+        let p = await work(b.id);
+        assert.equal(p.status, "SCHEDULED");
+        await db.$executeRaw`UPDATE "SocialPublication" SET steps=jsonb_set(steps,'{processingStartedAt}',to_jsonb((NOW()-INTERVAL '3 hours')::text)) WHERE id=${p.id}`;
+        p = await work(b.id);
+        assert.equal(p.status, "FAILED");
+        pending = false;
+        await changePublication(owner, p.id, {
+          revision: p.revision,
+          action: "retry",
+        });
+        p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED");
+      },
+    );
+    await t.test(
+      "lost provider response is uncertain and cannot be retried automatically or manually",
+      async () => {
+        const b = await preparePublications(owner, input());
+        behavior = "network";
+        const p = await work(b.id);
+        assert.equal(p.status, "UNCERTAIN");
+        behavior = "ok";
+        const before = writes().length;
+        await clearPacing();
+        assert.equal(await runSocialPublications(), false);
+        assert.equal(writes().length, before);
+        await assert.rejects(
+          () =>
+            changePublication(owner, p.id, {
+              revision: p.revision,
+              action: "retry",
+            }),
+          /incierto/,
+        );
+      },
+    );
+    await t.test(
+      "known refusal permits explicit revision-checked retry",
+      async () => {
+        const b = await preparePublications(owner, input());
+        behavior = "reject";
+        let p = await work(b.id);
+        assert.equal(p.status, "FAILED");
+        behavior = "ok";
+        await assert.rejects(
+          () =>
+            changePublication(owner, p.id, {
+              revision: p.revision - 1,
+              action: "retry",
+            }),
+          /cambió/,
+        );
+        await changePublication(owner, p.id, {
+          revision: p.revision,
+          action: "retry",
+        });
+        p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED");
+      },
+    );
+    await t.test(
+      "permission revocation during the page read prevents final publication",
+      async () => {
+        const a = (await publicationContext(editor)).authorizations[0];
+        const b = await preparePublications(
+          editor,
+          input({ authorizationId: a.id }),
+        );
+        revocation = true;
+        const before = writes().length;
+        const p = await work(b.id);
+        revocation = false;
+        assert.equal(p.status, "FAILED");
+        assert.equal(writes().length, before);
+        await db.metaWorkspaceGrant.update({
+          where: { userId: editor.id },
+          data: { permission: "EDIT" },
+        });
+      },
+    );
+    await t.test(
+      "quota preserves schedule and a cancelled job does not publish",
+      async () => {
+        const b = await preparePublications(owner, input());
+        behavior = "quota";
+        let p = await work(b.id);
+        assert.equal(p.status, "SCHEDULED");
+        assert.equal(p.remoteId, null);
+        behavior = "ok";
+        await changePublication(owner, p.id, {
+          revision: p.revision,
+          action: "cancel",
+        });
+        await makeDue(b.id);
+        assert.equal(await runSocialPublications(), false);
+        await assert.rejects(
+          () =>
+            changePublication(owner, p.id, {
+              revision: p.revision,
+              action: "cancel",
+            }),
+          /cambió/,
+        );
+        await clearPacing();
+      },
+    );
+    await t.test(
+      "stale execution becomes uncertain, expired copies disappear without deleting originals",
+      async () => {
+        const b = await preparePublications(owner, input());
+        await db.$executeRaw`UPDATE "SocialPublication" SET status='PUBLISHING',"leaseAt"=NOW()-INTERVAL '21 minutes',"leaseToken"='old' WHERE "batchId"=${b.id}`;
+        await runSocialPublications();
+        assert.equal((await posts(b.id))[0].status, "UNCERTAIN");
+        const [m] = await db.$queryRaw<
+          SocialMedia[]
+        >`SELECT * FROM "SocialPublicationMedia" WHERE "batchId"=${b.id}`;
+        await db.$executeRaw`UPDATE "SocialPublicationMedia" SET "expiresAt"=NOW()-INTERVAL '1 second' WHERE id=${m.id}`;
+        assert.equal(
+          (
+            await mediaGET(new Request(publicMediaURL(m)), {
+              params: Promise.resolve({ id: m.id }),
+            })
+          ).status,
+          404,
+        );
+        assert.equal(await cleanupSocialMedia(), 1);
+        assert((await load(variations[0].path)).length > 0);
+      },
+    );
+    await t.test(
+      "OAuth publishing asks dedicated scopes with an authenticated session",
+      async () => {
+        const token = "social-session-test";
+        await db.session.create({
+          data: {
+            id: tokenHash(token),
+            userId: owner.id,
+            expiresAt: new Date(Date.now() + 3600000),
+          },
+        });
+        const r = await beginMarketingOAuth(
+          new NextRequest(
+            "https://generator.example.invalid/api/meta-ads/connections/x/publishing-oauth",
+            {
+              method: "POST",
+              headers: {
+                origin: "https://generator.example.invalid",
+                cookie: `session=${token}`,
+              },
+            },
+          ),
+          owner,
+          connection.id,
+          true,
+          false,
+          true,
+        );
+        assert.equal(r.status, 200);
+        const url = new URL((await r.json()).url);
+        assert.match(url.searchParams.get("scope") ?? "", /pages_manage_posts/);
+        assert.match(
+          url.searchParams.get("scope") ?? "",
+          /instagram_content_publish/,
+        );
+        assert(!url.searchParams.get("scope")?.includes("ads_management"));
+        const cookie = r.cookies.get("meta_marketing_oauth")!.value;
+        const callback = new URL(
+          "https://generator.example.invalid/api/meta/marketing/oauth/callback",
+        );
+        callback.searchParams.set("code", "synthetic-code");
+        callback.searchParams.set("state", url.searchParams.get("state")!);
+        const finished = await finishMarketingOAuth(
+          new NextRequest(callback, {
+            headers: {
+              cookie: `session=${token}; meta_marketing_oauth=${cookie}`,
+            },
+          }),
+        );
+        assert.equal(finished.status, 303, await finished.clone().text());
+        assert.match(finished.headers.get("location")!, /view=projects/);
+        const [saved] = await db.$queryRaw<
+          any[]
+        >`SELECT * FROM "SocialMetaAuthorization" WHERE id=${auth.id}`;
+        assert.equal(saved.revision, 2);
+        assert.equal(
+          decryptKey(
+            saved.encryptedToken,
+            `social-meta:${connection.id}:${owner.id}`,
+          ),
+          "synthetic-social-token-updated",
+        );
+        assert.notEqual(
+          (
+            await finishMarketingOAuth(
+              new NextRequest(callback, {
+                headers: {
+                  cookie: `session=${token}; meta_marketing_oauth=${cookie}`,
+                },
+              }),
+            )
+          ).status,
+          303,
+          "OAuth state cannot be replayed",
+        );
+        assert.equal(
+          (
+            await db.metaConnection.findUniqueOrThrow({
+              where: { id: connection.id },
+            })
+          ).encryptedToken,
+          "advertising-token-unchanged",
+        );
+      },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    const media = await db.$queryRaw<
+      SocialMedia[]
+    >`SELECT m.* FROM "SocialPublicationMedia" m JOIN "SocialPublicationBatch" b ON b.id=m."batchId" WHERE b."categoryId"=${category.id}`;
+    for (const m of media) await remove(m.path).catch(() => {});
+    for (const v of variations) await remove(v.path).catch(() => {});
+    await db.$executeRaw`DELETE FROM "SocialPublicationBatch" WHERE "categoryId"=${category.id}`;
+    await db.$executeRaw`DELETE FROM "SocialMetaAuthorization" WHERE "connectionId"=${connection.id}`;
+    await db.metaOAuthState.deleteMany({
+      where: { connectionId: connection.id },
+    });
+    await db.session.deleteMany({
+      where: { userId: { in: users.map((u) => u.id) } },
+    });
+    await db.metaApiQuota.deleteMany();
+    await db.metaConnection.delete({ where: { id: connection.id } });
+    await db.variation.deleteMany({ where: { subproductId: sub.id } });
+    await db.generationJob.deleteMany({ where: { projectId: project.id } });
+    await db.subproduct.delete({ where: { id: sub.id } });
+    await db.category.delete({ where: { id: category.id } });
+    await db.projectMember.deleteMany({ where: { projectId: project.id } });
+    await db.project.delete({ where: { id: project.id } });
+    await db.metaWorkspaceGrant.deleteMany({
+      where: { userId: { in: users.map((u) => u.id) } },
+    });
+    await db.auditEvent.deleteMany({
+      where: { actorId: { in: users.map((u) => u.id) } },
+    });
+    await db.user.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await db.$disconnect();
+  }
+});

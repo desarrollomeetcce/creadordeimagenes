@@ -1785,3 +1785,77 @@ model MetaAdvisorPerformanceConfig {
   percent  Float?
   revision Int    @default(1)
 }
+
+model SocialMetaAuthorization {
+ id String @id
+ actorId String
+ connectionId String
+ connectionRevision Int
+ revision Int @default(1)
+ encryptedToken String
+ metaUserId String
+ scopes Json
+ expiresAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([actorId,connectionId])
+}
+model SocialPublicationBatch {
+ id String @id
+ actorId String
+ categoryId String
+ requestId String @unique
+ requestHash String
+ authorizationId String
+ status String @default("PREPARING")
+ config Json
+ error String?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ media SocialPublicationMedia[]
+ posts SocialPublication[]
+ @@index([actorId,categoryId,createdAt], map:"SocialPublicationBatch_scope_idx")
+ @@index([categoryId,createdAt], map:"SocialPublicationBatch_category_idx")
+}
+model SocialPublicationMedia {
+ id String @id
+ batchId String
+ batch SocialPublicationBatch @relation(fields:[batchId],references:[id],onDelete:Cascade)
+ sourceId String
+ path String
+ mime String
+ mediaType String
+ size Int
+ tokenHash String
+ encryptedToken String
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+ @@index([expiresAt], map:"SocialPublicationMedia_expiry_idx")
+}
+model SocialPublication {
+ id String @id
+ batchId String
+ batch SocialPublicationBatch @relation(fields:[batchId],references:[id],onDelete:Cascade)
+ actorId String
+ platform String
+ pageId String
+ instagramId String?
+ caption String
+ mediaIds Json
+ commentsDisabled Boolean @default(false)
+ authorizationRevision Int
+ scheduledAt DateTime
+ nextAttemptAt DateTime
+ status String @default("SCHEDULED")
+ revision Int @default(1)
+ leaseToken String?
+ leaseAt DateTime?
+ steps Json @default("{}")
+ remoteId String?
+ permalink String?
+ error String?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([status,nextAttemptAt], map:"SocialPublication_due_idx")
+ @@index([batchId,createdAt], map:"SocialPublication_batch_idx")
+}

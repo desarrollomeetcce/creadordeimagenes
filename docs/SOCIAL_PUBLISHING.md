@@ -1,0 +1,59 @@
+# Publicaciones de Facebook e Instagram desde Proyectos
+
+Implementación 14/12/2026. Acceso: Proyectos → tercera columna Campañas → **Programar publicaciones**. Usa los recursos seleccionados en el centro para el diplomado actual o la selección de diplomados. El calendario orgánico es independiente de los anuncios pagados; crear una campaña nunca crea publicaciones orgánicas por sí solo.
+
+## Uso
+
+1. Seleccionar los recursos disponibles y abrir Programar publicaciones.
+2. Elegir la conexión existente de Meta, pulsar Autorizar publicaciones y completar Facebook. Al regresar se reabre el panel; cargar las páginas es una acción explícita. No se pegan tokens de cada página.
+3. Elegir página y, opcionalmente, su Instagram profesional vinculado. El servidor comprueba tareas de creación de contenido y la relación página/Instagram.
+4. Elegir una publicación por recurso o álbum/carrusel de 2–10 imágenes. Hasta 30 recursos por solicitud individual; videos individuales, Reels en Instagram. El orden de los recursos es editable. Los videos conservan el formato validado de origen; Meta decide compatibilidad/duración y procesamiento.
+5. Revisar el texto común a estas publicaciones, las fechas y la zona horaria del equipo. Se pueden repartir las publicaciones una por día conservando la hora local, o editar cada fecha. Ventana de 1 minuto a 30 días.
+6. Confirmar la copia temporal y después confirmar la programación. El historial muestra el estado, el enlace cuando está confirmado, cancelar las pendientes y reintentar fallos conocidos con revisión de permisos.
+
+Las imágenes se convierten a JPEG con márgenes blancos si la proporción lo exige para Instagram, sin recortar contenido ni cambiar el original. Los recursos temporales deben seguir disponibles al programar: hacerlo antes de que caduquen o de lanzar una campaña que libere sus recursos de «solo campaña», o guardarlos previamente en una carpeta permanente.
+
+## WhatsApp y comentarios
+
+El WhatsApp opcional añade un enlace `https://wa.me/…` al texto. **No reproduce el botón nativo del anuncio** ni modifica el contacto de la página. En Instagram los enlaces en el texto no son clicables; el contacto de WhatsApp se configura en el perfil y depende de la cuenta.
+
+La opción de desactivar comentarios es exclusiva de Instagram y usa `POST /{ig-media-id}` con `comment_enabled=false` después de publicar, seguido por lectura de `is_comment_enabled`. Existe un intervalo entre publicar y bloquearlos; si Meta no confirma el cambio queda **Publicada · revisar**. No se ofrece un control de comentarios ficticio para Facebook ni se altera la visibilidad de los likes.
+
+## Preparación en Meta Developers
+
+Se reutilizan el ID de aplicación, secreto cifrado, dominio y callback existente de Marketing OAuth: `/api/meta/marketing/oauth/callback` en el `APP_ORIGIN` real. La autorización de publicación se cifra por actor/conexión en otra tabla; no sustituye el token publicitario.
+
+Permisos pedidos:
+
+- Facebook: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
+- Instagram profesional vinculado: `instagram_basic`, `instagram_content_publish`.
+- Control opcional de comentarios: `instagram_manage_comments`.
+
+La aplicación debe tener habilitados los productos/casos de uso y accesos correspondientes. Si utiliza Facebook Login for Business con `loginConfigId`, añadir estos permisos a esa configuración: `config_id` determina el consentimiento y no se sustituye con un parámetro `scope`. Después volver a autorizar. Para usuarios ajenos a los roles de prueba de la aplicación, Meta puede exigir acceso avanzado, revisión de permisos y verificación de empresa según el caso; no basta con marcar una casilla local. La cuenta debe tener capacidad real de crear contenido en las páginas seleccionadas.
+
+El panel muestra solo páginas con token y tareas `CREATE_CONTENT`/`MANAGE`, hasta 100 páginas por lectura explícita. Solo las páginas autorizadas se pueden programar. Revocar la conexión, cambiar su revisión, retirar permisos locales o expirar la autorización impide publicar hasta revisión. Reautorizar no vuelve a publicar los trabajos antiguos automáticamente.
+
+## TikTok: preparación, todavía sin conexión
+
+La pestaña TikTok es una guía, no una integración operativa de publicación. Pasos para el titular:
+
+1. Crear/usar una aplicación en [TikTok for Developers](https://developers.tiktok.com/), con sitio, política de privacidad y términos.
+2. Solicitar **Login Kit** y **Content Posting API / Direct Post**, permiso `video.publish`; `user.info.basic` si se mostrará la cuenta conectada. La carga a borradores (`video.upload`) es otro flujo y no equivale a publicación directa.
+3. Solicitar revisión de permisos y auditoría de Direct Post para publicar públicamente. Sin auditoría hay restricciones. Una herramienta dedicada solo a subir contenido a cuentas propias o del equipo puede no ser elegible para Direct Post: TikTok decide la aprobación; no prometerla.
+4. Una futura integración debe implementar OAuth y registrar su callback HTTPS exacto, consultar `creator_info` antes de publicar y respetar las opciones reales de privacidad/comentarios, consentimiento, contenido comercial y derechos de música. Las imágenes pueden publicarse como publicación fotográfica múltiple según la API disponible para la cuenta.
+
+No existe aún callback de TikTok en este proyecto; no inventarlo en el portal ni pedir al usuario que envíe Client Secret por chat. Los secretos futuros deberán guardarse cifrados en configuración del servidor.
+
+Referencias: [Get started](https://developers.tiktok.com/doc/content-posting-api-get-started), [Content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines), [Instagram publishing](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing/). Los parámetros de Meta se contrastaron con el SDK oficial `facebook-python-business-sdk` (`IGUser.create_media/create_media_publish`, `IGMedia.api_update`, `Page.create_photo/create_feed/create_video`); los portales de documentación no fueron accesibles desde la política de red del entorno. La aprobación y compatibilidad reales deben comprobarse en la aplicación del titular.
+
+## Operación y seguridad
+
+- Aplicar migración aditiva `202612140001_social_publications` y desplegar web y worker juntos, conservando `AI_MASTER_KEY` y almacenamiento persistente. No ejecutar QA contra datos productivos.
+- `APP_ORIGIN` debe ser HTTPS público sin ruta para Instagram. El proveedor obtiene únicamente la copia elegida por una URL no listable con clave aleatoria, hash en base y vencimiento; no usa cookies ni expone carpetas o rutas internas. Los originales mantienen sus permisos.
+- Copias hasta última fecha programada +48h. El worker elimina las copias vencidas y conserva historia textual. No extender recursos temporales originales silenciosamente. Una interrupción entre guardar un archivo y persistir su fila puede dejar un archivo huérfano; la retención no sustituye las operaciones habituales de conciliación de almacenamiento.
+- Cola propia en lane independiente cada15s; consultas Graph solo al cargar páginas explícitamente, preparar o ejecutar publicaciones. Historial/contexto/estado de solicitud usan únicamente DB, sin polling de Graph ni consulta por celda.
+- RequestId+hash evita duplicados de programación; transacción y `FOR UPDATE SKIP LOCKED` aíslan ejecutores. Recibos y contenedores se guardan para continuar procesamiento sin resubir. Se revalidan actor, acceso Meta/Proyectos, autorización y revisión antes de la escritura final.
+- Cuota compartida por aplicación/usuario con Meta Ads; respetar pausas del proveedor. Errores de transporte después de una escritura y leases interrumpidos quedan inciertos, sin reintento automático ni botón de recreación. Revisar Meta antes de preparar otra solicitud. Fallos conocidos permiten reintento explícito CAS; una respuesta perdida al programar se consulta por requestId sin repetir POST.
+- El horario es el momento de inicio del envío, no garantía de publicación exacta: cola, cuotas y procesamiento del proveedor pueden retrasarlo. Se detiene para revisión si han pasado dos horas sin confirmación. Cambios de permisos/conexión requieren revisión, no activación silenciosa.
+
+Las pruebas locales utilizan identidades, páginas y respuestas de Graph sintéticas. No se publicaron contenidos reales ni se verificó revisión de aplicaciones, aprobación de Meta/TikTok o despliegue del VPS.

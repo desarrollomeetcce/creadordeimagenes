@@ -2207,11 +2207,11 @@ export async function metaRoutes(
     const id = parts[2];
     const c = await db.metaConnection.findUnique({ where: { id } });
     demand(c, "Conexión no encontrada.", 404);
-    if (["manage-oauth", "pages-oauth"].includes(parts[3]) && method === "POST") {
+    if (["manage-oauth", "pages-oauth", "publishing-oauth"].includes(parts[3]) && method === "POST") {
       z.object({})
         .strict()
         .parse(await body());
-      return beginMarketingOAuth(req, actor, id, true, parts[3] === "pages-oauth");
+      return beginMarketingOAuth(req, actor, id, true, parts[3] === "pages-oauth", parts[3] === "publishing-oauth");
     }
     if (parts[3] === "app" && method === "PATCH")
       return send(await configureMarketingApp(actor, id, await body()));

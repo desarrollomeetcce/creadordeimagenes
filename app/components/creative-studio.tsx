@@ -36,6 +36,9 @@ import { countryName } from "../../lib/meta-ads/countries";
 import type { CampaignItem } from "../../lib/creative-studio/campaign-policy";
 import "./studio-workspace.css";
 import "./studio-campaign-workbench.css";
+const StudioSocialPublishing = dynamic(() =>
+  import("./studio-social-publishing").then((m) => m.StudioSocialPublishing),
+);
 const Attachments = dynamic(() =>
   import("./attachments").then((m) => m.Attachments),
 );
@@ -54,6 +57,9 @@ const baseSettings = {
   resolution: "",
 };
 export function CreativeStudio({ userId }: { userId: string }) {
+  const [publications, setPublications] = useState<
+    import("./studio-social-publishing").PublicationDefaults | null
+  >(null);
   const [context, setContext] = useState<any>(null),
     [project, setProject] = useState<any>(null),
     [product, setProduct] = useState<any>(null),
@@ -866,6 +872,15 @@ export function CreativeStudio({ userId }: { userId: string }) {
         })),
     [selected, product],
   );
+  useEffect(() => {
+    if (!product) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("socialConnected") === "1") {
+      url.searchParams.delete("socialConnected");
+      history.replaceState(history.state, "", url);
+      setPublications({});
+    }
+  }, [product?.id]);
   const campaignUser = useContext(CurrentUserId);
   const campaignSessions = useRef<{ user: string; values: Map<string, any> }>({
     user: campaignUser,
@@ -2165,6 +2180,7 @@ export function CreativeStudio({ userId }: { userId: string }) {
           <StudioCampaign
             key={campaignSessionKey}
             categoryId={product.id}
+            onOpenPublications={context.canPublish ? setPublications : undefined}
             country={country}
             countryBusy={busy}
             onCountryChange={(value) => run(() => changeCountry(value))}
@@ -2225,6 +2241,19 @@ export function CreativeStudio({ userId }: { userId: string }) {
           </aside>
         )}
       </StudioColumns>
+      {publications && product && (
+        <StudioSocialPublishing
+          categoryId={product.id}
+          items={scopedCampaignItems.map((item) => ({
+            ...item,
+            mediaTypes: Object.fromEntries(
+              gallery.items.map((v: any) => [v.id, v.mediaType]),
+            ),
+          }))}
+          defaults={publications}
+          onClose={() => setPublications(null)}
+        />
+      )}
       {preview && (
         <ImagePreviewModal {...preview} onClose={() => setPreview(null)} />
       )}

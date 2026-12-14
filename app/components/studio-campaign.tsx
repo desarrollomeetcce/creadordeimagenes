@@ -123,7 +123,11 @@ export function StudioCampaign({
   batchCount = 0,
   workspaceState,
   onWorkspaceState,
+  onOpenPublications,
 }: {
+  onOpenPublications?: (
+    defaults: import("./studio-social-publishing").PublicationDefaults,
+  ) => void;
   scopeIds?: string[];
   scopeName?: string;
   batch?: boolean;
@@ -1512,6 +1516,19 @@ export function StudioCampaign({
           <h2>Campañas</h2>
         </div>
         <nav className="studio-campaign-navigation" aria-label="Campañas">
+          {onOpenPublications && (
+            <button
+              type="button"
+              disabled={leavingBlocked}
+              onClick={() => onOpenPublications({
+                pageId: form.pageId,
+                caption: items.length === 1 ? campaignText(form.body, items[0], form) : "",
+                whatsapp: phoneNumber.replace(/\D/g, ""),
+              })}
+            >
+              Programar publicaciones
+            </button>
+          )}
           <button
             type="button"
             disabled={leavingBlocked}

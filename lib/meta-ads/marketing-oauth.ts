@@ -111,8 +111,13 @@ export async function beginMarketingOAuth(
   id: string,
   manage = false,
   pages = false,
+  publishing = false,
 ) {
   await metaEditorOnly(actor);
+  if (publishing)
+    await (
+      await import("../social-publishing/authorization")
+    ).socialActor(actor.id);
   const info = marketingOAuthInfo(process.env.APP_ORIGIN);
   demand(
     req.headers.get("origin") === info.origin,
@@ -156,11 +161,13 @@ export async function beginMarketingOAuth(
       connectionRevision: c.revision,
       browserHash: tokenHash(browser),
       verifier: encryptKey(
-        pages
-          ? "marketing-pages-flow"
-          : manage
-            ? "marketing-manage-flow"
-            : "marketing-code-flow",
+        publishing
+          ? "social-publishing-flow"
+          : pages
+            ? "marketing-pages-flow"
+            : manage
+              ? "marketing-manage-flow"
+              : "marketing-code-flow",
         "meta-marketing-oauth:" + key,
       ),
       clientId: c.appId,
@@ -178,13 +185,17 @@ export async function beginMarketingOAuth(
     ...(c.loginConfigId
       ? { config_id: c.loginConfigId, override_default_response_type: "true" }
       : {
-          scope: pages
-            ? "ads_read,ads_management,pages_show_list,pages_read_engagement,pages_manage_ads"
-            : manage
-              ? "ads_read,ads_management"
-              : "ads_read",
+          scope: publishing
+            ? (
+                await import("../social-publishing/policy")
+              ).publishingScopes.join(",")
+            : pages
+              ? "ads_read,ads_management,pages_show_list,pages_read_engagement,pages_manage_ads"
+              : manage
+                ? "ads_read,ads_management"
+                : "ads_read",
         }),
-    ...(pages ? { auth_type: "rerequest" } : {}),
+    ...(pages || publishing ? { auth_type: "rerequest" } : {}),
   }).toString();
   const response = NextResponse.json(
     { url: url.href },
@@ -299,6 +310,7 @@ export async function finishMarketingOAuth(req: NextRequest) {
           "marketing-code-flow",
           "marketing-manage-flow",
           "marketing-pages-flow",
+          "social-publishing-flow",
         ].includes(flow),
       "El estado de autorización no es compatible.",
       400,
@@ -383,6 +395,31 @@ export async function finishMarketingOAuth(req: NextRequest) {
     );
     await activeSession(row.sessionId, row.ownerId);
     const permissions = await read("me/permissions", "permission,status");
+    if (flow === "social-publishing-flow") {
+      const scopes = (Array.isArray(permissions.data) ? permissions.data : [])
+        .filter((p: any) => p.status === "granted")
+        .map((p: any) => String(p.permission));
+      await activeSession(row.sessionId, row.ownerId);
+      await (
+        await import("../social-publishing/authorization")
+      ).saveSocialAuthorization(
+        await metaActor(row.ownerId),
+        c.id,
+        row.connectionRevision,
+        token,
+        me.id,
+        scopes,
+        long.expires_in === undefined
+          ? null
+          : new Date(Date.now() + Number(long.expires_in) * 1000),
+      );
+      return finishResponse(
+        NextResponse.redirect(
+          new URL("/?view=projects&socialConnected=1", info.origin),
+          303,
+        ),
+      );
+    }
     demand(
       Array.isArray(permissions.data) &&
         permissions.data.some(
