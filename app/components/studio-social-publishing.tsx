@@ -1,7 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { CampaignItem } from "../../lib/creative-studio/campaign-policy";
 import "./studio-social-publishing.css";
+import { CurrentUserId } from "./role-guide";
+import { SheetSearchSelect } from "./sheet-search-select";
+import {
+  readPublicationPages,
+  rememberPublicationPages,
+} from "../../lib/creative-studio/publication-page-cache";
 export type PublicationDefaults = {
   pageId?: string;
   caption?: string;
@@ -39,6 +45,13 @@ const labels: Record<string, string> = {
   UNCERTAIN: "Resultado incierto · revisar en Meta",
   CANCELLED: "Cancelada",
 };
+function pageStorage() {
+  try {
+    return sessionStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => {} };
+  }
+}
 function localDate(date: Date) {
   return new Date(date.valueOf() - date.getTimezoneOffset() * 60000)
     .toISOString()
@@ -55,6 +68,7 @@ export function StudioSocialPublishing({
   defaults: PublicationDefaults;
   onClose: () => void;
 }) {
+  const userId = useContext(CurrentUserId);
   const dialog = useRef<HTMLDialogElement>(null),
     lock = useRef(false),
     requestId = useRef(crypto.randomUUID());
@@ -98,6 +112,17 @@ export function StudioSocialPublishing({
   const captionLength =
     caption.length +
     (whatsapp ? `\n\nWhatsApp: https://wa.me/${whatsapp}`.length : 0);
+  function restorePages(a: any, preferred = "") {
+    const cached = readPublicationPages(pageStorage(), userId, a);
+    setTargets(cached?.targets ?? null);
+    setPageId(
+      cached?.targets.pages.some((p) => p.id === preferred)
+        ? preferred
+        : (cached?.pageId ?? preferred),
+    );
+    setInstagram(false);
+    setComments(false);
+  }
   async function refresh(signal?: AbortSignal) {
     setHistory(
       await request(
@@ -126,12 +151,45 @@ export function StudioSocialPublishing({
         const a = c.authorizations.find((a: any) => a.valid);
         setAuthorization(a?.id ?? "");
         setConnection(a?.connectionId ?? c.connections[0]?.id ?? "");
+        restorePages(a, defaults.pageId);
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message);
       });
     return () => abort.abort();
-  }, [categoryId]);
+  }, [categoryId, userId]);
+  useEffect(() => {
+    if (!auth?.valid || readPublicationPages(pageStorage(), userId, auth)) {
+      setBusy(false);
+      return;
+    }
+    // User requested pages to appear automatically. Read once per authorized tab/revision,
+    // then use redacted metadata; typing, history and subsequent openings never reload Graph.
+    const abort = new AbortController();
+    setBusy(true);
+    request(
+      `social-publications/targets/${encodeURIComponent(auth.id)}`,
+      "GET",
+      undefined,
+      abort.signal,
+    )
+      .then((t) => {
+        if (abort.signal.aborted) return;
+        setTargets(t);
+        const selected = t.pages.some((p: any) => p.id === pageId)
+          ? pageId
+          : "";
+        setPageId(selected);
+        rememberPublicationPages(pageStorage(), userId, auth, t, selected);
+      })
+      .catch((e) => {
+        if (!abort.signal.aborted) setError(e.message);
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setBusy(false);
+      });
+    return () => abort.abort();
+  }, [userId, authorization, auth?.revision, auth?.valid]);
   async function action(fn: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -159,8 +217,9 @@ export function StudioSocialPublishing({
         `social-publications/targets/${encodeURIComponent(authorization)}`,
       );
       setTargets(t);
-      if (!t.pages.some((p: any) => p.id === pageId))
-        setPageId(t.pages[0]?.id ?? "");
+      const selected = t.pages.some((p: any) => p.id === pageId) ? pageId : "";
+      setPageId(selected);
+      rememberPublicationPages(pageStorage(), userId, auth, t, selected);
       setInstagram(false);
       setComments(false);
     });
@@ -382,8 +441,7 @@ export function StudioSocialPublishing({
                           a.connectionId === e.target.value && a.valid,
                       );
                       setAuthorization(a?.id ?? "");
-                      setTargets(null);
-                      setInstagram(false);
+                      restorePages(a);
                     }}
                   >
                     <option value="">Selecciona una conexión</option>
@@ -414,39 +472,75 @@ export function StudioSocialPublishing({
                     })
                   }
                 >
-                  Autorizar publicaciones
+                  {auth?.valid
+                    ? "Revisar autorización"
+                    : "Autorizar publicaciones"}
                 </button>
                 <button
                   type="button"
                   disabled={!auth?.valid}
                   onClick={loadPages}
                 >
-                  Cargar páginas
+                  {busy && !targets
+                    ? "Cargando páginas…"
+                    : targets
+                      ? "Actualizar páginas"
+                      : "Cargar páginas"}
                 </button>
               </div>
+              {context && !auth?.valid && (
+                <p role="status">
+                  Falta autorizar publicaciones para esta aplicación. Pulsa
+                  «Autorizar publicaciones» y selecciona tus páginas en
+                  Facebook.
+                </p>
+              )}
               <small>
-                Autoriza permisos de publicación en tu aplicación de Meta. Esta
-                conexión se guarda aparte de Meta Ads. No necesitas pegar tokens
-                de cada página.
+                {auth?.valid
+                  ? "Autorización guardada. Solo debes revisarla si caduca, revocas el acceso o necesitas añadir páginas. Las páginas cargadas se recuerdan en esta pestaña. Se cargarán automáticamente cuando hagan falta."
+                  : "Autoriza una vez las páginas que utilizarás. Esta conexión se guarda aparte de Meta Ads; no necesitas pegar tokens de cada página."}
               </small>
+              {targets && (
+                <small role="status">
+                  {targets.pages.length} páginas disponibles con permiso para
+                  crear contenido. Si falta alguna, revisa su selección en
+                  «Revisar autorización» y pulsa «Actualizar páginas».
+                </small>
+              )}
               <div className="social-row">
                 <label>
                   Página
-                  <select
+                  <SheetSearchSelect
+                    label="Página para publicar"
                     value={pageId}
-                    onChange={(e) => {
-                      setPageId(e.target.value);
+                    disabled={!targets?.pages.length}
+                    placeholder={
+                      !auth?.valid
+                        ? "Primero autoriza las publicaciones"
+                        : targets
+                          ? "Busca y selecciona una página"
+                          : "Pulsa Cargar páginas para elegir"
+                    }
+                    options={(targets?.pages ?? []).map((p: any) => ({
+                      value: p.id,
+                      label: p.name,
+                      searchLabel: `${p.name} ${p.instagramName} ${p.id}`,
+                    }))}
+                    onSelect={(value) => {
+                      edit();
+                      setPageId(value);
                       setInstagram(false);
                       setComments(false);
+                      if (targets)
+                        rememberPublicationPages(
+                          pageStorage(),
+                          userId,
+                          auth,
+                          targets,
+                          value,
+                        );
                     }}
-                  >
-                    <option value="">Carga tus páginas autorizadas</option>
-                    {targets?.pages.map((p: any) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
                 <label className="social-check">
                   <input
@@ -470,6 +564,11 @@ export function StudioSocialPublishing({
                 </label>
               </div>
             </fieldset>
+            <p>
+              Se publicará únicamente en la página elegida y, si lo marcas, en
+              su Instagram vinculado. Autorizar varias páginas no programa
+              publicaciones en todas.
+            </p>
             <fieldset disabled={busy || uncertain} onChange={edit}>
               <legend>2 · Prepara el contenido</legend>
               <div className="social-row">

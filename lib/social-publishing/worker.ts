@@ -75,7 +75,9 @@ export async function runSocialPublications() {
       "La autorización cambió. Revisa la programación antes de reintentar.",
       409,
     );
-    const page = (await g.pages()).find((x) => String(x.id) === p.pageId);
+    const page = (await g.pages(p.pageId)).find(
+      (x) => String(x.id) === p.pageId,
+    );
     demand(page, "La página ya no está autorizada para publicar.", 403);
     if (p.platform === "INSTAGRAM")
       demand(

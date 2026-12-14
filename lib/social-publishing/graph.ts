@@ -103,39 +103,62 @@ export async function socialGraph(actor: Actor, id: string) {
     }
     return value;
   }
-  async function pages() {
+  async function pages(selectedPageId?: string) {
     const results: any[] = [];
     let after: string | undefined;
+    const seenIds = new Set<string>(),
+      seenCursors = new Set<string>();
     const ig =
       auth.scopes.includes("instagram_basic") &&
       auth.scopes.includes("instagram_content_publish");
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 50; i++) {
       const r = await call("GET", "me/accounts", {
         fields:
           "id,name,tasks,access_token" +
           (ig ? ",instagram_business_account{id,username}" : ""),
-        limit: 25,
+        limit: 100,
         ...(after ? { after } : {}),
       });
-      for (const p of r.data ?? [])
+      demand(
+        Array.isArray(r.data),
+        "Meta no devolvió un listado válido de páginas.",
+        502,
+      );
+      for (const p of r.data)
         if (
           /^\d{1,40}$/.test(String(p.id)) &&
           Array.isArray(p.tasks) &&
           p.tasks.some((t: string) =>
             ["CREATE_CONTENT", "MANAGE"].includes(t),
           ) &&
-          typeof p.access_token === "string"
-        )
+          typeof p.access_token === "string" &&
+          !seenIds.has(String(p.id))
+        ) {
+          seenIds.add(String(p.id));
           results.push(p);
-      if (!r.paging?.next) break;
+        }
+      // Publishing rechecks only as far as the chosen page, never reloads the full catalog unnecessarily.
+      if (
+        selectedPageId &&
+        r.data.some((p: any) => String(p.id) === selectedPageId)
+      )
+        return results;
+      if (!r.paging?.next) return results;
       after = r.paging?.cursors?.after;
       demand(
-        typeof after === "string" && after.length < 2000,
-        "Meta no devolvió un cursor válido.",
+        typeof after === "string" &&
+          after.length > 0 &&
+          after.length < 2000 &&
+          !seenCursors.has(after),
+        "Meta devolvió un cursor inválido o repetido. Actualiza las páginas para reintentar.",
         502,
       );
+      seenCursors.add(after!);
     }
-    return results;
+    throw new AppError(
+      "Meta sigue devolviendo páginas tras 50 consultas. No se completó el catálogo; revisa la selección de páginas de la autorización.",
+      502,
+    );
   }
   return { ...access, call, pages };
 }

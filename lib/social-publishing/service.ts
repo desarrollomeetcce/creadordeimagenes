@@ -127,7 +127,7 @@ export async function preparePublications(actor: Actor, input: unknown) {
   const paths: string[] = [];
   try {
     const g = await socialGraph(actor, b.authorizationId),
-      pages = await g.pages(),
+      pages = await g.pages(b.pageId),
       page = pages.find((p) => String(p.id) === b.pageId);
     demand(page, "Esta página no está autorizada para crear contenido.", 403);
     if (b.platforms.includes("INSTAGRAM"))

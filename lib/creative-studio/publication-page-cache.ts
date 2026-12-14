@@ -1,0 +1,86 @@
+/** Redacted page metadata only. Authorization remains a server decision. */
+export type PublicationTargets = {
+  pages: {
+    id: string;
+    name: string;
+    instagramId: string | null;
+    instagramName: string;
+  }[];
+  canDisableInstagramComments: boolean;
+};
+type Authorization = { id: string; revision: number; valid: boolean };
+type CacheStorage = Pick<Storage, "getItem" | "setItem">;
+const key = (actor: string, a: Authorization) =>
+  `studio-publication-pages:v2:${actor}:${a.id}:${a.revision}`;
+export function readPublicationPages(
+  storage: CacheStorage,
+  actor: string,
+  a: Authorization | undefined,
+): { targets: PublicationTargets; pageId: string } | null {
+  if (!actor || !a?.valid) return null;
+  try {
+    const raw = storage.getItem(key(actor, a));
+    if (!raw || raw.length > 3000000) return null;
+    const value = JSON.parse(raw),
+      pages = value.targets?.pages;
+    if (
+      !Array.isArray(pages) ||
+      pages.length > 5000 ||
+      !pages.every(
+        (p: any) =>
+          typeof p.id === "string" &&
+          /^\d{1,40}$/.test(p.id) &&
+          typeof p.name === "string" &&
+          p.name.length <= 200 &&
+          (p.instagramId === null ||
+            (typeof p.instagramId === "string" &&
+              /^\d{1,40}$/.test(p.instagramId))) &&
+          typeof p.instagramName === "string" &&
+          p.instagramName.length <= 100,
+      )
+    )
+      return null;
+    return {
+      targets: {
+        pages: pages.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          instagramId: p.instagramId,
+          instagramName: p.instagramName,
+        })),
+        canDisableInstagramComments:
+          value.targets.canDisableInstagramComments === true,
+      },
+      pageId: pages.some((p: any) => p.id === value.pageId) ? value.pageId : "",
+    };
+  } catch {
+    return null;
+  }
+}
+export function rememberPublicationPages(
+  storage: CacheStorage,
+  actor: string,
+  a: Authorization | undefined,
+  targets: PublicationTargets,
+  pageId: string,
+) {
+  if (!actor || !a?.valid) return;
+  // Project known public fields so future API additions cannot persist a page token here.
+  const value = {
+    targets: {
+      pages: targets.pages.map((p) => ({
+        id: p.id,
+        name: p.name,
+        instagramId: p.instagramId,
+        instagramName: p.instagramName,
+      })),
+      canDisableInstagramComments: targets.canDisableInstagramComments === true,
+    },
+    pageId,
+  };
+  try {
+    storage.setItem(key(actor, a), JSON.stringify(value));
+  } catch {
+    /* Storage restrictions never prevent choosing a page. */
+  }
+}

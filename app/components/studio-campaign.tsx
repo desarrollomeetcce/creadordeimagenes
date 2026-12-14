@@ -1516,19 +1516,6 @@ export function StudioCampaign({
           <h2>Campañas</h2>
         </div>
         <nav className="studio-campaign-navigation" aria-label="Campañas">
-          {onOpenPublications && (
-            <button
-              type="button"
-              disabled={leavingBlocked}
-              onClick={() => onOpenPublications({
-                pageId: form.pageId,
-                caption: items.length === 1 ? campaignText(form.body, items[0], form) : "",
-                whatsapp: phoneNumber.replace(/\D/g, ""),
-              })}
-            >
-              Programar publicaciones
-            </button>
-          )}
           <button
             type="button"
             disabled={leavingBlocked}
@@ -1546,6 +1533,23 @@ export function StudioCampaign({
           </button>
         </nav>
       </header>
+      {onOpenPublications && (
+        <button
+          type="button"
+          className="studio-organic-publish"
+          aria-label="Programar publicaciones"
+          disabled={leavingBlocked}
+          onClick={() => onOpenPublications({
+            pageId: form.pageId,
+            caption: items.length === 1 ? campaignText(form.body, items[0], form) : "",
+            whatsapp: phoneNumber.replace(/\D/g, ""),
+          })}
+        >
+          <span aria-hidden="true">▦</span>
+          <span><strong>Programar publicaciones</strong><small>Facebook e Instagram · afiches y videos</small></span>
+          <span aria-hidden="true">↗</span>
+        </button>
+      )}
       <div className="studio-campaign-scope">
         <strong title={scopeName}>
           {scopeName ||

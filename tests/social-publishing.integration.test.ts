@@ -150,6 +150,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       }),
     );
   }
+  let paged = false;
   let counter = 1000,
     behavior = "ok",
     pending = false,
@@ -188,6 +189,25 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
     );
     calls.push({ method, edge, body });
     if (edge === "me/accounts") {
+      if (paged) {
+        const start = Number(url.searchParams.get("after") ?? 0);
+        return Response.json({
+          data: Array.from({ length: Math.min(25, 125 - start) }, (_, i) => ({
+            id: String(10001 + start + i),
+            name: `Página ${start + i + 1}`,
+            tasks: ["CREATE_CONTENT"],
+            access_token: "synthetic-page-token",
+          })),
+          ...(start + 25 < 125
+            ? {
+                paging: {
+                  next: "https://graph.facebook.com/ignored",
+                  cursors: { after: String(start + 25) },
+                },
+              }
+            : {}),
+        });
+      }
       if (revocation)
         await db.metaWorkspaceGrant.update({
           where: { userId: editor.id },
@@ -311,6 +331,30 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           () => g.call("POST", "https://evil.invalid"),
           /permitido/,
         );
+      },
+    );
+
+    await t.test(
+      "all authorized pages beyond the former 100 limit are returned; publishing stops at its chosen page",
+      async () => {
+        paged = true;
+        try {
+          await clearPacing();
+          const before = calls.length;
+          const result = await publishingTargets(owner, auth.id);
+          assert.equal(result.pages.length, 125);
+          assert.equal(result.pages.at(-1)?.id, "10125");
+          assert.equal(calls.length - before, 5);
+          assert(!JSON.stringify(result).includes("synthetic-page-token"));
+          await clearPacing();
+          const g = await socialGraph(owner, auth.id),
+            first = calls.length;
+          const subset = await g.pages("10002");
+          assert(subset.some((p) => p.id === "10002"));
+          assert.equal(calls.length - first, 1);
+        } finally {
+          paged = false;
+        }
       },
     );
     let batch: any;

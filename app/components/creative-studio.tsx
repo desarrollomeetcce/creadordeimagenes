@@ -782,21 +782,6 @@ export function CreativeStudio({ userId }: { userId: string }) {
     const pending = [...files];
     if (pending.length > 20)
       throw Error("Selecciona hasta 20 archivos por subida.");
-    let targetSub = activeSub;
-    if (!targetSub && temporaryMode) {
-      const working = product ?? (await ensureTemporary());
-      const added = await studioRequest(
-        "/products/" + working.id + "/items",
-        "POST",
-        { names: [manualName.trim() || "Mi campaña"] },
-      );
-      await reloadProduct();
-      targetSub = added[0].id;
-      activeRef.current = targetSub;
-      setActiveSub(targetSub);
-      setManualName("");
-    }
-    if (!targetSub) throw Error("Elige un diplomado antes de subir recursos.");
     for (const file of pending) {
       const photo = /\.(png|jpe?g|webp)$/i.test(file.name);
       const max = Math.min(context?.maxOwnMediaBytes ?? 64 * 1024 * 1024, photo ? 16 * 1024 * 1024 : 64 * 1024 * 1024);
@@ -804,8 +789,39 @@ export function CreativeStudio({ userId }: { userId: string }) {
         throw Error(`${file.name}: usa un archivo con contenido de hasta ${Math.floor(max / 1024 / 1024)} MB.`);
     }
     setUploadProgress({ done: 0, total: pending.length });
+    let targetSub = "";
     let uploaded = 0, attempted = 0;
     try {
+      targetSub = product?.subproducts.some((s: any) => s.id === activeSub) ? activeSub : "";
+      if (!targetSub && temporaryMode) {
+        const working = product ?? (await ensureTemporary());
+        const added = await studioRequest(
+          "/products/" + working.id + "/items",
+          "POST",
+          { names: [manualName.trim() || "Mi campaña"] },
+        );
+        // addStudioItems can reuse a topic that this browser previously hid.
+        // Reveal it before reloading, otherwise the upload succeeds into an invisible topic.
+        const hidden = unpinnedIds(working.id);
+        if (hidden.some((id) => added.some((s: any) => s.id === id))) {
+          try {
+            localStorage.setItem(
+              "studio-unpinned:v1:" + userId + ":" + working.id,
+              JSON.stringify(hidden.filter((id) => !added.some((s: any) => s.id === id))),
+            );
+          } catch {
+            throw Error("No se pudo restaurar el tema en este navegador. Libera espacio del sitio antes de volver a subir; los archivos aún no se han enviado.");
+          }
+        }
+        await reloadProduct();
+        targetSub = added[0].id;
+        activeRef.current = targetSub;
+        setActiveSub(targetSub);
+        pageRef.current = 1;
+        setPage(1);
+        setManualName("");
+      }
+      if (!targetSub) throw Error("Elige un diplomado antes de subir recursos.");
       await uploadStudioBatch(pending, async (file) => {
         attempted++;
         const form = new FormData();
@@ -2162,6 +2178,13 @@ export function CreativeStudio({ userId }: { userId: string }) {
                   <strong>Subir fotos o videos para campaña</strong>
                   <small>Temporal · 24 horas · Sin carpeta permanente</small>
                 </button>
+              )}
+              {busy && (
+                <p role="status" className="studio-upload-progress">
+                  {uploadProgress
+                    ? `Preparando y subiendo recursos · ${uploadProgress.done} de ${uploadProgress.total} confirmados…`
+                    : "Guardando cambios. La carga estará disponible al terminar…"}
+                </p>
               )}
               <div className="studio-empty-steps" hidden={ownMode}>
                 <span>01 Elige tu tema</span>
