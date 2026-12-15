@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { CampaignItem } from "../../lib/creative-studio/campaign-policy";
 import "./studio-social-publishing.css";
 import { CurrentUserId } from "./role-guide";
+import { PublicationFacebookHandoff } from "./publication-facebook-handoff";
 import { PublicationPagePicker } from "./publication-page-picker";
 import {
   readPublicationPages,
@@ -98,7 +99,7 @@ export function StudioSocialPublishing({
     [instagram, setInstagram] = useState(false),
     [mode, setMode] = useState("INDIVIDUAL"),
     [caption, setCaption] = useState(defaults.caption ?? ""),
-    [whatsapp, setWhatsapp] = useState(""),
+    [linkConsent, setLinkConsent] = useState(false),
     [contactMode, setContactMode] = useState(() =>
       items.some((item) =>
         item.variationIds.some((id) => item.mediaTypes?.[id] === "VIDEO"),
@@ -114,6 +115,7 @@ export function StudioSocialPublishing({
           authorizationId: string;
           revision: number;
           number?: string;
+          verifiedLink?: boolean;
           message?: string;
         }
       >
@@ -184,6 +186,31 @@ export function StudioSocialPublishing({
   const selectedPages = selectedPageIds.map((id) =>
     targets?.pages?.find((p: any) => p.id === id),
   );
+  const linkContact =
+    selectedPageIds.length === 1 ? contacts[selectedPageIds[0]] : undefined;
+  const whatsapp =
+    linkContact?.verifiedLink &&
+    linkContact.authorizationId === authorization &&
+    linkContact.revision === auth?.revision
+      ? (linkContact.number ?? "")
+      : "";
+  useEffect(() => {
+    setLinkConsent(false);
+  }, [
+    authorization,
+    auth?.revision,
+    selectedPageIds.join(","),
+    whatsapp,
+    contactMode,
+  ]);
+  function preparedCaption(text: string) {
+    return (
+      text +
+      (contactMode === "LINK" && linkConsent && whatsapp
+        ? `\n\nWhatsApp: https://wa.me/${whatsapp}`
+        : "")
+    );
+  }
   const allPagesAvailable =
     selectedPages.length > 0 && selectedPages.every(Boolean);
   const allInstagram =
@@ -419,6 +446,46 @@ export function StudioSocialPublishing({
       setBusy(false);
     }
   }
+  async function inspectContacts(strict = false) {
+    for (const id of selectedPageIds) {
+      try {
+        const result = await request(
+          `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(id)}${strict ? "" : "&inspect=1"}`,
+        );
+        if (
+          result.pageId !== id ||
+          result.authorizationId !== authorization ||
+          result.authorizationRevision !== auth?.revision
+        )
+          throw new Error(
+            "La autorización cambió; vuelve a consultar el contacto.",
+          );
+        setContacts((a) => ({
+          ...a,
+          [id]: {
+            authorizationId: authorization,
+            revision: auth.revision,
+            verifiedLink: strict,
+            ...(result.number
+              ? { number: result.number }
+              : {
+                  message: `Meta no expuso un contacto único de WhatsApp: ${result.contact?.state ?? "NO_MATCH"}.`,
+                }),
+          },
+        }));
+      } catch (e) {
+        if (pausePages(e)) break;
+        setContacts((a) => ({
+          ...a,
+          [id]: {
+            authorizationId: authorization,
+            revision: auth.revision,
+            message: "No se pudo verificar el número vinculado a esta página.",
+          },
+        }));
+      }
+    }
+  }
   function close() {
     if (!lock.current) onClose();
   }
@@ -485,6 +552,13 @@ export function StudioSocialPublishing({
       if (contactMode === "NATIVE" && !nativeSupported)
         throw new Error(
           "Selecciona imágenes y Facebook para solicitar el botón de WhatsApp.",
+        );
+      if (
+        contactMode === "LINK" &&
+        (!whatsapp || !linkConsent || selectedPageIds.length !== 1)
+      )
+        throw new Error(
+          "Consulta el número vinculado de una sola página y confirma el enlace de texto antes de enviar.",
         );
       const destinations = selectedPages.map((p) => ({
         pageId: p.id,
@@ -1118,10 +1192,12 @@ export function StudioSocialPublishing({
                 {contactMode === "NATIVE" && (
                   <>
                     <p>
-                      WhatsApp está seleccionado. Se solicitará el botón en la
-                      publicación de <strong>Facebook</strong>, sin crear
-                      publicidad ni cargos. Disponible aquí para imágenes y
-                      álbumes; Instagram conserva su publicación habitual.
+                      La creación del botón nativo sigue sin confirmarse: Meta
+                      ha devuelto NO_ACTION en los envíos revisados. Esta opción
+                      solo solicita el botón en la publicación de{" "}
+                      <strong>Facebook</strong>, sin crear publicidad ni cargos.
+                      Disponible aquí para imágenes y álbumes; Instagram
+                      conserva su publicación habitual.
                     </p>
                     {!nativeSupported && (
                       <p role="status">
@@ -1134,40 +1210,7 @@ export function StudioSocialPublishing({
                       disabled={
                         !page || !auth?.valid || pageBlocked || !nativeSupported
                       }
-                      onClick={() =>
-                        action(async () => {
-                          for (const id of selectedPageIds) {
-                            try {
-                              const result = await request(
-                                `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(id)}&inspect=1`,
-                              );
-                              setContacts((a) => ({
-                                ...a,
-                                [id]: {
-                                  authorizationId: authorization,
-                                  revision: auth.revision,
-                                  ...(result.number
-                                    ? { number: result.number }
-                                    : {
-                                        message: `Meta no expuso un contacto único de WhatsApp: ${result.contact?.state ?? "NO_MATCH"}. Esto no confirma que el botón de la publicación esté disponible.`,
-                                      }),
-                                },
-                              }));
-                            } catch (e) {
-                              if (pausePages(e)) break;
-                              setContacts((a) => ({
-                                ...a,
-                                [id]: {
-                                  authorizationId: authorization,
-                                  revision: auth.revision,
-                                  message:
-                                    "Meta no permitió consultar este número. Puedes solicitar igualmente el botón de esta página.",
-                                },
-                              }));
-                            }
-                          }
-                        })
-                      }
+                      onClick={() => action(() => inspectContacts())}
                     >
                       Consultar números (opcional)
                     </button>
@@ -1188,7 +1231,7 @@ export function StudioSocialPublishing({
                                 ? `WhatsApp visible en Meta: +${c.number}`
                                 : current && c.message
                                   ? c.message
-                                  : "✓ Seleccionado: el WhatsApp ya configurado en esta página de Facebook."}
+                                  : "Destino solicitado: el WhatsApp predeterminado de esta página. Sin confirmar."}
                             </small>
                           </div>
                         );
@@ -1205,28 +1248,86 @@ export function StudioSocialPublishing({
                 )}
                 {contactMode === "LINK" && (
                   <>
-                    <label>
-                      Número con código de país
-                      <input
-                        inputMode="tel"
-                        placeholder="Ejemplo: 51987654321"
-                        value={whatsapp}
-                        onChange={(e) =>
-                          setWhatsapp(e.target.value.replace(/\D/g, ""))
-                        }
-                        maxLength={15}
-                      />
-                    </label>
-                    {whatsapp && (
-                      <small>Se añadirá: https://wa.me/{whatsapp}</small>
+                    <p>
+                      Alternativa: un enlace de texto, no el botón nativo. Solo
+                      se utiliza un número que Meta devuelva para la página
+                      elegida. En Instagram la descripción no ofrece enlaces
+                      clicables.
+                    </p>
+                    {selectedPageIds.length !== 1 && (
+                      <p>
+                        Selecciona una sola página para utilizar su enlace de
+                        WhatsApp.
+                      </p>
                     )}
-                    <small>
-                      Este modo añade un enlace al texto. En Instagram los
-                      enlaces de la descripción no son clicables.
-                    </small>
+                    <button
+                      type="button"
+                      disabled={
+                        selectedPageIds.length !== 1 ||
+                        !page ||
+                        !auth?.valid ||
+                        pageBlocked
+                      }
+                      onClick={() => action(() => inspectContacts(true))}
+                    >
+                      Consultar número vinculado para el enlace
+                    </button>
+                    {whatsapp ? (
+                      <>
+                        <p>
+                          {page?.name}: https://wa.me/{whatsapp}
+                        </p>
+                        <label className="social-check">
+                          <input
+                            type="checkbox"
+                            checked={linkConsent}
+                            onChange={(e) => {
+                              setLinkConsent(e.target.checked);
+                              edit();
+                            }}
+                          />
+                          Confirmo añadir este enlace al texto. No crea un botón
+                          nativo.
+                        </label>
+                      </>
+                    ) : (
+                      <small>
+                        {linkContact?.verifiedLink &&
+                        linkContact.authorizationId === authorization &&
+                        linkContact.revision === auth?.revision
+                          ? linkContact.message
+                          : "Primero consulta el número vinculado. Si Meta no lo devuelve de forma inequívoca, esta alternativa no se habilita."}
+                      </small>
+                    )}
                   </>
                 )}
               </section>
+              <PublicationFacebookHandoff
+                pages={selectedPages
+                  .filter(Boolean)
+                  .map((p: any) => ({ id: p.id, name: p.name }))}
+                posts={
+                  mode === "CAROUSEL"
+                    ? selectedResources.length
+                      ? [
+                          {
+                            id: "album",
+                            caption: preparedCaption(caption),
+                            resources: selectedResources,
+                          },
+                        ]
+                      : []
+                    : selectedResources.map((r) => ({
+                        id: r.id,
+                        caption: preparedCaption(
+                          effectiveIndividual
+                            ? (individualCaptions[r.id] ?? "")
+                            : caption,
+                        ),
+                        resources: [r],
+                      }))
+                }
+              />
               <label className="social-check">
                 <input
                   type="checkbox"
@@ -1400,6 +1501,10 @@ export function StudioSocialPublishing({
                     300 ||
                   !consent ||
                   (contactMode === "NATIVE" && !nativeSupported) ||
+                  (contactMode === "LINK" &&
+                    (!whatsapp ||
+                      !linkConsent ||
+                      selectedPageIds.length !== 1)) ||
                   uncertain
                 }
                 onClick={schedule}
@@ -1417,7 +1522,8 @@ export function StudioSocialPublishing({
                   {mode === "CAROUSEL"
                     ? "álbum / galería"
                     : "una publicación por imagen"}
-                  . Se usará el contacto configurado en cada página.
+                  . La aparición del botón no está garantizada; revisa el
+                  resultado de Meta.
                 </p>
               )}
               <small role="status">

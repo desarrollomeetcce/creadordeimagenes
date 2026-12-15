@@ -820,9 +820,44 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       },
     );
     await t.test(
+      "Text-link alternative revalidates the same Page number before preparation and publication",
+      async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        await clearPacing();
+        const before = writes().length;
+        await assert.rejects(
+          () => preparePublications(owner, input({ whatsapp: "57999111222" })),
+          /no coincide/,
+        );
+        assert.equal(writes().length, before);
+        await clearPacing();
+        const b = await preparePublications(
+          owner,
+          input({ whatsapp: linkedWhatsapp }),
+        );
+        linkedWhatsapp = "57999111222";
+        const stopped = await work(b.id);
+        assert.equal(stopped.status, "FAILED");
+        assert.equal(writes().length, before);
+        assert.match(stopped.error, /no coincide/);
+        linkedWhatsapp = "51987654321";
+        await clearPacing();
+        const valid = await preparePublications(
+          owner,
+          input({ whatsapp: linkedWhatsapp }),
+        );
+        const posted = await work(valid.id);
+        assert.equal(posted.status, "PUBLISHED");
+        assert.match(posted.caption, /WhatsApp: https:\/\/wa.me\/51987654321/);
+      },
+    );
+    await t.test(
       "WhatsApp contact is scoped to current page and publication payload, not ads",
       async () => {
         await clearPacing();
+        const readsBefore = contactReadCount;
         const c = await publishingWhatsapp(owner, auth.id, "321");
         assert.equal(c.number, linkedWhatsapp);
         assert(!JSON.stringify(c).includes("token"));
@@ -864,7 +899,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         assert.equal(listed.whatsappStatus, "CONFIRMED");
         assert.equal(
           contactReadCount,
-          1,
+          readsBefore + 1,
           "Only explicit diagnostic reads phone metadata",
         );
       },

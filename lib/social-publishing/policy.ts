@@ -117,7 +117,11 @@ export function publicationDestinations(b: ScheduleInput) {
   return destinations;
 }
 export function validateSchedule(b: ScheduleInput, now = Date.now()) {
-  publicationDestinations(b);
+  const destinations = publicationDestinations(b);
+  if (b.whatsapp && (destinations.length !== 1 || b.nativeWhatsapp))
+    throw new Error(
+      "El enlace de WhatsApp requiere una sola página y se ofrece separado del botón nativo.",
+    );
   if (
     new Set(b.platforms).size !== b.platforms.length ||
     new Set(b.variationIds).size !== b.variationIds.length

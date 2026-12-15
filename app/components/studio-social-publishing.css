@@ -519,3 +519,32 @@ html:has(.social-publisher[open]) {
 .social-contact-status[data-confirmed="false"] {
   color: #b05a20;
 }
+
+.social-facebook-handoff {
+  border: 1px solid #718c9160;
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 18px;
+}
+.social-facebook-handoff summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.social-facebook-handoff ol {
+  padding-left: 22px;
+}
+.social-handoff-post {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #718c913d;
+  border-radius: 12px;
+  min-width: 0;
+}
+.social-facebook-handoff a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  padding: 8px;
+}

@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   linkedPageWhatsapp,
+  verifyPageWhatsappLink,
   resolveLinkedWhatsapp,
   whatsappDiagnostic,
   normalizeWhatsapp,
@@ -439,4 +440,58 @@ test("real Page-default WhatsApp readback may expose an empty link without a pho
     },
   ])
     assert.equal(whatsappActionConfirmed(bad, number, true), false);
+});
+
+test("Text link requires the same Page linked-number field and never falls back to generic buttons", async () => {
+  const calls: string[] = [];
+  let returned: any = { id: "123", whatsapp_number: number };
+  const g = {
+    call: async (_method: string, edge: string) => {
+      calls.push(edge);
+      return returned;
+    },
+  } as any;
+  await verifyPageWhatsappLink(g, { id: "123" }, number);
+  await assert.rejects(
+    () => verifyPageWhatsappLink(g, { id: "123" }, "57999111222"),
+    /no coincide/,
+  );
+  returned = { id: "123" };
+  await assert.rejects(
+    () => verifyPageWhatsappLink(g, { id: "123" }, number),
+    /no devolvió/,
+  );
+  assert.deepEqual(calls, ["123", "123", "123"]);
+});
+
+test("Text link cannot mix Page destinations or native-button intent", () => {
+  const base = {
+    requestId: "11111111-1111-4111-8111-111111111111",
+    categoryId: "c",
+    authorizationId: "a",
+    pageId: "123",
+    platforms: ["FACEBOOK"],
+    mode: "INDIVIDUAL",
+    variationIds: ["v"],
+    deliveries: [{ variationId: "v", mode: "NOW" }],
+    timezone: "UTC",
+    consent: true,
+    whatsapp: number,
+    caption: "Mensaje",
+  };
+  assert.throws(
+    () =>
+      validateSchedule(scheduleSchema.parse({ ...base, nativeWhatsapp: true })),
+    /separado/,
+  );
+  assert.throws(
+    () =>
+      validateSchedule(
+        scheduleSchema.parse({
+          ...base,
+          destinations: [{ pageId: "123" }, { pageId: "456" }],
+        }),
+      ),
+    /una sola página/,
+  );
 });

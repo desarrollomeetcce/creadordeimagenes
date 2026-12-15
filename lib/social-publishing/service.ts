@@ -22,6 +22,7 @@ import {
 import { metaQuotaScope } from "../meta-ads/quota";
 import { socialAccess } from "./authorization";
 import { socialGraph } from "./graph";
+import { verifyPageWhatsappLink } from "./whatsapp";
 export async function publicationContext(actor: Actor) {
   studioAccess(actor);
   await metaEditorOnly(actor);
@@ -193,6 +194,7 @@ export async function preparePublications(actor: Actor, input: unknown) {
         `Esta página no está autorizada para crear contenido: ${destination.pageId}.`,
         403,
       );
+      if (b.whatsapp) await verifyPageWhatsappLink(g, page, b.whatsapp);
       pageNames[destination.pageId] = String(
         page.name ?? destination.pageId,
       ).slice(0, 200);

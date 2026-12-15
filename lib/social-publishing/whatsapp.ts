@@ -50,6 +50,19 @@ export async function linkedPageWhatsapp(
   );
   return number;
 }
+/** Text links require the same Page's linked-number field, not a generic action URL. */
+export async function verifyPageWhatsappLink(
+  g: Awaited<ReturnType<typeof socialGraph>>,
+  page: { id: unknown; access_token?: string },
+  expected: string,
+) {
+  const actual = await linkedPageWhatsapp(g, page);
+  demand(
+    actual === expected,
+    "El WhatsApp vinculado a esta página no coincide con el enlace confirmado. Vuelve a consultar su número.",
+    409,
+  );
+}
 export async function inspectConfiguredWhatsapp(
   g: Awaited<ReturnType<typeof socialGraph>>,
   page: { id: unknown; access_token?: string },
