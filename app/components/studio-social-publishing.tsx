@@ -100,6 +100,12 @@ export function StudioSocialPublishing({
     [caption, setCaption] = useState(defaults.caption ?? ""),
     [whatsapp, setWhatsapp] = useState(""),
     [contactMode, setContactMode] = useState("NONE"),
+    [whatsappInfo, setWhatsappInfo] = useState<{
+      pageId: string;
+      authorizationId: string;
+      revision: number;
+      message: string;
+    } | null>(null),
     [verifiedWhatsapp, setVerifiedWhatsapp] = useState<{
       pageId: string;
       authorizationId: string;
@@ -443,9 +449,9 @@ export function StudioSocialPublishing({
         throw new Error(
           "El carrusel admite de 2 a 10 imágenes. Los videos van individualmente.",
         );
-      if (contactMode === "NATIVE" && (!nativeSupported || !whatsappReady))
+      if (contactMode === "NATIVE" && !nativeSupported)
         throw new Error(
-          "Comprueba el WhatsApp de la página y selecciona imágenes para Facebook antes de enviar con botón.",
+          "Selecciona imágenes y Facebook para solicitar el botón de WhatsApp.",
         );
       const payload = {
         requestId: requestId.current,
@@ -461,9 +467,7 @@ export function StudioSocialPublishing({
         variationIds: selectedResources.map((r) => r.id),
         caption,
         ...(contactMode === "LINK" && whatsapp ? { whatsapp } : {}),
-        ...(contactMode === "NATIVE" && whatsappReady
-          ? { nativeWhatsapp: verifiedWhatsapp!.number }
-          : {}),
+        ...(contactMode === "NATIVE" ? { nativeWhatsapp: true } : {}),
         times: [],
         deliveries,
         ...(effectiveIndividual
@@ -1108,21 +1112,38 @@ export function StudioSocialPublishing({
                       }
                       onClick={() =>
                         action(async () => {
-                          const result = await request(
-                            `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(pageId)}`,
-                          );
-                          setVerifiedWhatsapp(result);
+                          setWhatsappInfo(null);
+                          try {
+                            const result = await request(
+                              `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(pageId)}`,
+                            );
+                            setVerifiedWhatsapp(result);
+                          } catch (e) {
+                            if (pausePages(e)) return;
+                            setVerifiedWhatsapp(null);
+                            setWhatsappInfo({
+                              pageId,
+                              authorizationId: authorization,
+                              revision: auth.revision,
+                              message:
+                                "Meta no permitió consultar el número. Puedes enviar igualmente: se solicitará el botón con el WhatsApp configurado en Facebook.",
+                            });
+                          }
                         })
                       }
                     >
-                      Comprobar WhatsApp de esta página
+                      Consultar número (opcional)
                     </button>
+                    {whatsappInfo?.pageId === pageId &&
+                      whatsappInfo.authorizationId === authorization &&
+                      whatsappInfo.revision === auth?.revision && (
+                        <p role="status">{whatsappInfo.message}</p>
+                      )}
                     {whatsappReady && (
                       <div className="social-contact-preview" role="status">
                         <strong>{page?.name}</strong>
                         <small>
-                          Número vinculado confirmado: +
-                          {verifiedWhatsapp!.number}
+                          Número visible en Meta: +{verifiedWhatsapp!.number}
                         </small>
                         <span className="social-contact-example">
                           ◉ WhatsApp
@@ -1134,11 +1155,11 @@ export function StudioSocialPublishing({
                       </div>
                     )}
                     <small>
-                      Se comprobará de nuevo antes de enviar. El historial
-                      indicará si Meta confirmó el botón y su destino. Si no
-                      permite comprobar el número, revisa WhatsApp en la
-                      configuración de la página y la autorización de esta
-                      aplicación.
+                      No necesitas consultar ni introducir un número para
+                      publicar. Se solicitará a Meta el botón con el WhatsApp
+                      configurado en esta página. El historial indicará si Meta
+                      lo confirmó; si no, mostrará una advertencia con el enlace
+                      de la publicación.
                     </small>
                   </>
                 )}
@@ -1334,8 +1355,7 @@ export function StudioSocialPublishing({
                   selectedResources.length > 30 ||
                   !page ||
                   !consent ||
-                  (contactMode === "NATIVE" &&
-                    (!whatsappReady || !nativeSupported)) ||
+                  (contactMode === "NATIVE" && !nativeSupported) ||
                   uncertain
                 }
                 onClick={schedule}

@@ -41,7 +41,7 @@ export async function linkedPageWhatsapp(
   const number = normalizeWhatsapp(value?.whatsapp_number);
   demand(
     value?.has_whatsapp_number !== false && number,
-    "Meta no confirmó un número de WhatsApp vinculado a esta página. Vincúlalo en Facebook y vuelve a comprobar.",
+    "Meta no devolvió el número de WhatsApp de esta página. Esto no confirma que esté desvinculado y no impide solicitar el botón al publicar.",
     409,
   );
   return number;
@@ -63,7 +63,9 @@ export async function publishingWhatsapp(
   };
 }
 /** Feed creation supports call_to_action; do not send ad-creation parameters or create an ad. */
-export function whatsappFeedAction(number: string) {
+export function whatsappFeedAction(number: string | true) {
+  if (number === true)
+    return { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
   demand(
     normalizeWhatsapp(number) === number,
     "El número de WhatsApp no es válido.",
@@ -75,14 +77,60 @@ export function whatsappFeedAction(number: string) {
 }
 export function whatsappActionConfirmed(
   action: unknown,
-  number: string,
+  number: string | true,
 ): boolean {
   if (!action || typeof action !== "object") return false;
   const a = action as {
     type?: unknown;
-    value?: { link?: unknown; whatsapp_number?: unknown };
+    value?: {
+      link?: unknown;
+      whatsapp_number?: unknown;
+      app_destination?: unknown;
+    };
   };
   if (a.type !== "WHATSAPP_MESSAGE") return false;
+  if (number === true) {
+    // No phone was selected: confirm the native action, not an invented phone match.
+    if (
+      a.value?.app_destination !== undefined &&
+      a.value.app_destination !== "WHATSAPP"
+    )
+      return false;
+    const target = a.value?.whatsapp_number;
+    if (target !== undefined && !normalizeWhatsapp(target)) return false;
+    if (a.value?.link !== undefined) {
+      if (typeof a.value.link !== "string") return false;
+      try {
+        const url = new URL(a.value.link);
+        if (
+          url.protocol !== "https:" ||
+          url.username ||
+          url.password ||
+          url.port
+        )
+          return false;
+        const candidate =
+          url.hostname === "wa.me"
+            ? url.pathname.slice(1)
+            : [
+                  "api.whatsapp.com",
+                  "web.whatsapp.com",
+                  "www.whatsapp.com",
+                  "whatsapp.com",
+                ].includes(url.hostname) && url.pathname === "/send"
+              ? url.searchParams.get("phone")
+              : null;
+        const phone = normalizeWhatsapp(candidate);
+        return (
+          !!phone &&
+          (target === undefined || normalizeWhatsapp(target) === phone)
+        );
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
   const explicitNumber = a.value?.whatsapp_number;
   if (
     explicitNumber !== undefined &&

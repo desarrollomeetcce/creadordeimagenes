@@ -70,8 +70,7 @@ export const scheduleSchema = z
       .regex(/^\d{7,15}$/)
       .optional(),
     nativeWhatsapp: z
-      .string()
-      .regex(/^[1-9]\d{6,14}$/)
+      .union([z.literal(true), z.string().regex(/^[1-9]\d{6,14}$/)])
       .optional(),
     disableInstagramComments: z.boolean().default(false),
     consent: z.literal(true),

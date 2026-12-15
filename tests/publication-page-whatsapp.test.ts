@@ -180,3 +180,42 @@ test("WhatsApp diagnosis distinguishes permission refusal, unsupported metadata 
     (e) => e === transport,
   );
 });
+
+test("Default Page WhatsApp needs no phone and confirms only the provider native action", () => {
+  assert.deepEqual(whatsappFeedAction(true), {
+    type: "WHATSAPP_MESSAGE",
+    value: { app_destination: "WHATSAPP" },
+  });
+  for (const action of [
+    { type: "WHATSAPP_MESSAGE" },
+    whatsappFeedAction(true),
+    whatsappFeedAction(number),
+    { type: "WHATSAPP_MESSAGE", value: { whatsapp_number: number } },
+  ])
+    assert(whatsappActionConfirmed(action, true));
+  for (const action of [
+    { type: "MESSAGE_PAGE" },
+    {},
+    { type: "WHATSAPP_MESSAGE", value: { app_destination: "MESSENGER" } },
+    { type: "WHATSAPP_MESSAGE", value: { link: "https://evil.invalid" } },
+    { type: "WHATSAPP_MESSAGE", value: { whatsapp_number: "invalid" } },
+  ])
+    assert.equal(whatsappActionConfirmed(action, true), false);
+  const b = scheduleSchema.parse({
+    requestId: "11111111-1111-4111-8111-111111111111",
+    categoryId: "c",
+    authorizationId: "a",
+    pageId: "123",
+    platforms: ["FACEBOOK"],
+    mode: "INDIVIDUAL",
+    variationIds: ["v"],
+    caption: "Hello",
+    nativeWhatsapp: true,
+    deliveries: [{ variationId: "v", mode: "NOW" }],
+    timezone: "America/Lima",
+    consent: true,
+  });
+  assert.equal(validateSchedule(b), "Hello");
+  assert.equal(b.nativeWhatsapp, true);
+  assert.throws(() => scheduleSchema.parse({ ...b, nativeWhatsapp: false }));
+});

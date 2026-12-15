@@ -9,7 +9,6 @@ import { MetaQuotaWait } from "../meta-ads/quota";
 import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
-  linkedPageWhatsapp,
   normalizeWhatsapp,
   whatsappFeedAction,
   whatsappActionConfirmed,
@@ -93,19 +92,18 @@ export async function runSocialPublications() {
       p.platform === "FACEBOOK" ? batch.config?.nativeWhatsapp : undefined;
     demand(
       requestedWhatsapp === undefined ||
+        requestedWhatsapp === true ||
         (typeof requestedWhatsapp === "string" &&
           normalizeWhatsapp(requestedWhatsapp) === requestedWhatsapp),
       "El número de WhatsApp guardado no es válido.",
       409,
     );
     const nativeNumber =
-      typeof requestedWhatsapp === "string" ? requestedWhatsapp : null;
-    if (nativeNumber && !p.remoteId)
-      demand(
-        (await linkedPageWhatsapp(g, page)) === nativeNumber,
-        "El WhatsApp de la página cambió. Revisa el destino antes de volver a enviar.",
-        409,
-      );
+      requestedWhatsapp === true
+        ? true
+        : typeof requestedWhatsapp === "string"
+          ? requestedWhatsapp
+          : null;
     if (p.platform === "INSTAGRAM")
       demand(
         String(page.instagram_business_account?.id) === p.instagramId &&
@@ -131,12 +129,6 @@ export async function runSocialPublications() {
         "La autorización cambió antes de publicar.",
         409,
       );
-      if (nativeNumber)
-        demand(
-          (await linkedPageWhatsapp(g, page)) === nativeNumber,
-          "El WhatsApp de la página cambió antes de publicar. Revisa el destino.",
-          409,
-        );
       p!.steps.publishStarted = true;
       await checkpoint();
     }
@@ -289,7 +281,7 @@ export async function runSocialPublications() {
         !confirmed
           ? "Meta recibió el recurso. Comprueba su publicación en la página."
           : missingButton
-            ? "Publicada. Meta no confirmó el botón de WhatsApp con el número elegido. Revisa la publicación; no vuelvas a enviarla para evitar duplicados."
+            ? "Publicada. Meta no confirmó el botón de WhatsApp solicitado. Revisa la publicación; no vuelvas a enviarla para evitar duplicados."
             : null,
       );
       return true;
