@@ -188,7 +188,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         : [],
     );
     calls.push({ method, edge, body });
-    if (edge === "me/assigned_pages") return Response.json({data:[]});
+    if (edge === "me/assigned_pages") return Response.json({ data: [] });
     if (edge === "me/accounts") {
       if (paged) {
         const start = Number(url.searchParams.get("after") ?? 0);
@@ -414,9 +414,65 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         const [p] = await posts(batch.id);
         assert.equal(p.status, "PUBLISHED");
         assert.match(p.permalink, /facebook/);
+        assert(Number.isFinite(Date.parse(p.steps.publicationConfirmedAt)));
         assert.equal(writes().length, 1);
         assert.equal(writes()[0].body.published, "true");
         assert.equal((await posts(batch.id)).length, 1);
+      },
+    );
+    await t.test(
+      "Immediate and delayed jobs preserve keyed captions, selection and idempotent receipts",
+      async () => {
+        await clearPacing();
+        const ids = [variations[1].id, variations[0].id];
+        const body = input({
+          variationIds: ids,
+          times: [],
+          deliveries: [
+            { variationId: ids[0], mode: "NOW" },
+            { variationId: ids[1], mode: "DELAY", delayMinutes: 120 },
+          ],
+          captionMode: "PER_RESOURCE",
+          resourceCaptions: [
+            { variationId: ids[1], caption: "Later caption" },
+            { variationId: ids[0], caption: "Immediate caption" },
+          ],
+        });
+        const started = Date.now(),
+          b = await preparePublications(owner, body);
+        let saved = await posts(b.id);
+        assert.equal(saved.length, 2);
+        const first = saved.find((p) => p.caption === "Immediate caption"),
+          later = saved.find((p) => p.caption === "Later caption");
+        assert(first && later);
+        const snapshots = await db.$queryRaw<
+          any[]
+        >`SELECT id,"sourceId" FROM "SocialPublicationMedia" WHERE "batchId"=${b.id}`;
+        const source = (id: string) =>
+          snapshots.find((m) => m.id === id)?.sourceId;
+        assert.deepEqual(first.mediaIds.map(source), [ids[0]]);
+        assert.deepEqual(later.mediaIds.map(source), [ids[1]]);
+        assert(
+          first.scheduledAt.valueOf() >= started &&
+            first.scheduledAt.valueOf() <= Date.now(),
+        );
+        assert.equal(
+          later.scheduledAt.valueOf() - first.scheduledAt.valueOf(),
+          7200000,
+        );
+        assert.equal((await preparePublications(owner, body)).id, b.id);
+        assert.equal((await posts(b.id)).length, 2);
+        await clearPacing();
+        await runSocialPublications();
+        saved = await posts(b.id);
+        assert.equal(saved.find((p) => p.id === first.id).status, "PUBLISHED");
+        assert.equal(saved.find((p) => p.id === later.id).status, "SCHEDULED");
+        const listed = await listPublications(owner, category.id);
+        assert(listed.find((p) => p.id === first.id).publicationConfirmedAt);
+        await changePublication(owner, later.id, {
+          revision: later.revision,
+          action: "cancel",
+        });
       },
     );
     await t.test(
@@ -481,6 +537,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         disableFailure = true;
         p = await work(b.id);
         assert.equal(p.status, "PUBLISHED_WARNING");
+        assert(Number.isFinite(Date.parse(p.steps.publicationConfirmedAt)));
         assert(p.remoteId);
         const w = writes().slice(before);
         assert.equal(w.filter((c) => c.edge === "456/media_publish").length, 1);

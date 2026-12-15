@@ -225,6 +225,7 @@ export async function runSocialPublications() {
         );
         return true;
       }
+      if (confirmed) p.steps.publicationConfirmedAt = new Date().toISOString();
       await finish(
         confirmed ? "PUBLISHED" : "PUBLISHED_WARNING",
         confirmed
@@ -331,6 +332,7 @@ export async function runSocialPublications() {
       502,
     );
     p.remoteId = String(result.id);
+    p.steps.publicationConfirmedAt = new Date().toISOString();
     await checkpoint();
     if (p.commentsDisabled)
       await g.call(
@@ -366,7 +368,9 @@ export async function runSocialPublications() {
     if (p.remoteId)
       await finish(
         "PUBLISHED_WARNING",
-        "Meta confirmó la publicación; revisa su enlace y las opciones de comentarios.",
+        p.steps.publicationConfirmedAt
+          ? "Meta confirmó la publicación; revisa su enlace y las opciones de comentarios."
+          : "Meta devolvió un identificador, pero falta confirmar la publicación. Revisa su enlace antes de repetirla.",
       );
     else if (e instanceof MetaQuotaWait) {
       p.steps.publishStarted = false;

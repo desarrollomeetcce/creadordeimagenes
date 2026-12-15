@@ -11,6 +11,8 @@ import { recordActivity } from "../activity";
 import {
   scheduleSchema,
   validateSchedule,
+  publicationScheduleTimes,
+  publicationCaptions,
   type SocialAuthorization,
   type SocialMedia,
   type SocialPost,
@@ -27,27 +29,48 @@ export async function publicationContext(actor: Actor) {
       disconnectedAt: null,
       encryptedAppSecret: { not: null },
     },
-    select: { id: true, name: true, revision: true, appId: true, loginConfigId: true },
+    select: {
+      id: true,
+      name: true,
+      revision: true,
+      appId: true,
+      loginConfigId: true,
+    },
   });
   const authorizations = await db.$queryRaw<
     SocialAuthorization[]
   >`SELECT id,"connectionId","connectionRevision",revision,scopes,"expiresAt","metaUserId" FROM "SocialMetaAuthorization" WHERE "actorId"=${actor.id}`;
-  const quotaScopes = new Map(authorizations.flatMap((a) => {
-    const c = connections.find((c) => c.id === a.connectionId);
-    return c && a.metaUserId ? [[a.id, metaQuotaScope({appId:c.appId,metaUserId:a.metaUserId}, "")] as const] : [];
-  }));
-  const quotas = quotaScopes.size ? await db.metaApiQuota.findMany({
-    where:{scope:{in:[...new Set(quotaScopes.values())]}},select:{scope:true,blockedUntil:true},
-  }) : [];
-  const pauses = new Map(quotas.map((q) => [q.scope,q.blockedUntil]));
+  const quotaScopes = new Map(
+    authorizations.flatMap((a) => {
+      const c = connections.find((c) => c.id === a.connectionId);
+      return c && a.metaUserId
+        ? [
+            [
+              a.id,
+              metaQuotaScope({ appId: c.appId, metaUserId: a.metaUserId }, ""),
+            ] as const,
+          ]
+        : [];
+    }),
+  );
+  const quotas = quotaScopes.size
+    ? await db.metaApiQuota.findMany({
+        where: { scope: { in: [...new Set(quotaScopes.values())] } },
+        select: { scope: true, blockedUntil: true },
+      })
+    : [];
+  const pauses = new Map(quotas.map((q) => [q.scope, q.blockedUntil]));
   const quotaDeadline = (a: SocialAuthorization) => {
     const scope = quotaScopes.get(a.id);
     if (!scope) return undefined;
     const until = pauses.get(scope);
-    return until && until.valueOf()>Date.now() ? until.toISOString() : null;
+    return until && until.valueOf() > Date.now() ? until.toISOString() : null;
   };
   return {
-    connections: connections.map(({loginConfigId,...c})=>({...c,usesLoginConfiguration:!!loginConfigId})),
+    connections: connections.map(({ loginConfigId, ...c }) => ({
+      ...c,
+      usesLoginConfiguration: !!loginConfigId,
+    })),
     authorizations: authorizations.map((a) => ({
       id: a.id,
       connectionId: a.connectionId,
@@ -69,7 +92,7 @@ export async function listPublications(actor: Actor, categoryId: string) {
   await resourceAccess(actor, "category", categoryId, "EDIT");
   return db.$queryRaw<
     any[]
-  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."scheduledAt" DESC LIMIT 100`;
+  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 100`;
 }
 export async function publicationRequest(actor: Actor, requestId: string) {
   studioAccess(actor);
@@ -89,9 +112,12 @@ export async function preparePublications(actor: Actor, input: unknown) {
   studioAccess(actor);
   await metaEditorOnly(actor);
   const b = scheduleSchema.parse(input);
-  let caption: string;
+  let caption: string, times: string[], captions: string[];
+  const requestedAt = Date.now();
   try {
-    caption = validateSchedule(b);
+    caption = validateSchedule(b, requestedAt);
+    times = publicationScheduleTimes(b, requestedAt);
+    captions = publicationCaptions(b);
   } catch (e) {
     throw new AppError((e as Error).message, 400);
   }
@@ -189,7 +215,7 @@ export async function preparePublications(actor: Actor, input: unknown) {
     for (const v of vs)
       await resourceAccess(actor, "subproduct", v.subproductId!, "EDIT");
     const expiresAt = new Date(
-        Math.max(...b.times.map(Date.parse)) + 2 * 86400000,
+        Math.max(...times.map(Date.parse)) + 2 * 86400000,
       ),
       media: SocialMedia[] = [];
     for (const sourceId of b.variationIds) {
@@ -250,8 +276,8 @@ export async function preparePublications(actor: Actor, input: unknown) {
         for (let i = 0; i < groups.length; i++)
           for (const platform of b.platforms) {
             const id = randomUUID(),
-              time = new Date(b.times[i]);
-            await tx.$executeRaw`INSERT INTO "SocialPublication" (id,"batchId","actorId",platform,"pageId","instagramId",caption,"mediaIds","commentsDisabled","authorizationRevision","scheduledAt","nextAttemptAt") VALUES (${id},${batchId},${actor.id},${platform},${b.pageId},${b.instagramId ?? null},${caption},${JSON.stringify(groups[i])}::jsonb,${platform === "INSTAGRAM" && b.disableInstagramComments},${g.auth.revision},${time},${time})`;
+              time = new Date(times[i]);
+            await tx.$executeRaw`INSERT INTO "SocialPublication" (id,"batchId","actorId",platform,"pageId","instagramId",caption,"mediaIds","commentsDisabled","authorizationRevision","scheduledAt","nextAttemptAt") VALUES (${id},${batchId},${actor.id},${platform},${b.pageId},${b.instagramId ?? null},${captions[i]},${JSON.stringify(groups[i])}::jsonb,${platform === "INSTAGRAM" && b.disableInstagramComments},${g.auth.revision},${time},${time})`;
           }
         await tx.$executeRaw`UPDATE "SocialPublicationBatch" SET status='READY',"updatedAt"=NOW() WHERE id=${batchId} AND status='PREPARING'`;
         await recordActivity(tx, {
