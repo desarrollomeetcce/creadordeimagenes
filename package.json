@@ -26,7 +26,7 @@
     "test:courses": "tsx --test tests/courses-ai.test.ts tests/courses-ai.integration.test.ts tests/ai-media.test.ts tests/ai-media.integration.test.ts",
     "test:editor": "tsx --test tests/video-editor.test.ts",
     "test:studio-tools": "tsx --test tests/studio-tools.test.ts",
-    "test:social-publishing": "tsx --test tests/social-publishing.test.ts tests/publication-page-cache.test.ts tests/publication-page-access.test.ts tests/publication-page-wait.test.ts tests/publication-page-sources.test.ts",
+    "test:social-publishing": "tsx --test tests/social-publishing.test.ts tests/publication-page-cache.test.ts tests/publication-page-access.test.ts tests/publication-page-wait.test.ts tests/publication-page-sources.test.ts tests/publication-graph-response.test.ts",
     "test:social-publishing:integration": "tsx --test tests/social-publishing.integration.test.ts",
     "test:campaign-pages": "tsx --test tests/campaign-pages.test.ts tests/meta-connection-health.test.ts"
   },

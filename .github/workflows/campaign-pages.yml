@@ -18,6 +18,7 @@ on:
       - "app/components/studio-social-publishing.*"
       - "app/components/studio-campaign.tsx"
       - "tests/publication-page-*.test.ts"
+      - "tests/publication-graph-response.test.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/campaign-pages.yml"

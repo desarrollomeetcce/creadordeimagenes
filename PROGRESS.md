@@ -1,3 +1,11 @@
+## Publicaciones · tandas500 y permiso opcional de negocio
+
+El usuario confirmó que Graph Explorer devuelve la página buscada con CREATE_CONTENT/MANAGE al pedir500 y cambiar permisos simultáneamente; no se atribuye causa única. El lector solicita500, conserva paginación/cursos y compatibilidad100, mantiene50 lecturas y máximo5000 páginas únicas explícito por fuente/unión. Solo lecturas de los dos directorios admiten JSON hasta2MB para500 credenciales; otras operaciones siguen500KB.
+
+El login orgánico solicita business_management opcional sin ampliar los tres permisos básicos exigidos, sin pedir los21 permisos del explorador ni cambiar la credencial Ads. El contexto indica si usa loginConfigId y el panel enlaza a la aplicación en Meta en ese caso: los permisos se definen en esa configuración y no pueden forzarse con scope. El usuario debe completar Revisar autorización dentro del sistema, porque generar un token en Explorer no sustituye el almacenado.
+
+431 pruebas generales y37 de Publicaciones, tipos/build locales (build antes del aviso de configuración); CI verifica commit final. Sin cambio de permisos efectivo remoto, generación de token manual, publicación real ni despliegue VPS confirmado. Ver TESTING.md.
+
 ## Publicaciones · fuentes completas y continuación sin next
 
 Anuncios reunía varias fuentes mientras el catálogo orgánico solo usaba me/accounts. Publicaciones ahora reúne también me/assigned_pages con su misma credencial orgánica, comprobando tareas de contenido/administración y token en un registro completo. Nunca usa credenciales ni caché de anuncios como autorización; no combina pruebas incompletas. La revalidación puntual se detiene al encontrar una prueba válida y filtra pages en asignadas según el SDK oficial.

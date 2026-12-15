@@ -162,3 +162,34 @@ test("an exactly-full final batch probes its cursor once and stops on an empty r
   assert.equal(result.length, 100);
   assert.equal(calls, 2);
 });
+
+test("publishing asks for500 and continues when Meta returns a full500 batch without next", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const result = await readPublicationPageCatalog(async (fields) => {
+    calls.push(fields);
+    assert.equal(fields.limit, 500);
+    return fields.after
+      ? { data: [page("501")] }
+      : {
+          data: Array.from({ length: 500 }, (_, i) => page(String(i + 1))),
+          paging: { cursors: { after: "after500" } },
+        };
+  }, false);
+  assert.equal(result.length, 501);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].after, "after500");
+});
+test("publishing catalogs over5000 fail explicitly rather than creating an unusable cache", async () => {
+  let calls = 0;
+  await assert.rejects(
+    readPublicationPageCatalog(async () => {
+      const base = calls++ * 500;
+      return {
+        data: Array.from({ length: 500 }, (_, i) => page(String(base + i + 1))),
+        paging: { next: true, cursors: { after: String(calls) } },
+      };
+    }, false),
+    /supera 5000/,
+  );
+  assert.equal(calls, 11);
+});

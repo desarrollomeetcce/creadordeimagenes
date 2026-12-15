@@ -1,4 +1,6 @@
 import { demand, AppError } from "../errors";
+export const PUBLICATION_PAGE_BATCH_SIZE = 500;
+export const MAX_PUBLICATION_PAGES = 5000;
 export async function readPublicationPageCatalog(
   read: (fields: Record<string, unknown>) => Promise<any>,
   ig: boolean,
@@ -13,7 +15,7 @@ export async function readPublicationPageCatalog(
       fields:
         "id,name,tasks,access_token" +
         (ig ? ",instagram_business_account{id,username}" : ""),
-      limit: 100,
+      limit: PUBLICATION_PAGE_BATCH_SIZE,
       ...(after ? { after } : {}),
     });
     demand(
@@ -25,6 +27,11 @@ export async function readPublicationPageCatalog(
       if (p && /^\d{1,40}$/.test(String(p.id)) && !seenIds.has(String(p.id))) {
         seenIds.add(String(p.id));
         results.push(p);
+        demand(
+          results.length <= MAX_PUBLICATION_PAGES,
+          "El catálogo supera 5000 páginas. No se completó ni se guardó una lista truncada.",
+          502,
+        );
       }
     // Publishing rechecks only as far as the chosen page, never reloads the full catalog unnecessarily.
     if (
@@ -34,7 +41,13 @@ export async function readPublicationPageCatalog(
       return results;
     // Some Graph responses provide a cursor for a full batch but omit the next URL.
     // Probe that cursor rather than silently truncating at100; never follow provider URLs.
-    if (!r.paging?.next && !(r.data.length === 100 && r.paging?.cursors?.after))
+    if (
+      !r.paging?.next &&
+      !(
+        [100, PUBLICATION_PAGE_BATCH_SIZE].includes(r.data.length) &&
+        r.paging?.cursors?.after
+      )
+    )
       return results;
     after = r.paging?.cursors?.after;
     demand(

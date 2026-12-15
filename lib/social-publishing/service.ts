@@ -27,7 +27,7 @@ export async function publicationContext(actor: Actor) {
       disconnectedAt: null,
       encryptedAppSecret: { not: null },
     },
-    select: { id: true, name: true, revision: true, appId: true },
+    select: { id: true, name: true, revision: true, appId: true, loginConfigId: true },
   });
   const authorizations = await db.$queryRaw<
     SocialAuthorization[]
@@ -47,7 +47,7 @@ export async function publicationContext(actor: Actor) {
     return until && until.valueOf()>Date.now() ? until.toISOString() : null;
   };
   return {
-    connections,
+    connections: connections.map(({loginConfigId,...c})=>({...c,usesLoginConfiguration:!!loginConfigId})),
     authorizations: authorizations.map((a) => ({
       id: a.id,
       connectionId: a.connectionId,
