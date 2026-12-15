@@ -3,6 +3,14 @@ on:
   pull_request:
     paths:
       - "lib/creative-studio/pages.ts"
+      - "lib/creative-studio/campaigns.ts"
+      - "lib/meta-ads/connection-health.ts"
+      - "lib/meta-ads/progress-read.ts"
+      - "lib/meta-ads/sync-progress.ts"
+      - "lib/meta-ads/service.ts"
+      - "lib/meta-ads/routes.ts"
+      - "app/components/meta-ads.tsx"
+      - "tests/meta-connection-health.test.ts"
       - "tests/campaign-pages.test.ts"
       - "lib/social-publishing/**"
       - "lib/creative-studio/publication-page-cache.ts"

@@ -13,7 +13,7 @@
     "build": "next build --webpack",
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/core.test.ts tests/order-retry.test.ts tests/design.test.ts tests/providers.test.ts tests/google-native-options.test.ts tests/native-image-direction.test.ts tests/generation-performance.test.ts tests/project-image-settings.test.ts tests/meta-ads.test.ts tests/paused-sales.test.ts tests/meta-recommendations.test.ts tests/courses-ai.test.ts tests/course-classroom.test.ts tests/diploma-api.test.ts tests/campaign-validation.test.ts tests/campaign-audit.test.ts tests/campaign-variable-preview.test.ts tests/ai-media.test.ts tests/sealed-history.test.ts tests/history-matching.test.ts tests/preview-performance.test.ts tests/studio-own-media.test.ts tests/campaign-pages.test.ts",
+    "test": "tsx --test tests/core.test.ts tests/order-retry.test.ts tests/design.test.ts tests/providers.test.ts tests/google-native-options.test.ts tests/native-image-direction.test.ts tests/generation-performance.test.ts tests/project-image-settings.test.ts tests/meta-ads.test.ts tests/paused-sales.test.ts tests/meta-recommendations.test.ts tests/courses-ai.test.ts tests/course-classroom.test.ts tests/diploma-api.test.ts tests/campaign-validation.test.ts tests/campaign-audit.test.ts tests/campaign-variable-preview.test.ts tests/ai-media.test.ts tests/sealed-history.test.ts tests/history-matching.test.ts tests/preview-performance.test.ts tests/studio-own-media.test.ts tests/campaign-pages.test.ts tests/meta-connection-health.test.ts",
     "worker": "tsx scripts/worker.ts",
     "maintenance": "tsx scripts/maintenance.ts",
     "db:generate": "node scripts/generate.mjs",
@@ -28,7 +28,7 @@
     "test:studio-tools": "tsx --test tests/studio-tools.test.ts",
     "test:social-publishing": "tsx --test tests/social-publishing.test.ts tests/publication-page-cache.test.ts tests/publication-page-access.test.ts",
     "test:social-publishing:integration": "tsx --test tests/social-publishing.integration.test.ts",
-    "test:campaign-pages": "tsx --test tests/campaign-pages.test.ts"
+    "test:campaign-pages": "tsx --test tests/campaign-pages.test.ts tests/meta-connection-health.test.ts"
   },
   "repository": {
     "type": "git",

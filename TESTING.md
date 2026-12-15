@@ -1,3 +1,11 @@
+## Meta · cuota compartida y presupuesto de páginas
+
+- Suite dirigida:21/21. Verifica estado de cuota vigente/vencido/limpiado, aviso antiguo con credencial válida, snapshot desconocido, compatibilidad con API anterior, mensaje de comprobación, progreso de Rendimiento/pacing, lectura agrupada con ámbito compartido sin fuga de credenciales y lectura conservada con token histórico indescifrable. Lectura de progreso SQL se prueba con adaptador sintético; no se ejecutó contra PostgreSQL en este turno.
+- Regresiones de páginas: parada al encontrar página elegida1 llamada, búsqueda en fuente posterior y ausencia real, selector completo500 páginas sin corte, rechazo de metadatos una vez por fuente, cursores y límite50 incluyendo fallback; cuota/AUTH no disparan reintentos de compatibilidad.
+- npm test:430/430 y typecheck/build locales correctos antes de la última regresión de credencial histórica. La última prueba y la tolerancia a esa credencial se verifican con suite dirigida/tipos y CI sobre el commit final. Build conserva advertencia preexistente Transformers/import.meta.
+- Chromium sobre componente MetaAds compilado con API sintética: límite vigente, comprobación POST única, respuesta sin pausa mientras cuenta conserva espera antigua, desaparición de badge de límite y texto de datos pendientes; mensaje ya no promete disponibilidad de Rendimiento. Cero erroresJS y cero llamadas a proveedores. Evidencia /tmp/meta-quota-ui-test.log y /tmp/meta-quota-consistency.png. Prueba de comportamiento aislada sin CSS global, sin certificar diseño completo ni producción.
+- No se borraron cuotas/errores/horarios, modificaron credenciales ni publicaron contenidos reales. Despliegue VPS y estado productivo pendientes.
+
 ## Publicaciones · tareas PROFILE_PLUS y diagnóstico
 
 - npm test:418/418; npm run test:social-publishing:13/13. Nuevas regresiones: tareas antiguas/actuales, denegación de tareas publicitarias/mensajería/desconocidas y credenciales vacías, catálogo103 con descartadas/duplicados, parada por página elegida, ciclos/cursor inválido, máximo50 y propagación de error sin cambiar identidad; caché pública sin tokens, razones e invalidación v2→v3.
