@@ -850,7 +850,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         assert.equal(w[0].body.published, "false");
         assert.equal(w[1].body.cta_type, "WHATSAPP_MESSAGE");
-        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V4");
+        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V5");
         assert(!JSON.stringify(p.steps.whatsappRequest).includes("token"));
         assert.equal(w[1].body.cta_link, `https://wa.me/${linkedWhatsapp}`);
         assert.deepEqual(JSON.parse(String(w[1].body.call_to_action)), {
@@ -925,14 +925,14 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           const p = await work(b.id);
           assert.equal(p.status, "PUBLISHED");
           assert.equal(p.steps.whatsappStatus, "CONFIRMED");
-          assert.equal(contactReadCount, reads + 1);
+          assert.equal(contactReadCount, reads);
           const feed = writes()
             .slice(before)
             .find((c) => c.edge === "321/feed");
           assert(feed);
           assert.deepEqual(JSON.parse(String(feed.body.call_to_action)), {
             type: "WHATSAPP_MESSAGE",
-            value: { app_destination: "WHATSAPP" },
+            value: { link: "" },
           });
         }
         linkedWhatsapp = "51987654321";
@@ -1189,7 +1189,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
               p.steps.whatsappStatus === "CONFIRMED",
           ),
         );
-        assert.equal(contactReadCount, reads + 3);
+        assert.equal(contactReadCount, reads);
         const feed = writes()
           .slice(before)
           .filter((c) => c.edge.endsWith("/feed"));
@@ -1201,8 +1201,8 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         assert(
           feed.every(
             (c) =>
-              JSON.parse(String(c.body.call_to_action)).value.link ===
-              `https://wa.me/${pagePhones[c.edge.split("/")[0]]}`,
+              c.body.cta_link === "" &&
+              JSON.parse(String(c.body.call_to_action)).value.link === "",
           ),
         );
         multiPages = false;
@@ -1210,7 +1210,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       },
     );
     await t.test(
-      "Single image and gallery resolve the same-Page linked number for the native CTA",
+      "Single image and gallery request Page-default WhatsApp without looking up phone metadata",
       async () => {
         for (const mode of ["INDIVIDUAL", "CAROUSEL"] as const) {
           await db.rateLimit.deleteMany({
@@ -1237,15 +1237,18 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           assert.equal(p.status, "PUBLISHED");
           assert.equal(feed.length, 1);
           assert.equal(feed[0].body.cta_type, "WHATSAPP_MESSAGE");
-          assert.equal(
-            feed[0].body.cta_link,
-            `https://wa.me/${linkedWhatsapp}`,
-          );
+          assert.equal(feed[0].body.cta_link, "");
+          assert.deepEqual(JSON.parse(String(feed[0].body.call_to_action)), {
+            type: "WHATSAPP_MESSAGE",
+            value: { link: "" },
+          });
+          assert.equal(p.steps.whatsappNumberSource, "PAGE_DEFAULT");
+          assert.equal(p.steps.whatsappLinkedNumber, undefined);
           assert.equal(
             JSON.parse(String(feed[0].body.attached_media)).length,
             mode === "CAROUSEL" ? 2 : 1,
           );
-          assert.equal(contactReadCount, reads + 1);
+          assert.equal(contactReadCount, reads);
         }
       },
     );
@@ -1316,12 +1319,12 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         const p = await work(b.id);
         assert.equal(p.status, "PUBLISHED_WARNING");
         assert.equal(p.steps.whatsappStatus, "UNCONFIRMED");
-        assert.equal(p.steps.whatsappLinkedNumber, "57999111222");
+        assert.equal(p.steps.whatsappLinkedNumber, undefined);
         const feed = writes()
           .slice(before)
           .find((c) => c.edge === "321/feed");
         assert(feed);
-        assert.equal(feed.body.cta_link, "https://wa.me/57999111222");
+        assert.equal(feed.body.cta_link, "");
         await clearPacing();
         const beforeCheck = writes().length;
         const checked = await checkPublicationWhatsapp(owner, p.id);

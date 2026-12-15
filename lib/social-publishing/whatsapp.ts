@@ -110,8 +110,7 @@ export async function publishingWhatsapp(
 }
 /** Feed creation supports call_to_action; do not send ad-creation parameters or create an ad. */
 export function whatsappFeedAction(number: string | true) {
-  if (number === true)
-    return { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+  if (number === true) return { type: "WHATSAPP_MESSAGE", value: { link: "" } };
   demand(
     normalizeWhatsapp(number) === number,
     "El número de WhatsApp no es válido.",
@@ -126,7 +125,7 @@ export function whatsappFeedFields(number: string | true) {
   const action = whatsappFeedAction(number);
   return {
     cta_type: "WHATSAPP_MESSAGE",
-    ...(number === true ? {} : { cta_link: `https://wa.me/${number}` }),
+    cta_link: number === true ? "" : `https://wa.me/${number}`,
     call_to_action: action,
   };
 }
