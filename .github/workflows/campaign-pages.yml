@@ -4,6 +4,11 @@ on:
     paths:
       - "lib/creative-studio/pages.ts"
       - "tests/campaign-pages.test.ts"
+      - "lib/social-publishing/**"
+      - "lib/creative-studio/publication-page-cache.ts"
+      - "app/components/studio-social-publishing.*"
+      - "app/components/studio-campaign.tsx"
+      - "tests/publication-page-*.test.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/campaign-pages.yml"
@@ -27,7 +32,9 @@ jobs:
       - name: Install dependencies and generate Prisma client
         run: npm ci
       - name: Synthetic tests (no live Meta credentials)
-        run: npm test
+        run: |
+          npm test
+          npm run test:social-publishing
       - name: TypeScript
         run: npm run typecheck
       - name: Production build

@@ -1,3 +1,11 @@
+## Publicaciones · permisos actuales y diagnóstico de páginas ausentes
+
+El filtro reconoce las tareas de creación/administración PROFILE_PLUS de la nueva experiencia de páginas, además de CREATE_CONTENT/MANAGE. Exige credencial no vacía y sigue rechazando acceso exclusivamente publicitario/mensajería/desconocido. Catálogo y preparación/worker comparten política; no cambia app, token ni asignaciones. El catálogo conserva razones de exclusión en servidor y entrega solo ID/nombre/motivo públicos; diagnóstico por ID muestra app y cantidad realmente devuelta, diferencia permiso/credencial de ausencia y no consulta Graph al escribir. Caché v3 invalida una vez los directorios antiguos y conserva selección/aislamiento.
+
+Se retira el número WhatsApp manual de publicaciones, que generaba enlace de texto, sin fingir el botón nativo de interacción. El formulario de anuncios y programaciones históricas permanecen intactos. La existencia de una página en un catálogo publicitario conectado no verifica permisos orgánicos de la aplicación productiva; comprobación pendiente tras despliegue.
+
+Validación:418 pruebas generales,13 de publicaciones, tipos y build, más Chromium con API sintética para los4 diagnósticos, búsqueda por ID, recarga sin nuevo catálogo, ausencia del campo manual y vistas1440/390px. Sin escrituras ni proveedores reales. Detalles en TESTING.md.
+
 ## Catálogo completo de páginas para campañas · corrección validada
 
 Se corrigió el lector de la tercera columna de Proyectos, distinto al de publicaciones orgánicas: detenía cada directorio en4 tandas y solo consultaba me/accounts/me/assigned_pages cuando promote_pages estaba vacío. Ahora reúne las3 fuentes accesibles de la misma conexión, recorre cursores, deduplica IDs y completa metadatos manteniendo los principales. Presupuesto global50 lecturas, detección de ciclos y estado parcial explícito; AUTH/cuota conservan la interrupción. El selector muestra cantidad y avisa cuando el catálogo es parcial. No cambia aplicación, tokens, permisos ni objetos publicitarios. Tras desplegar, Actualizar páginas una vez renueva el directorio anterior guardado hasta24h.

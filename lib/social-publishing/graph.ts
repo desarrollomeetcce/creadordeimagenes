@@ -8,6 +8,8 @@ import {
 import { metaQuotaScope, quotaHooks } from "../meta-ads/quota";
 import { demand, AppError } from "../errors";
 import { socialAccess } from "./authorization";
+import { readPublicationPageCatalog } from "./page-catalog";
+import { pagePublishingIssue } from "./page-access";
 import type { Actor } from "../creative-studio/service";
 export class SocialGraphFailure extends AppError {
   constructor(
@@ -103,68 +105,25 @@ export async function socialGraph(actor: Actor, id: string) {
     }
     return value;
   }
-  async function pages(selectedPageId?: string) {
-    const results: any[] = [];
-    let after: string | undefined;
-    const seenIds = new Set<string>(),
-      seenCursors = new Set<string>();
-    const ig =
+  async function pageCatalog(selectedPageId?: string) {
+    return readPublicationPageCatalog(
+      (fields) => call("GET", "me/accounts", fields),
       auth.scopes.includes("instagram_basic") &&
-      auth.scopes.includes("instagram_content_publish");
-    for (let i = 0; i < 50; i++) {
-      const r = await call("GET", "me/accounts", {
-        fields:
-          "id,name,tasks,access_token" +
-          (ig ? ",instagram_business_account{id,username}" : ""),
-        limit: 100,
-        ...(after ? { after } : {}),
-      });
-      demand(
-        Array.isArray(r.data),
-        "Meta no devolvió un listado válido de páginas.",
-        502,
-      );
-      for (const p of r.data)
-        if (
-          /^\d{1,40}$/.test(String(p.id)) &&
-          Array.isArray(p.tasks) &&
-          p.tasks.some((t: string) =>
-            ["CREATE_CONTENT", "MANAGE"].includes(t),
-          ) &&
-          typeof p.access_token === "string" &&
-          !seenIds.has(String(p.id))
-        ) {
-          seenIds.add(String(p.id));
-          results.push(p);
-        }
-      // Publishing rechecks only as far as the chosen page, never reloads the full catalog unnecessarily.
-      if (
-        selectedPageId &&
-        r.data.some((p: any) => String(p.id) === selectedPageId)
-      )
-        return results;
-      if (!r.paging?.next) return results;
-      after = r.paging?.cursors?.after;
-      demand(
-        typeof after === "string" &&
-          after.length > 0 &&
-          after.length < 2000 &&
-          !seenCursors.has(after),
-        "Meta devolvió un cursor inválido o repetido. Actualiza las páginas para reintentar.",
-        502,
-      );
-      seenCursors.add(after!);
-    }
-    throw new AppError(
-      "Meta sigue devolviendo páginas tras 50 consultas. No se completó el catálogo; revisa la selección de páginas de la autorización.",
-      502,
+        auth.scopes.includes("instagram_content_publish"),
+      selectedPageId,
     );
   }
-  return { ...access, call, pages };
+  async function pages(selectedPageId?: string) {
+    return (await pageCatalog(selectedPageId)).filter(
+      (p) => !pagePublishingIssue(p),
+    );
+  }
+  return { ...access, call, pages, pageCatalog };
 }
 export async function publishingTargets(actor: Actor, id: string) {
   const g = await socialGraph(actor, id),
-    pages = await g.pages();
+    catalog = await g.pageCatalog(),
+    pages = catalog.filter((p) => !pagePublishingIssue(p));
   return {
     pages: pages.map((p) => ({
       id: String(p.id),
@@ -177,6 +136,20 @@ export async function publishingTargets(actor: Actor, id: string) {
         100,
       ),
     })),
+    applicationId: g.connection.appId,
+    inspectedPageCount: catalog.length,
+    unavailablePages: catalog.flatMap((p) => {
+      const reason = pagePublishingIssue(p);
+      return reason
+        ? [
+            {
+              id: String(p.id),
+              name: String(p.name ?? "").slice(0, 200),
+              reason,
+            },
+          ]
+        : [];
+    }),
     canDisableInstagramComments: g.auth.scopes.includes(
       "instagram_manage_comments",
     ),
