@@ -1,3 +1,9 @@
+## Catálogo de páginas de campañas · verificación pendiente
+
+Nueva suite tests/campaign-pages.test.ts (8 casos) incluida en npm test y test:campaign-pages. Dobles de lectura, sin credenciales ni llamadas a Meta:500 páginas en5 tandas, unión de3 fuentes aun con promote_pages no vacío, IDs únicos/metadatos, páginas asignadas a sistema, directorio opcional no permitido/no disponible, ciclos, máximo50 lecturas, datos malformados y cancelación ante cuota/AUTH. Es una función de lectura sin cambios de rutas ni persistencia.
+
+Pruebas, npm run typecheck y npm run build aún no ejecutados: no hay entorno de ejecución seleccionado/disponible en el chat. Se agregó workflow acotado a PRs de este lector para obtener esa evidencia en GitHub Actions; no contiene secretos ni despliegues. Antes de integrar se deben comprobar sus resultados, revisar la regresión del directorio y, tras desplegar, renovar explícitamente la caché antigua con Actualizar páginas. No confundir estos casos propuestos con las pruebas aprobadas de publicaciones orgánicas del14/12.
+
 ## 14/12/2026 · Regresión Sin inventario y páginas de publicaciones
 
 - Chromium/Next de producción + PostgreSQL QA: elegir Sin IA/solo campaña/Sin inventario/México, nombre manual sin pulsar +, selector nativo y PNG real. Quitar el tema y subir otro PNG con su mismo nombre devolvía201 dos veces pero dejaba cero temas visibles antes de la corrección. Después se verifica1 tema visible y2 miniaturas, segunda imagen presente y sin cargos IA/Graph. No se cambiaron API de subida ni permisos.
