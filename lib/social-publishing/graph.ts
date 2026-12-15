@@ -1,3 +1,4 @@
+import { joinPendingMetaRead } from "../meta-ads/pending-read";
 import { createHmac } from "node:crypto";
 import { external, boundedResponse } from "../meta-ads/provider";
 import {
@@ -120,9 +121,26 @@ export async function socialGraph(actor: Actor, id: string) {
   }
   return { ...access, call, pages, pageCatalog };
 }
+const pendingTargets = new Map<
+  string,
+  Promise<Awaited<ReturnType<typeof readPublishingTargets>>>
+>();
 export async function publishingTargets(actor: Actor, id: string) {
-  const g = await socialGraph(actor, id),
-    catalog = await g.pageCatalog(),
+  const g = await socialGraph(actor, id);
+  const key = JSON.stringify([
+    actor.id,
+    id,
+    g.auth.revision,
+    g.connection.revision,
+  ]);
+  return joinPendingMetaRead(pendingTargets, key, () =>
+    readPublishingTargets(g),
+  );
+}
+async function readPublishingTargets(
+  g: Awaited<ReturnType<typeof socialGraph>>,
+) {
+  const catalog = await g.pageCatalog(),
     pages = catalog.filter((p) => !pagePublishingIssue(p));
   return {
     pages: pages.map((p) => ({

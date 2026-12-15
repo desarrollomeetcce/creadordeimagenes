@@ -15,6 +15,7 @@ import {
   type SocialMedia,
   type SocialPost,
 } from "./policy";
+import { metaQuotaScope } from "../meta-ads/quota";
 import { socialAccess } from "./authorization";
 import { socialGraph } from "./graph";
 export async function publicationContext(actor: Actor) {
@@ -30,13 +31,28 @@ export async function publicationContext(actor: Actor) {
   });
   const authorizations = await db.$queryRaw<
     SocialAuthorization[]
-  >`SELECT id,"connectionId","connectionRevision",revision,scopes,"expiresAt" FROM "SocialMetaAuthorization" WHERE "actorId"=${actor.id}`;
+  >`SELECT id,"connectionId","connectionRevision",revision,scopes,"expiresAt","metaUserId" FROM "SocialMetaAuthorization" WHERE "actorId"=${actor.id}`;
+  const quotaScopes = new Map(authorizations.flatMap((a) => {
+    const c = connections.find((c) => c.id === a.connectionId);
+    return c && a.metaUserId ? [[a.id, metaQuotaScope({appId:c.appId,metaUserId:a.metaUserId}, "")] as const] : [];
+  }));
+  const quotas = quotaScopes.size ? await db.metaApiQuota.findMany({
+    where:{scope:{in:[...new Set(quotaScopes.values())]}},select:{scope:true,blockedUntil:true},
+  }) : [];
+  const pauses = new Map(quotas.map((q) => [q.scope,q.blockedUntil]));
+  const quotaDeadline = (a: SocialAuthorization) => {
+    const scope = quotaScopes.get(a.id);
+    if (!scope) return undefined;
+    const until = pauses.get(scope);
+    return until && until.valueOf()>Date.now() ? until.toISOString() : null;
+  };
   return {
     connections,
     authorizations: authorizations.map((a) => ({
       id: a.id,
       connectionId: a.connectionId,
       revision: a.revision,
+      quotaBlockedUntil: quotaDeadline(a),
       valid:
         connections.some(
           (c) => c.id === a.connectionId && c.revision === a.connectionRevision,

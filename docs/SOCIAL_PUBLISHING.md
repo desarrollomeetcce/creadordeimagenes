@@ -1,3 +1,13 @@
+## Cuota y cola compartida de consultas
+
+Una pausa de Meta se devuelve como429 con code META_PUBLICATION_WAIT, reason quota/pacing, retryAt UTC y Retry-After. No incluye respuestas crudas ni tokens. Publicaciones muestra estado neutro y hora de Lima, conserva selección y recursos, y respeta la fecha aunque se cierre y reabra la ventana. El usuario no necesita volver a autorizar por ese aviso.
+
+Al vencer la pausa solo se reintenta la lectura GET del catálogo. Ninguna programación, cancelación o reintento de publicación se repite automáticamente. Un documento oculto o la guía TikTok no consultan el catálogo; cambiar de autorización/cerrar cancela la espera local. Si Meta vuelve a imponer pausa se conserva su nueva fecha; no se borra el límite servidor ni se cambia de token. Credenciales y permisos siguen verificándose en servidor.
+
+El contexto incluye la pausa vigente del mismo ámbito, leída de base de datos en lote sin tokens ni Graph. Al abrir, una pausa conocida evita pedir el catálogo; una pausa antigua del navegador se retira si el servidor confirma que terminó, manteniendo pacing independiente. Un catálogo válido no se vuelve a cargar solo por abrir durante una pausa nueva.
+
+La caché de espera es acotada a24h y aislada por actor/auth/revisión, con memoria si sessionStorage está bloqueado. El catálogo se conserva si falla su actualización. Lecturas simultáneas por la misma autorización/revisiones comparten solo una promesa en vuelo, eliminada al terminar o fallar.
+
 ## Páginas que no aparecen
 
 El selector orgánico exige credencial de página y una tarea de contenido/administración: CREATE_CONTENT, MANAGE, PROFILE_PLUS_CREATE_CONTENT, PROFILE_PLUS_FULL_CONTROL o PROFILE_PLUS_MANAGE. Acceso para anuncios no equivale a publicación orgánica. Se recorren todos los cursores de me/accounts de la misma autorización; errores/ciclos/límite50 son explícitos. Nunca se utiliza la credencial de otra aplicación como sustituto.

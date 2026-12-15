@@ -14,6 +14,7 @@ on:
       - "tests/campaign-pages.test.ts"
       - "lib/social-publishing/**"
       - "lib/creative-studio/publication-page-cache.ts"
+      - "lib/creative-studio/publication-page-wait.ts"
       - "app/components/studio-social-publishing.*"
       - "app/components/studio-campaign.tsx"
       - "tests/publication-page-*.test.ts"

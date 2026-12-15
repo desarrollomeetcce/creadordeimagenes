@@ -295,3 +295,15 @@ dialog.social-publisher[open] {
 html:has(.social-publisher[open]) {
   overflow: hidden;
 }
+
+.social-wait {
+  border: 1px solid #c99a375c;
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: #c99a3712;
+  color: var(--ink, #182e35);
+  line-height: 1.5;
+}
+.social-wait strong {
+  color: #b98724;
+}
