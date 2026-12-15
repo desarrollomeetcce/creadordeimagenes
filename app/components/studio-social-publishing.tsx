@@ -15,6 +15,16 @@ import {
   rememberPublicationWait,
   type PublicationPageWait,
 } from "../../lib/creative-studio/publication-page-wait";
+import {
+  publicationHistoryState,
+  publicationHistoryDelay,
+} from "../../lib/creative-studio/publication-history";
+type Timing = { mode: "NOW" | "AT" | "DELAY"; at: string; hours: string };
+const newTiming = (): Timing => ({
+  mode: "NOW",
+  at: localDate(new Date(Date.now() + 3600000)),
+  hours: "1",
+});
 export type PublicationDefaults = {
   pageId?: string;
   caption?: string;
@@ -46,15 +56,6 @@ async function request(
   }
   return value;
 }
-const labels: Record<string, string> = {
-  SCHEDULED: "Programada / procesando",
-  PUBLISHING: "Publicando",
-  PUBLISHED: "Publicada",
-  PUBLISHED_WARNING: "Publicada · revisar",
-  FAILED: "Pendiente de revisión",
-  UNCERTAIN: "Resultado incierto · revisar en Meta",
-  CANCELLED: "Cancelada",
-};
 function pageStorage() {
   try {
     return sessionStorage;
@@ -97,13 +98,19 @@ export function StudioSocialPublishing({
     [instagram, setInstagram] = useState(false),
     [mode, setMode] = useState("INDIVIDUAL"),
     [caption, setCaption] = useState(defaults.caption ?? ""),
+    [whatsapp, setWhatsapp] = useState(""),
     [checkPageId, setCheckPageId] = useState(""),
     [comments, setComments] = useState(false),
     [consent, setConsent] = useState(false),
     [busy, setBusy] = useState(false),
+    [sending, setSending] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [review, setReview] = useState(false),
+    [captionMode, setCaptionMode] = useState("COMMON"),
+    [individualCaptions, setIndividualCaptions] = useState<
+      Record<string, string>
+    >({}),
+    [historyError, setHistoryError] = useState(""),
     [uncertain, setUncertain] = useState(false);
   const [pageWait, setPageWait] = useState<
     (PublicationPageWait & { authorizationId: string }) | null
@@ -118,11 +125,34 @@ export function StudioSocialPublishing({
       })),
     ),
   );
-  const [times, setTimes] = useState(() =>
-    Array.from({ length: Math.max(1, resources.length) }, (_, i) =>
-      localDate(new Date(Date.now() + 3600000 + i * 86400000)),
-    ),
-  );
+  const [included, setIncluded] = useState(() => resources.map((r) => r.id));
+  const [timings, setTimings] = useState<Record<string, Timing>>({});
+  const [albumTiming, setAlbumTiming] = useState<Timing>(newTiming);
+  const individualInitialized = useRef(false);
+  const historyFlight = useRef<{
+    promise: Promise<void>;
+    signal?: AbortSignal;
+    scope: string;
+  } | null>(null);
+  const selectedResources = resources.filter((r) => included.includes(r.id));
+  const effectiveIndividual =
+    captionMode === "PER_RESOURCE" && mode === "INDIVIDUAL";
+  const groups =
+    mode === "CAROUSEL" ? selectedResources.slice(0, 1) : selectedResources;
+  function timing(id: string): Timing {
+    return mode === "CAROUSEL"
+      ? albumTiming
+      : (timings[id] ?? { mode: "NOW", at: "", hours: "1" });
+  }
+  function updateTiming(id: string, value: Partial<Timing>) {
+    edit();
+    if (mode === "CAROUSEL") setAlbumTiming((t) => ({ ...t, ...value }));
+    else
+      setTimings((t) => ({
+        ...t,
+        [id]: { ...(t[id] ?? newTiming()), ...value },
+      }));
+  }
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const page = targets?.pages?.find((p: any) => p.id === pageId),
     auth = context?.authorizations?.find((a: any) => a.id === authorization),
@@ -132,7 +162,14 @@ export function StudioSocialPublishing({
   const pageBlocked =
     pageWait?.authorizationId === authorization &&
     Date.parse(pageWait.retryAt) > Date.now();
-  const count = mode === "CAROUSEL" ? 1 : resources.length;
+  const count = groups.length;
+  const immediate = groups.filter((r) => timing(r.id).mode === "NOW").length;
+  const submitLabel =
+    immediate === count
+      ? "Publicar ahora"
+      : immediate
+        ? "Publicar y programar"
+        : "Programar publicaciones";
   const captionLength = caption.length;
   const checkedId = checkPageId.trim();
   const checkedPage = targets?.pages?.find((p: any) => p.id === checkedId);
@@ -158,30 +195,71 @@ export function StudioSocialPublishing({
     setComments(false);
   }
   async function refresh(signal?: AbortSignal) {
-    setHistory(
-      await request(
-        `social-publications?categoryId=${encodeURIComponent(categoryId)}`,
-        "GET",
-        undefined,
-        signal,
-      ),
-    );
+    const scope = `${userId}:${categoryId}`;
+    if (
+      historyFlight.current?.scope === scope &&
+      !historyFlight.current.signal?.aborted
+    )
+      return historyFlight.current.promise;
+    const flight = (async () => {
+      try {
+        const rows = await request(
+          `social-publications?categoryId=${encodeURIComponent(categoryId)}`,
+          "GET",
+          undefined,
+          signal,
+        );
+        if (!signal?.aborted) {
+          setHistory(rows);
+          setHistoryError("");
+        }
+      } catch (e) {
+        if (!signal?.aborted)
+          setHistoryError(
+            e instanceof Error
+              ? e.message
+              : "No se pudo actualizar el historial.",
+          );
+      }
+    })();
+    historyFlight.current = { promise: flight, signal, scope };
+    try {
+      await flight;
+    } finally {
+      if (historyFlight.current?.promise === flight)
+        historyFlight.current = null;
+    }
   }
+  useEffect(() => {
+    if (tab !== "meta") return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const delay = historyError ? 60000 : publicationHistoryDelay(history);
+    const poll = async () => {
+      clearTimeout(timer);
+      if (!lock.current && document.visibilityState === "visible")
+        await refresh(abort.signal);
+      if (!abort.signal.aborted && delay !== null)
+        timer = setTimeout(poll, delay);
+    };
+    if (delay !== null) timer = setTimeout(poll, delay);
+    const visible = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [tab, categoryId, userId, history, historyError]);
   useEffect(() => {
     dialog.current?.showModal();
     const abort = new AbortController();
-    Promise.all([
-      request("social-publications/context", "GET", undefined, abort.signal),
-      request(
-        `social-publications?categoryId=${encodeURIComponent(categoryId)}`,
-        "GET",
-        undefined,
-        abort.signal,
-      ),
-    ])
-      .then(([c, h]) => {
+    void refresh(abort.signal);
+    request("social-publications/context", "GET", undefined, abort.signal)
+      .then((c) => {
         setContext(c);
-        setHistory(h);
         const a = c.authorizations.find((a: any) => a.valid);
         setAuthorization(a?.id ?? "");
         setConnection(a?.connectionId ?? c.connections[0]?.id ?? "");
@@ -297,7 +375,6 @@ export function StudioSocialPublishing({
     if (!lock.current) onClose();
   }
   function edit() {
-    setReview(false);
     if (!uncertain) requestId.current = crypto.randomUUID();
   }
   function loadPages() {
@@ -308,18 +385,32 @@ export function StudioSocialPublishing({
   }
   async function schedule() {
     await action(async () => {
-      if (resources.length > 30)
+      if (selectedResources.length > 30)
         throw new Error("Selecciona como máximo 30 recursos por programación.");
-      if (!resources.length || !page || (!facebook && !instagram))
+      if (!selectedResources.length || !page || (!facebook && !instagram))
         throw new Error("Selecciona recursos, página y al menos un destino.");
-      if (captionLength > 2200)
+      if (
+        effectiveIndividual
+          ? selectedResources.some(
+              (r) => (individualCaptions[r.id] ?? "").length > 2200,
+            )
+          : captionLength > 2200
+      )
         throw new Error("El texto supera 2200 caracteres.");
       if (!consent)
         throw new Error(
           "Confirma la programación y la conservación temporal de los recursos.",
         );
-      const selected = times.slice(0, count).map((t) => {
-        const d = new Date(t);
+      const deliveries = groups.map((r) => {
+        const t = timing(r.id);
+        if (t.mode === "NOW") return { variationId: r.id, mode: "NOW" };
+        if (t.mode === "DELAY") {
+          const minutes = Math.round(Number(t.hours) * 60);
+          if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200)
+            throw new Error("Elige una espera entre un minuto y 30 días.");
+          return { variationId: r.id, mode: "DELAY", delayMinutes: minutes };
+        }
+        const d = new Date(t.at);
         if (
           !Number.isFinite(d.valueOf()) ||
           d.valueOf() < Date.now() + 60000 ||
@@ -328,21 +419,17 @@ export function StudioSocialPublishing({
           throw new Error(
             "Elige fechas entre un minuto y 30 días desde ahora.",
           );
-        return d.toISOString();
+        return { variationId: r.id, mode: "AT", at: d.toISOString() };
       });
       if (
         mode === "CAROUSEL" &&
-        (resources.length < 2 ||
-          resources.length > 10 ||
-          resources.some((r) => r.type === "VIDEO"))
+        (selectedResources.length < 2 ||
+          selectedResources.length > 10 ||
+          selectedResources.some((r) => r.type === "VIDEO"))
       )
         throw new Error(
           "El carrusel admite de 2 a 10 imágenes. Los videos van individualmente.",
         );
-      if (!review) {
-        setReview(true);
-        return;
-      }
       const payload = {
         requestId: requestId.current,
         categoryId,
@@ -354,26 +441,39 @@ export function StudioSocialPublishing({
           ...(instagram ? ["INSTAGRAM"] : []),
         ],
         mode,
-        variationIds: resources.map((r) => r.id),
+        variationIds: selectedResources.map((r) => r.id),
         caption,
-        times: selected,
+        ...(whatsapp ? { whatsapp } : {}),
+        times: [],
+        deliveries,
+        ...(effectiveIndividual
+          ? {
+              captionMode: "PER_RESOURCE",
+              resourceCaptions: selectedResources.map((r) => ({
+                variationId: r.id,
+                caption: individualCaptions[r.id] ?? "",
+              })),
+            }
+          : {}),
         timezone,
         disableInstagramComments: instagram && comments,
         consent: true,
       };
       let result: any;
+      setSending(true);
       try {
         result = await request("social-publications", "POST", payload);
       } catch (e) {
         if ((e as any)?.status && (e as any).status < 500) {
           requestId.current = crypto.randomUUID();
-          setReview(false);
           throw e;
         }
         setUncertain(true);
         throw new Error(
           `${e instanceof Error ? e.message : "Respuesta no recibida."} Actualiza el historial antes de intentar otra programación. No cambies los datos mientras se comprueba.`,
         );
+      } finally {
+        setSending(false);
       }
       if (result.status !== "READY") {
         setUncertain(true);
@@ -385,9 +485,8 @@ export function StudioSocialPublishing({
       }
       setUncertain(false);
       setNotice(
-        "Programación guardada. El historial mostrará la confirmación de Meta cuando llegue la hora.",
+        "Envíos preparados. Los inmediatos pasan a procesamiento; aquí aparecerá el enlace cuando Meta confirme la publicación.",
       );
-      setReview(false);
       setConsent(false);
       requestId.current = crypto.randomUUID();
       await refresh();
@@ -763,7 +862,8 @@ export function StudioSocialPublishing({
                   </select>
                 </label>
                 <span>
-                  {resources.length} recursos · {count} publicaciones por red
+                  {selectedResources.length} de {resources.length} recursos ·{" "}
+                  {count} publicaciones por red
                 </span>
               </div>
               {!resources.length && (
@@ -772,9 +872,69 @@ export function StudioSocialPublishing({
                   Proyectos. Puedes revisar el historial desde aquí.
                 </p>
               )}
+              <div
+                className="social-segments"
+                aria-label="Texto de las publicaciones"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!effectiveIndividual}
+                  onClick={() => {
+                    edit();
+                    setCaptionMode("COMMON");
+                  }}
+                >
+                  Un mensaje para todos
+                </button>
+                <button
+                  type="button"
+                  disabled={mode === "CAROUSEL"}
+                  aria-pressed={effectiveIndividual}
+                  onClick={() => {
+                    edit();
+                    if (!individualInitialized.current) {
+                      setIndividualCaptions(
+                        Object.fromEntries(
+                          resources.map((r) => [r.id, caption]),
+                        ),
+                      );
+                      individualInitialized.current = true;
+                    }
+                    setCaptionMode("PER_RESOURCE");
+                  }}
+                >
+                  Un mensaje por recurso
+                </button>
+              </div>
+              {mode === "CAROUSEL" && (
+                <small>El álbum utiliza un solo mensaje.</small>
+              )}
+              <p>
+                Marca los recursos que quieras publicar. Puedes quitar y volver
+                a incluir sin borrar los archivos.
+              </p>
               <div className="social-resources">
                 {resources.map((r, i) => (
-                  <div key={r.id}>
+                  <div
+                    key={r.id}
+                    className="social-resource-card"
+                    data-selected={included.includes(r.id)}
+                  >
+                    <label className="social-check">
+                      <input
+                        type="checkbox"
+                        checked={included.includes(r.id)}
+                        aria-label={`Incluir ${r.name}`}
+                        onChange={(e) =>
+                          setIncluded((a) =>
+                            e.target.checked
+                              ? [...a, r.id]
+                              : a.filter((id) => id !== r.id),
+                          )
+                        }
+                      />{" "}
+                      Incluir
+                    </label>
                     {r.type === "VIDEO" ? (
                       <span className="social-video-icon" aria-label="Video">
                         ▶ Video
@@ -789,7 +949,27 @@ export function StudioSocialPublishing({
                         }}
                       />
                     )}
-                    <span>{r.name}</span>
+                    <strong>{r.name}</strong>
+                    {effectiveIndividual && (
+                      <label>
+                        Mensaje de {r.name}
+                        <textarea
+                          rows={3}
+                          maxLength={2200}
+                          disabled={!included.includes(r.id)}
+                          value={individualCaptions[r.id] ?? ""}
+                          onChange={(e) =>
+                            setIndividualCaptions((a) => ({
+                              ...a,
+                              [r.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <small>
+                          {(individualCaptions[r.id] ?? "").length}/2200
+                        </small>
+                      </label>
+                    )}
                     <button
                       type="button"
                       disabled={i === 0}
@@ -823,21 +1003,48 @@ export function StudioSocialPublishing({
                   </div>
                 ))}
               </div>
-              <label>
-                Texto de la publicación · común a estos recursos
-                <textarea
-                  rows={4}
-                  maxLength={2200}
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                />
-              </label>
-              <small>{captionLength}/2200 caracteres.</small>
-              <small>
-                El botón nativo de WhatsApp/Mensajes no se añade desde este
-                publicador. Para anuncios con interacción, utiliza Campañas con
-                el WhatsApp vinculado a la página.
-              </small>
+              {!effectiveIndividual && (
+                <label>
+                  Texto de la publicación · común a estos recursos
+                  <textarea
+                    rows={4}
+                    maxLength={2200}
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                  />
+                  <small>
+                    {captionLength}/2200 caracteres
+                    {whatsapp
+                      ? " · el enlace de WhatsApp también cuenta en el límite"
+                      : ""}
+                    .
+                  </small>
+                </label>
+              )}
+              <details className="social-whatsapp">
+                <summary>Añadir un enlace de WhatsApp al mensaje</summary>
+                <label>
+                  Número con código de país
+                  <input
+                    inputMode="tel"
+                    placeholder="Ejemplo: 51987654321"
+                    value={whatsapp}
+                    onChange={(e) =>
+                      setWhatsapp(e.target.value.replace(/\D/g, ""))
+                    }
+                    maxLength={15}
+                  />
+                </label>
+                {whatsapp && (
+                  <small>Se añadirá: https://wa.me/{whatsapp}</small>
+                )}
+                <small>
+                  Es un enlace en el texto, no un botón nativo. En Instagram la
+                  descripción no ofrece enlaces clicables. Para el botón «Enviar
+                  mensaje por WhatsApp», crea un anuncio desde Campañas con el
+                  WhatsApp vinculado a esa página.
+                </small>
+              </details>
               <label className="social-check">
                 <input
                   type="checkbox"
@@ -859,54 +1066,101 @@ export function StudioSocialPublishing({
                 Zona horaria: <strong>{timezone}</strong>. Hasta 30 días; el
                 procesamiento de Meta puede retrasar la publicación.
               </p>
-              <div className="social-calendar">
-                {Array.from({ length: count }, (_, i) => (
-                  <label key={i}>
-                    <span>
-                      {mode === "CAROUSEL"
-                        ? "Álbum / carrusel"
-                        : resources[i]?.name}
-                    </span>
-                    <input
-                      type="datetime-local"
-                      value={times[i] ?? ""}
-                      required
-                      onChange={(e) =>
-                        setTimes((a) =>
-                          a.map((v, j) => (j === i ? e.target.value : v)),
-                        )
-                      }
-                    />
-                  </label>
+              <div
+                className="social-segments"
+                aria-label="Aplicar horario a todos"
+              >
+                {(
+                  [
+                    ["NOW", "Ahora"],
+                    ["DELAY", "Dentro de unas horas"],
+                    ["AT", "Fecha y hora"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={
+                      !!groups.length &&
+                      groups.every((r) => timing(r.id).mode === value)
+                    }
+                    onClick={() =>
+                      groups.forEach((r) => updateTiming(r.id, { mode: value }))
+                    }
+                  >
+                    {label}
+                  </button>
                 ))}
               </div>
-              {count > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    edit();
-                    const first = new Date(times[0]);
-                    if (!Number.isFinite(first.valueOf())) return;
-                    setTimes(
-                      Array.from({ length: resources.length }, (_, i) => {
-                        const next = new Date(first);
-                        next.setDate(next.getDate() + i);
-                        return localDate(next);
-                      }),
-                    );
-                  }}
-                >
-                  Distribuir uno por día desde la primera fecha
-                </button>
-              )}
+              <div className="social-calendar">
+                {groups.map((r) => {
+                  const t = timing(r.id);
+                  return (
+                    <div className="social-timing-card" key={r.id}>
+                      <strong>
+                        {mode === "CAROUSEL" ? "Álbum / carrusel" : r.name}
+                      </strong>
+                      <label>
+                        Cuándo publicar
+                        <select
+                          value={t.mode}
+                          onChange={(e) =>
+                            updateTiming(r.id, {
+                              mode: e.target.value as Timing["mode"],
+                            })
+                          }
+                        >
+                          <option value="NOW">Ahora · lo antes posible</option>
+                          <option value="DELAY">Dentro de unas horas</option>
+                          <option value="AT">Fecha y hora</option>
+                        </select>
+                      </label>
+                      {t.mode === "NOW" && (
+                        <small>
+                          Se enviará al terminar la preparación, según la
+                          disponibilidad de Meta.
+                        </small>
+                      )}
+                      {t.mode === "DELAY" && (
+                        <label>
+                          Horas desde el envío
+                          <input
+                            type="number"
+                            min="0.02"
+                            max="720"
+                            step="any"
+                            value={t.hours}
+                            onChange={(e) =>
+                              updateTiming(r.id, { hours: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      {t.mode === "AT" && (
+                        <label>
+                          Fecha y hora local
+                          <input
+                            type="datetime-local"
+                            value={t.at}
+                            onChange={(e) =>
+                              updateTiming(r.id, { at: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
               <label className="social-check">
                 <input
                   type="checkbox"
                   checked={consent}
                   onChange={(e) => setConsent(e.target.checked)}
                 />
-                Confirmo los destinos y las fechas. Conservar una copia de estos
-                recursos hasta 48 horas después de la última fecha programada.
+                Confirmo la página, los recursos, los mensajes y los horarios.
+                Conservar una copia de estos recursos hasta 48 horas después de
+                la última fecha programada.
               </label>
               <small>
                 Las imágenes se adaptan con márgenes cuando hace falta; los
@@ -914,19 +1168,6 @@ export function StudioSocialPublishing({
                 estas publicaciones.
               </small>
             </fieldset>
-            {review && (
-              <div className="social-review" role="status">
-                <strong>Revisa antes de confirmar</strong>
-                <p>
-                  {page?.name} · {facebook ? "Facebook " : ""}
-                  {instagram ? "Instagram" : ""} · {count} publicaciones por
-                  red. Texto común y fechas arriba.{" "}
-                  {comments
-                    ? "Se solicitará desactivar comentarios en Instagram."
-                    : "Comentarios sin cambios."}
-                </p>
-              </div>
-            )}
             {uncertain && (
               <button
                 type="button"
@@ -939,7 +1180,6 @@ export function StudioSocialPublishing({
                     if (r.status === "READY") {
                       setUncertain(false);
                       setConsent(false);
-                      setReview(false);
                       setNotice(
                         "Programación confirmada. Consulta el historial.",
                       );
@@ -947,7 +1187,6 @@ export function StudioSocialPublishing({
                       await refresh();
                     } else if (r.status === "FAILED") {
                       setUncertain(false);
-                      setReview(false);
                       requestId.current = crypto.randomUUID();
                       setNotice(
                         "La preparación falló sin programar publicaciones. Puedes corregir y volver a revisar.",
@@ -966,32 +1205,29 @@ export function StudioSocialPublishing({
               <button
                 type="button"
                 className="social-primary"
+                data-busy={sending}
                 disabled={
                   busy ||
                   pageBlocked ||
-                  !resources.length ||
-                  resources.length > 30 ||
+                  !selectedResources.length ||
+                  selectedResources.length > 30 ||
                   !page ||
                   !consent ||
                   uncertain
                 }
                 onClick={schedule}
               >
-                {busy
-                  ? "Procesando…"
-                  : review
-                    ? "Confirmar programación"
-                    : "Revisar programación"}
+                {sending
+                  ? "Preparando envío…"
+                  : busy
+                    ? "Procesando…"
+                    : submitLabel}
               </button>
-              {review && !uncertain && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setReview(false)}
-                >
-                  Volver a editar
-                </button>
-              )}
+              <small role="status">
+                {sending
+                  ? "Preparando recursos y guardando el envío. Mantén esta ventana abierta."
+                  : `${count} publicaciones por red · ${immediate} inmediatas · ${count - immediate} programadas`}
+              </small>
             </div>
             <section className="social-history">
               <div className="social-row">
@@ -1008,6 +1244,13 @@ export function StudioSocialPublishing({
                 Solo consulta este historial; no vuelve a cargar páginas ni
                 anuncios de Meta.
               </small>
+              <p role="status" aria-live="polite">
+                {historyError
+                  ? `No se pudo actualizar: ${historyError}`
+                  : publicationHistoryDelay(history) !== null
+                    ? "El estado se actualiza automáticamente. Al confirmarse aparecerá el enlace a la publicación."
+                    : "Historial actualizado · últimas 100 publicaciones creadas."}
+              </p>
               {!history.length && (
                 <p>Aún no hay publicaciones programadas en esta carpeta.</p>
               )}
@@ -1016,7 +1259,8 @@ export function StudioSocialPublishing({
                   <div>
                     <strong>
                       {p.platform === "FACEBOOK" ? "Facebook" : "Instagram"} ·{" "}
-                      {labels[p.status] ?? p.status}
+                      {publicationHistoryState(p).confirmed ? "✓ " : ""}
+                      {publicationHistoryState(p).label}
                     </strong>
                     <time dateTime={p.scheduledAt}>
                       {new Date(p.scheduledAt).toLocaleString()}
@@ -1031,7 +1275,9 @@ export function StudioSocialPublishing({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Ver en Meta ↗
+                        {publicationHistoryState(p).confirmed
+                          ? "Ver publicación ↗"
+                          : "Revisar en Meta ↗"}
                       </a>
                     )}
                     {["SCHEDULED", "FAILED"].includes(p.status) && (

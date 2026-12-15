@@ -30,8 +30,40 @@ export const scheduleSchema = z
     mode: z.enum(["INDIVIDUAL", "CAROUSEL"]),
     variationIds: z.array(id).min(1).max(30),
     caption: z.string().trim().max(2200),
+    captionMode: z.enum(["COMMON", "PER_RESOURCE"]).optional(),
+    resourceCaptions: z
+      .array(
+        z
+          .object({ variationId: id, caption: z.string().trim().max(2200) })
+          .strict(),
+      )
+      .max(30)
+      .optional(),
+    deliveries: z
+      .array(
+        z.discriminatedUnion("mode", [
+          z.object({ variationId: id, mode: z.literal("NOW") }).strict(),
+          z
+            .object({
+              variationId: id,
+              mode: z.literal("AT"),
+              at: z.iso.datetime(),
+            })
+            .strict(),
+          z
+            .object({
+              variationId: id,
+              mode: z.literal("DELAY"),
+              delayMinutes: z.number().int().min(1).max(43200),
+            })
+            .strict(),
+        ]),
+      )
+      .min(1)
+      .max(30)
+      .optional(),
     // Explicit UTC instants from the per-file calendar. Server never guesses a browser timezone.
-    times: z.array(z.iso.datetime()).min(1).max(30),
+    times: z.array(z.iso.datetime()).max(30).default([]),
     timezone: z.string().min(1).max(80),
     whatsapp: z
       .string()
@@ -48,8 +80,6 @@ export function validateSchedule(b: ScheduleInput, now = Date.now()) {
     new Set(b.variationIds).size !== b.variationIds.length
   )
     throw new Error("Hay destinos o recursos repetidos.");
-  if (b.times.length !== (b.mode === "CAROUSEL" ? 1 : b.variationIds.length))
-    throw new Error("Asigna una fecha y hora a cada publicación.");
   if (
     b.mode === "CAROUSEL" &&
     (b.variationIds.length < 2 || b.variationIds.length > 10)
@@ -64,20 +94,93 @@ export function validateSchedule(b: ScheduleInput, now = Date.now()) {
   } catch {
     throw new Error("Zona horaria inválida.");
   }
-  for (const time of b.times) {
-    const n = Date.parse(time);
-    if (n < now + 60000 || n > now + 30 * 86400000)
-      throw new Error("Programa entre un minuto y 30 días a partir de ahora.");
-  }
+  publicationScheduleTimes(b, now);
   if (b.disableInstagramComments && !b.platforms.includes("INSTAGRAM"))
     throw new Error("El control de comentarios es exclusivo de Instagram.");
-  const caption =
-    b.caption + (b.whatsapp ? `\n\nWhatsApp: https://wa.me/${b.whatsapp}` : "");
-  if (caption.length > 2200)
-    throw new Error(
-      "El texto con el enlace de WhatsApp supera 2200 caracteres.",
+  return publicationCaptions(b)[0] ?? "";
+}
+/** Stable raw commands stay in the request hash; only jobs receive server-resolved times. */
+export function publicationScheduleTimes(b: ScheduleInput, now = Date.now()) {
+  const ids =
+    b.mode === "CAROUSEL" ? b.variationIds.slice(0, 1) : b.variationIds;
+  if (b.deliveries) {
+    if (b.times.length)
+      throw new Error("Elige un solo modo de horario por publicación.");
+    const byId = new Map(b.deliveries.map((d) => [d.variationId, d]));
+    if (
+      byId.size !== b.deliveries.length ||
+      byId.size !== ids.length ||
+      ids.some((id) => !byId.has(id))
+    )
+      throw new Error(
+        "Asigna un horario a cada publicación seleccionada, sin recursos ajenos o repetidos.",
+      );
+    return ids.map((id) => {
+      const d = byId.get(id)!;
+      const time =
+        d.mode === "NOW"
+          ? now
+          : d.mode === "DELAY"
+            ? now + d.delayMinutes * 60000
+            : Date.parse(d.at);
+      if (
+        !Number.isFinite(time) ||
+        time > now + 30 * 86400000 ||
+        (d.mode !== "NOW" && time < now + 60000)
+      )
+        throw new Error(
+          "Programa entre un minuto y 30 días, o elige Publicar ahora.",
+        );
+      return new Date(time).toISOString();
+    });
+  }
+  if (b.times.length !== ids.length)
+    throw new Error("Asigna una fecha y hora a cada publicación.");
+  for (const time of b.times) {
+    const n = Date.parse(time);
+    if (!Number.isFinite(n) || n < now + 60000 || n > now + 30 * 86400000)
+      throw new Error("Programa entre un minuto y 30 días a partir de ahora.");
+  }
+  return b.times;
+}
+/** Captions are keyed to original resource IDs, independent of selection order. */
+export function publicationCaptions(b: ScheduleInput) {
+  let texts: string[];
+  if (b.captionMode === "PER_RESOURCE") {
+    if (b.mode === "CAROUSEL")
+      throw new Error(
+        "El álbum o carrusel usa un solo mensaje para todos sus recursos.",
+      );
+    const entries = b.resourceCaptions ?? [],
+      byId = new Map(
+        entries.map((entry) => [entry.variationId, entry.caption]),
+      );
+    if (
+      byId.size !== entries.length ||
+      byId.size !== b.variationIds.length ||
+      b.variationIds.some((id) => !byId.has(id))
+    )
+      throw new Error(
+        "Escribe un texto por recurso seleccionado, sin recursos ajenos o repetidos.",
+      );
+    texts = b.variationIds.map((id) => byId.get(id)!);
+  } else {
+    if (b.resourceCaptions?.length)
+      throw new Error(
+        "Elige mensaje individual para enviar textos por recurso.",
+      );
+    texts = Array.from(
+      { length: b.mode === "CAROUSEL" ? 1 : b.variationIds.length },
+      () => b.caption,
     );
-  return caption;
+  }
+  return texts.map((text) => {
+    const result =
+      text + (b.whatsapp ? `\n\nWhatsApp: https://wa.me/${b.whatsapp}` : "");
+    if (result.length > 2200)
+      throw new Error("El texto de una publicación supera 2200 caracteres.");
+    return result;
+  });
 }
 export type SocialAuthorization = {
   id: string;
