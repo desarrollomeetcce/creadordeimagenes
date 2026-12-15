@@ -69,6 +69,7 @@ export async function socialPublishingRoutes(
           actor,
           z.string().min(1).max(100).parse(parts[2]),
           metaId.parse(req.nextUrl.searchParams.get("pageId")),
+          req.nextUrl.searchParams.get("inspect") === "1",
         ),
       );
     if (parts.length === 3 && parts[1] === "requests" && req.method === "GET")

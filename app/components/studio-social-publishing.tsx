@@ -1118,7 +1118,7 @@ export function StudioSocialPublishing({
                 {contactMode === "NATIVE" && (
                   <>
                     <p>
-                      WhatsApp está activado. Se solicitará el botón en la
+                      WhatsApp está seleccionado. Se solicitará el botón en la
                       publicación de <strong>Facebook</strong>, sin crear
                       publicidad ni cargos. Disponible aquí para imágenes y
                       álbumes; Instagram conserva su publicación habitual.
@@ -1139,14 +1139,18 @@ export function StudioSocialPublishing({
                           for (const id of selectedPageIds) {
                             try {
                               const result = await request(
-                                `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(id)}`,
+                                `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(id)}&inspect=1`,
                               );
                               setContacts((a) => ({
                                 ...a,
                                 [id]: {
                                   authorizationId: authorization,
                                   revision: auth.revision,
-                                  number: result.number,
+                                  ...(result.number
+                                    ? { number: result.number }
+                                    : {
+                                        message: `Meta no expuso un contacto único de WhatsApp: ${result.contact?.state ?? "NO_MATCH"}. Esto no confirma que el botón de la publicación esté disponible.`,
+                                      }),
                                 },
                               }));
                             } catch (e) {
@@ -1408,8 +1412,8 @@ export function StudioSocialPublishing({
               </button>
               {contactMode === "NATIVE" && nativeSupported && (
                 <p className="social-notice" role="status">
-                  WhatsApp nativo activado en {selectedPageIds.length} páginas
-                  de Facebook ·{" "}
+                  Solicitud de WhatsApp nativo para {selectedPageIds.length}{" "}
+                  páginas de Facebook ·{" "}
                   {mode === "CAROUSEL"
                     ? "álbum / galería"
                     : "una publicación por imagen"}
@@ -1509,6 +1513,22 @@ export function StudioSocialPublishing({
                             {p.whatsappDiagnostic.graphCode
                               ? ` · Código: ${p.whatsappDiagnostic.graphCode}`
                               : ""}
+                          </small>
+                        )}
+                        {p.whatsappDiagnostic?.pageContact && (
+                          <small>
+                            Contacto configurado en la página:{" "}
+                            {p.whatsappDiagnostic.pageContact.state}
+                            {p.whatsappDiagnostic.pageContact.number
+                              ? ` · +${p.whatsappDiagnostic.pageContact.number}`
+                              : ""}{" "}
+                            · Origen:{" "}
+                            {p.whatsappDiagnostic.pageContact.source ??
+                              "no devuelto"}
+                            {p.whatsappDiagnostic.pageContact.codes?.length
+                              ? ` · Códigos: ${p.whatsappDiagnostic.pageContact.codes.join(", ")}`
+                              : ""}
+                            . Esta lectura no añade el botón al post.
                           </small>
                         )}
                         {p.whatsappDiagnostic?.scopes && (

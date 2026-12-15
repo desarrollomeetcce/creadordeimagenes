@@ -1,3 +1,7 @@
+import {
+  readPageActionWhatsapp,
+  type PageActionWhatsapp,
+} from "./page-action-whatsapp";
 import { demand, AppError } from "../errors";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import type { Actor } from "../creative-studio/service";
@@ -46,38 +50,62 @@ export async function linkedPageWhatsapp(
   );
   return number;
 }
-/** Optional metadata cannot grant publishing rights and never substitutes an advertising token. */
-export async function resolveLinkedWhatsapp(
+export async function inspectConfiguredWhatsapp(
   g: Awaited<ReturnType<typeof socialGraph>>,
   page: { id: unknown; access_token?: string },
-) {
+): Promise<
+  Omit<PageActionWhatsapp, "source" | "state"> & {
+    source: "PAGE_FIELD" | "PAGE_ACTION" | null;
+    state: PageActionWhatsapp["state"] | "UNAVAILABLE";
+  }
+> {
+  const codes: number[] = [];
   try {
-    return await linkedPageWhatsapp(g, page);
+    return {
+      number: await linkedPageWhatsapp(g, page),
+      source: "PAGE_FIELD",
+      state: "RESOLVED",
+      codes,
+    };
   } catch (e) {
-    if (e instanceof AppError && e.status === 409) return null;
-    if (
+    if (e instanceof AppError && e.status === 409) {
+      const code = (e as { graphCode?: number }).graphCode;
+      if (code != null) codes.push(code);
+    } else if (
       e instanceof SocialGraphFailure &&
       e.graphCode === null &&
       (e.httpStatus === null || e.httpStatus >= 500)
     )
-      return null;
-    throw e;
+      return { number: null, source: null, state: "UNAVAILABLE", codes };
+    else throw e;
   }
+  const action = await readPageActionWhatsapp(g, page);
+  return { ...action, codes: [...codes, ...action.codes] };
+}
+/** Optional metadata never bypasses authentication, quota or Page identity. */
+export async function resolveLinkedWhatsapp(
+  g: Awaited<ReturnType<typeof socialGraph>>,
+  page: { id: unknown; access_token?: string },
+) {
+  return (await inspectConfiguredWhatsapp(g, page)).number;
 }
 export async function publishingWhatsapp(
   actor: Actor,
   authorizationId: string,
   pageId: string,
+  inspect = false,
 ) {
   const g = await socialGraph(actor, authorizationId),
     page = (await g.pages(pageId)).find((p) => String(p.id) === pageId);
   demand(page, "Esta página no está autorizada para crear contenido.", 403);
-  const number = await linkedPageWhatsapp(g, page);
+  const info = inspect ? await inspectConfiguredWhatsapp(g, page) : null;
+  const number = info ? info.number : await linkedPageWhatsapp(g, page);
   return {
     pageId,
     authorizationId,
     authorizationRevision: g.auth.revision,
     number,
+    ...(info ? { contact: info } : {}),
   };
 }
 /** Feed creation supports call_to_action; do not send ad-creation parameters or create an ad. */

@@ -41,13 +41,14 @@ export async function socialGraph(actor: Actor, id: string) {
     file?: { bytes: Buffer; mime: string },
   ) {
     demand(
-      /^(me\/(accounts|assigned_pages|permissions)|\d{1,40}(?:_\d{1,40})?(?:\/(photos|feed|videos|media|media_publish))?)$/.test(
+      /^(me\/(accounts|assigned_pages|permissions)|\d{1,40}(?:_\d{1,40})?(?:\/(photos|feed|videos|media|media_publish|call_to_actions))?)$/.test(
         edge,
       ),
       "Destino Meta no permitido.",
     );
     demand(
-      edge !== "me/assigned_pages" || method === "GET",
+      (edge !== "me/assigned_pages" && !edge.endsWith("/call_to_actions")) ||
+        method === "GET",
       "El directorio de páginas solo permite lectura.",
     );
     await quota.beforeRead();
