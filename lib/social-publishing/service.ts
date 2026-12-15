@@ -19,7 +19,6 @@ import {
 } from "./policy";
 import { metaQuotaScope } from "../meta-ads/quota";
 import { socialAccess } from "./authorization";
-import { linkedPageWhatsapp } from "./whatsapp";
 import { socialGraph } from "./graph";
 export async function publicationContext(actor: Actor) {
   studioAccess(actor);
@@ -173,12 +172,6 @@ export async function preparePublications(actor: Actor, input: unknown) {
       pages = await g.pages(b.pageId),
       page = pages.find((p) => String(p.id) === b.pageId);
     demand(page, "Esta página no está autorizada para crear contenido.", 403);
-    if (b.nativeWhatsapp)
-      demand(
-        (await linkedPageWhatsapp(g, page)) === b.nativeWhatsapp,
-        "El WhatsApp vinculado a la página cambió o no coincide. Vuelve a comprobarlo antes de enviar.",
-        409,
-      );
     if (b.platforms.includes("INSTAGRAM"))
       demand(
         String(page.instagram_business_account?.id) === b.instagramId &&

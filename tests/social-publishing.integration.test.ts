@@ -164,7 +164,8 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
     contactResult:
       "confirmed" | "missing" | "rejected" | "unknown" | "readDenied" =
       "confirmed",
-    contactReadCount = 0;
+    contactReadCount = 0,
+    numberReadDenied = false;
   globalThis.fetch = async (raw, init) => {
     const url = new URL(String(raw));
     assert.equal(url.hostname, "graph.facebook.com", "No real service request");
@@ -238,6 +239,11 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         "id,whatsapp_number,has_whatsapp_number"
     ) {
       contactReadCount++;
+      if (numberReadDenied)
+        return Response.json(
+          { error: { code: 10, message: "denied" } },
+          { status: 403 },
+        );
       return Response.json({
         id: "321",
         whatsapp_number: linkedWhatsapp,
@@ -255,7 +261,9 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           ? {
               call_to_action: {
                 type: "WHATSAPP_MESSAGE",
-                value: { link: `https://wa.me/${linkedWhatsapp}` },
+                value: linkedWhatsapp
+                  ? { link: `https://wa.me/${linkedWhatsapp}` }
+                  : { app_destination: "WHATSAPP" },
               },
             }
           : {},
@@ -793,56 +801,60 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         assert.equal(listed.whatsappRequested, true);
         assert.equal(listed.whatsappStatus, "CONFIRMED");
-        assert(contactReadCount >= 3);
+        assert.equal(
+          contactReadCount,
+          1,
+          "Only explicit diagnostic reads phone metadata",
+        );
       },
     );
     await t.test(
-      "WhatsApp missing link, mismatched number and video block before any public write",
+      "Default Page WhatsApp publishes without exposing or reading a phone number",
       async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        for (const denied of [false, true]) {
+          linkedWhatsapp = "";
+          numberReadDenied = denied;
+          await clearPacing();
+          await assert.rejects(
+            () => publishingWhatsapp(owner, auth.id, "321"),
+            denied ? /código 10/ : /no devolvió/,
+          );
+          const reads = contactReadCount,
+            before = writes().length;
+          await clearPacing();
+          const b = await preparePublications(
+            owner,
+            input({ nativeWhatsapp: true }),
+          );
+          const p = await work(b.id);
+          assert.equal(p.status, "PUBLISHED");
+          assert.equal(p.steps.whatsappStatus, "CONFIRMED");
+          assert.equal(contactReadCount, reads);
+          const feed = writes()
+            .slice(before)
+            .find((c) => c.edge === "321/feed");
+          assert(feed);
+          assert.deepEqual(JSON.parse(String(feed.body.call_to_action)), {
+            type: "WHATSAPP_MESSAGE",
+            value: { app_destination: "WHATSAPP" },
+          });
+        }
+        linkedWhatsapp = "51987654321";
+        numberReadDenied = false;
         await clearPacing();
         const before = writes().length;
-        linkedWhatsapp = "";
         await assert.rejects(
           () =>
             preparePublications(
               owner,
-              input({ nativeWhatsapp: "51987654321" }),
-            ),
-          /vinculado/,
-        );
-        linkedWhatsapp = "51987654321";
-        await clearPacing();
-        await assert.rejects(
-          () =>
-            preparePublications(
-              owner,
-              input({ nativeWhatsapp: "51999999999" }),
-            ),
-          /coincide/,
-        );
-        await clearPacing();
-        await assert.rejects(
-          () =>
-            preparePublications(
-              owner,
-              input({
-                nativeWhatsapp: linkedWhatsapp,
-                variationIds: [variations[2].id],
-              }),
+              input({ nativeWhatsapp: true, variationIds: [variations[2].id] }),
             ),
           /videos/,
         );
         assert.equal(writes().length, before);
-        await clearPacing();
-        const b = await preparePublications(
-          owner,
-          input({ nativeWhatsapp: linkedWhatsapp }),
-        );
-        linkedWhatsapp = "51911111111";
-        const p = await work(b.id);
-        assert.equal(p.status, "FAILED");
-        assert.equal(writes().length, before);
-        linkedWhatsapp = "51987654321";
       },
     );
     await t.test(
