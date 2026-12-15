@@ -1,3 +1,15 @@
+## Contacto ya configurado en los botones de la página
+
+El usuario aportó otro resultado real V3/NO_ACTION con permisos concedidos. Sigue sin probarse la creación automática del botón nativo: no solicitar más permisos ni otra publicación de prueba por suposición. Esta lectura alternativa obtiene únicamente un contacto configurado; no confirma la acción de un post.
+
+Si Page.whatsapp_number no se expone, se consulta GET /PageID/call_to_actions con la credencial de página de la misma autorización orgánica. Ese edge y campos web_url/android_url/iphone_url/status/from están expuestos por el SDK oficial Page.get_call_to_actions y PageCallToAction. La allowlist admite esta ruta exclusivamente como GET, nunca crear/editar botones. No se usa Ads ni se cambia el contacto de Facebook.
+
+Solo acciones ACTIVE del Page actual con URL explícita WhatsApp canónica (wa.me, host whatsapp/send o esquema whatsapp://send) proporcionan un número. No se convierte un teléfono genérico/tel: en WhatsApp, no se usan acciones de otra página/inactivas, y no se elige entre varios números distintos. Respuestas incompletas/truncadas no resuelven el contacto. AUTH/cuota se propagan; negativas de metadatos/permisos o transporte opcional no se convierten en permiso de publicación ni en número inventado. Si hay un único contacto comprobado, el siguiente feed usa su enlace explícito; si no, conserva la petición predeterminada sin afirmar resultado.
+
+La comprobación del envío existente también informa pageContact.state/source/number/codes. RESOLVED aquí significa contacto de página encontrado, NO botón de post creado: si Post.call_to_action sigue ausente, continúa NO_ACTION/UNCONFIRMED. La interfaz indica esa diferencia y no marca éxito por encontrar un teléfono. PAGE_FEED_CTA_V4 identifica la lectura alternativa, no una compatibilidad garantizada ni una reparación de publicaciones anteriores. No hay nuevos parámetros de publicación experimentales ni nuevo POST de reparación.
+
+El envío orgánico con WhatsApp sigue sin demostrarse en Meta real. Pruebas de fixtures, permisos concedidos y URL de contacto no prueban que Page/feed incorpore la CTA a fotos/álbumes. No declarar objetivo resuelto sin comprobación real.
+
 ## Lectura del WhatsApp vinculado y comprobación del envío real
 
 La captura del usuario confirmó PAGE_FEED_CTA_V2 en producción y un botón sin confirmar; preseleccionar la opción no resolvió ese resultado. El enlace aportado es una foto (`photo/?fbid=1564335565809048`), no prueba de la representación de la historia padre. No se debe afirmar que el botón existe o que falta un permiso concreto con esa captura. El entorno bloquea Facebook y su configuración publicada rechazó ampliar esos dominios, por lo que no se ha podido abrir el enlace desde Cloud.

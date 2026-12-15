@@ -4,7 +4,11 @@ import { resourceAccess } from "../auth";
 import { studioAccess, type Actor } from "../creative-studio/service";
 import { metaEditorOnly } from "../meta-ads/workspace-access";
 import { socialGraph, SocialGraphFailure } from "./graph";
-import { normalizeWhatsapp, whatsappDiagnostic } from "./whatsapp";
+import {
+  inspectConfiguredWhatsapp,
+  normalizeWhatsapp,
+  whatsappDiagnostic,
+} from "./whatsapp";
 import { facebookFeedPermalink } from "./facebook-post";
 /** Explicit remote reads only. No Graph POST and no re-publication of a historical receipt. */
 export async function checkPublicationWhatsapp(actor: Actor, id: string) {
@@ -27,6 +31,7 @@ export async function checkPublicationWhatsapp(actor: Actor, id: string) {
   const g = await socialGraph(actor, p.authorizationId),
     page = (await g.pages(p.pageId)).find((p2) => String(p2.id) === p.pageId);
   demand(page, "Esta página ya no está autorizada para esta cuenta.", 403);
+  const pageContact = await inspectConfiguredWhatsapp(g, page);
   const expected =
     normalizeWhatsapp(p.steps.whatsappLinkedNumber) ?? p.config.nativeWhatsapp;
   demand(
@@ -39,6 +44,7 @@ export async function checkPublicationWhatsapp(actor: Actor, id: string) {
   let diagnostic: ReturnType<typeof whatsappDiagnostic> & {
     graphCode?: number | null;
     scopes?: string[];
+    pageContact?: typeof pageContact;
   };
   try {
     const value = await g.call(
@@ -60,6 +66,7 @@ export async function checkPublicationWhatsapp(actor: Actor, id: string) {
       graphCode: e.graphCode,
     };
   }
+  diagnostic.pageContact = pageContact;
   diagnostic.scopes = g.auth.scopes
     .filter((s) => typeof s === "string" && /^[a-z_]{1,80}$/.test(s))
     .slice(0, 40);

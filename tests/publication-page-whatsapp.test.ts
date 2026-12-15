@@ -1,3 +1,8 @@
+import {
+  configuredWhatsappUrl,
+  pageActionWhatsappNumbers,
+  readPageActionWhatsapp,
+} from "../lib/social-publishing/page-action-whatsapp";
 import { SocialGraphFailure } from "../lib/social-publishing/graph";
 import { MetaQuotaWait } from "../lib/meta-ads/quota";
 import test from "node:test";
@@ -299,5 +304,113 @@ test("Button diagnostics expose safe result/type/destination without raw provide
   assert.equal(
     whatsappDiagnostic(whatsappFeedAction(number), number).result,
     "CONFIRMED",
+  );
+});
+
+test("Configured action accepts only active WhatsApp links from the same Page, without guessing generic phone numbers", () => {
+  assert.equal(
+    configuredWhatsappUrl("https://wa.me/57999111222?text=hello"),
+    "57999111222",
+  );
+  assert.equal(
+    configuredWhatsappUrl("whatsapp://send?phone=%2B57999111222"),
+    "57999111222",
+  );
+  for (const url of [
+    "https://wa.me.evil.invalid/57999111222",
+    "tel:+57999111222",
+    "http://wa.me/57999111222",
+    "https://evil.invalid/send?phone=57999111222",
+  ])
+    assert.equal(configuredWhatsappUrl(url), null);
+  const row = {
+    status: "ACTIVE",
+    type: "MESSAGE",
+    from: { id: "123" },
+    web_url: "https://wa.me/57999111222",
+  };
+  assert.deepEqual(pageActionWhatsappNumbers([row], "123"), ["57999111222"]);
+  assert.deepEqual(
+    pageActionWhatsappNumbers(
+      [
+        { ...row, from: { id: "456" } },
+        { ...row, status: "INACTIVE" },
+        { status: "ACTIVE", intl_number_with_plus: "+57999111222" },
+      ],
+      "123",
+    ),
+    [],
+  );
+  assert.throws(() => pageActionWhatsappNumbers({}, "123"));
+});
+test("Action reads reject ambiguity/truncation and preserve auth/quota without any remote write", async () => {
+  const row = { status: "ACTIVE", web_url: "https://wa.me/57999111222" },
+    calls: any[] = [];
+  const graph = (result: any) =>
+    ({
+      call: async (...args: any[]) => {
+        calls.push(args);
+        return result;
+      },
+    }) as any;
+  assert.equal(
+    (
+      await readPageActionWhatsapp(graph({ data: [row] }), {
+        id: "123",
+        access_token: "synthetic",
+      })
+    ).number,
+    "57999111222",
+  );
+  assert.equal(calls[0][0], "GET");
+  assert.equal(calls[0][1], "123/call_to_actions");
+  assert.equal(
+    (
+      await readPageActionWhatsapp(
+        graph({
+          data: [row, { ...row, web_url: "https://wa.me/51999111222" }],
+        }),
+        { id: "123" },
+      )
+    ).state,
+    "AMBIGUOUS",
+  );
+  assert.equal(
+    (
+      await readPageActionWhatsapp(
+        graph({ data: [row], paging: { next: "unused" } }),
+        { id: "123" },
+      )
+    ).state,
+    "INCOMPLETE",
+  );
+  for (const error of [
+    new MetaQuotaWait(new Date(Date.now() + 60000)),
+    new SocialGraphFailure("Meta rechazó", false, 190, 400),
+  ])
+    await assert.rejects(
+      () =>
+        readPageActionWhatsapp(
+          {
+            call: async () => {
+              throw error;
+            },
+          } as any,
+          { id: "123" },
+        ),
+      (e) => e === error,
+    );
+  assert.equal(
+    (
+      await readPageActionWhatsapp(
+        {
+          call: async () => {
+            throw new SocialGraphFailure("Meta rechazó", false, 10, 403);
+          },
+        } as any,
+        { id: "123" },
+      )
+    ).state,
+    "READ_REFUSED",
   );
 });

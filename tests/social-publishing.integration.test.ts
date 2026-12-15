@@ -179,6 +179,8 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       "323": "52987654321",
     },
     remotePage = new Map<string, string>();
+  let configuredPageAction = false;
+  let pageActionReads = 0;
   globalThis.fetch = async (raw, init) => {
     const url = new URL(String(raw));
     assert.equal(url.hostname, "graph.facebook.com", "No real service request");
@@ -307,6 +309,22 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           { status: 400 },
         );
       if (contactResult === "unknown") throw Error("synthetic missing receipt");
+    }
+    if (edge.endsWith("/call_to_actions")) {
+      pageActionReads++;
+      return Response.json({
+        data: configuredPageAction
+          ? [
+              {
+                id: "999",
+                status: "ACTIVE",
+                type: "MESSAGE",
+                from: { id: edge.split("/")[0] },
+                web_url: "https://wa.me/57999111222",
+              },
+            ]
+          : [],
+      });
     }
     if (method === "POST") {
       if (behavior === "network") throw Error("simulated lost response");
@@ -826,7 +844,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         assert.equal(w[0].body.published, "false");
         assert.equal(w[1].body.cta_type, "WHATSAPP_MESSAGE");
-        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V3");
+        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V4");
         assert(!JSON.stringify(p.steps.whatsappRequest).includes("token"));
         assert.equal(w[1].body.cta_link, `https://wa.me/${linkedWhatsapp}`);
         assert.deepEqual(JSON.parse(String(w[1].body.call_to_action)), {
@@ -1236,6 +1254,51 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         assert(
           history.whatsappDiagnostic.scopes.includes("pages_manage_posts"),
         );
+      },
+    );
+    await t.test(
+      "Configured Page action resolves a linked WhatsApp without declaring the post button confirmed",
+      async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        await clearPacing();
+        linkedWhatsapp = "";
+        configuredPageAction = true;
+        contactResult = "missing";
+        const metadata = await publishingWhatsapp(owner, auth.id, "321", true);
+        assert.equal(metadata.number, "57999111222");
+        assert.equal(metadata.contact?.source, "PAGE_ACTION");
+        await clearPacing();
+        const b = await preparePublications(
+            owner,
+            input({ nativeWhatsapp: true }),
+          ),
+          before = writes().length;
+        const p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED_WARNING");
+        assert.equal(p.steps.whatsappStatus, "UNCONFIRMED");
+        assert.equal(p.steps.whatsappLinkedNumber, "57999111222");
+        const feed = writes()
+          .slice(before)
+          .find((c) => c.edge === "321/feed");
+        assert(feed);
+        assert.equal(feed.body.cta_link, "https://wa.me/57999111222");
+        await clearPacing();
+        const beforeCheck = writes().length;
+        const checked = await checkPublicationWhatsapp(owner, p.id);
+        assert.equal(checked.diagnostic.pageContact?.source, "PAGE_ACTION");
+        assert.equal(checked.diagnostic.result, "NO_ACTION");
+        assert.equal(writes().length, beforeCheck);
+        assert(pageActionReads > 0);
+        const g = await socialGraph(owner, auth.id);
+        await assert.rejects(
+          () => g.call("POST", "321/call_to_actions"),
+          /lectura/,
+        );
+        linkedWhatsapp = "51987654321";
+        configuredPageAction = false;
+        contactResult = "confirmed";
       },
     );
     await t.test(

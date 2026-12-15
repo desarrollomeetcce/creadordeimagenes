@@ -11,7 +11,7 @@ import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
   normalizeWhatsapp,
-  resolveLinkedWhatsapp,
+  inspectConfiguredWhatsapp,
   whatsappDiagnostic,
   whatsappFeedFields,
   whatsappActionConfirmed,
@@ -207,19 +207,18 @@ export async function runSocialPublications() {
           }
           let nativeDestination = nativeNumber;
           if (nativeNumber === true) {
-            const linked = await resolveLinkedWhatsapp(g, page);
-            if (linked) {
-              nativeDestination = linked;
-              p.steps.whatsappLinkedNumber = linked;
+            const contact = await inspectConfiguredWhatsapp(g, page);
+            p.steps.whatsappPageContact = contact;
+            if (contact.number) {
+              nativeDestination = contact.number;
+              p.steps.whatsappLinkedNumber = contact.number;
             }
-            p.steps.whatsappNumberSource = linked
-              ? "PAGE_USER_TOKEN"
-              : "PAGE_DEFAULT_UNAVAILABLE_METADATA";
+            p.steps.whatsappNumberSource = contact.source ?? contact.state;
           }
           if (nativeNumber) {
             p.steps.whatsappStatus = "REQUESTED";
             p.steps.whatsappRequest = {
-              format: "PAGE_FEED_CTA_V3",
+              format: "PAGE_FEED_CTA_V4",
               applicationId: g.connection.appId,
               apiVersion: g.connection.apiVersion,
             };
