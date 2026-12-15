@@ -1,3 +1,4 @@
+import { facebookFeedPermalink, facebookPhotoLink } from "./facebook-post";
 import { randomUUID } from "node:crypto";
 import { db } from "../db";
 import { resourceAccess } from "../auth";
@@ -10,6 +11,8 @@ import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
   normalizeWhatsapp,
+  resolveLinkedWhatsapp,
+  whatsappDiagnostic,
   whatsappFeedFields,
   whatsappActionConfirmed,
 } from "./whatsapp";
@@ -202,10 +205,21 @@ export async function runSocialPublications() {
             p.steps.photos.push(String(r.id));
             await checkpoint();
           }
+          let nativeDestination = nativeNumber;
+          if (nativeNumber === true) {
+            const linked = await resolveLinkedWhatsapp(g, page);
+            if (linked) {
+              nativeDestination = linked;
+              p.steps.whatsappLinkedNumber = linked;
+            }
+            p.steps.whatsappNumberSource = linked
+              ? "PAGE_USER_TOKEN"
+              : "PAGE_DEFAULT_UNAVAILABLE_METADATA";
+          }
           if (nativeNumber) {
             p.steps.whatsappStatus = "REQUESTED";
             p.steps.whatsappRequest = {
-              format: "PAGE_FEED_CTA_V2",
+              format: "PAGE_FEED_CTA_V3",
               applicationId: g.connection.appId,
               apiVersion: g.connection.apiVersion,
             };
@@ -216,7 +230,7 @@ export async function runSocialPublications() {
             `${p.pageId}/feed`,
             {
               message: p.caption,
-              ...(nativeNumber ? whatsappFeedFields(nativeNumber) : {}),
+              ...(nativeNumber ? whatsappFeedFields(nativeDestination!) : {}),
               attached_media: p.steps.photos.map((media_fbid: string) => ({
                 media_fbid,
               })),
@@ -231,7 +245,9 @@ export async function runSocialPublications() {
         "Meta no confirmó el identificador de la publicación.",
         502,
       );
-      p.permalink = `https://www.facebook.com/${p.remoteId}`;
+      p.permalink = nativeNumber
+        ? facebookFeedPermalink(p.pageId, p.remoteId!)
+        : `https://www.facebook.com/${p.remoteId}`;
       await checkpoint();
       const video = media.length === 1 && media[0]!.mediaType === "VIDEO";
       const details = await g.call(
@@ -244,7 +260,8 @@ export async function runSocialPublications() {
       );
       if (
         typeof details.permalink_url === "string" &&
-        /^https:\/\/(?:www\.)?facebook\.com\//.test(details.permalink_url)
+        /^https:\/\/(?:www\.)?facebook\.com\//.test(details.permalink_url) &&
+        (!nativeNumber || !facebookPhotoLink(details.permalink_url))
       )
         p.permalink = details.permalink_url;
       const confirmed = video
@@ -270,14 +287,38 @@ export async function runSocialPublications() {
         // The publication receipt is durable before checking an optional button.
         p.steps.whatsappStatus = "UNCONFIRMED";
         await checkpoint();
-        const contact = await g.call(
-          "GET",
-          p.remoteId!,
-          { fields: "call_to_action" },
-          page.access_token,
-        );
-        if (whatsappActionConfirmed(contact.call_to_action, nativeNumber))
-          p.steps.whatsappStatus = "CONFIRMED";
+        const expected =
+          typeof p.steps.whatsappLinkedNumber === "string"
+            ? p.steps.whatsappLinkedNumber
+            : nativeNumber;
+        try {
+          const contact = await g.call(
+            "GET",
+            p.remoteId!,
+            { fields: "call_to_action" },
+            page.access_token,
+          );
+          p.steps.whatsappDiagnostic = whatsappDiagnostic(
+            contact.call_to_action,
+            expected,
+          );
+          if (whatsappActionConfirmed(contact.call_to_action, expected))
+            p.steps.whatsappStatus = "CONFIRMED";
+        } catch (e) {
+          if (
+            !(e instanceof SocialGraphFailure) ||
+            ![10, 100, 200].includes(e.graphCode ?? -1)
+          )
+            throw e;
+          p.steps.whatsappDiagnostic = {
+            ...whatsappDiagnostic(null, expected),
+            result: "READ_REFUSED",
+            graphCode: e.graphCode,
+          };
+        }
+        p.steps.whatsappDiagnostic.scopes = g.auth.scopes
+          .filter((s) => typeof s === "string" && /^[a-z_]{1,80}$/.test(s))
+          .slice(0, 40);
       }
       const missingButton =
         !!nativeNumber && p.steps.whatsappStatus !== "CONFIRMED";

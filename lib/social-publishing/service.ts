@@ -1,3 +1,4 @@
+import { facebookPublicationPermalink } from "./facebook-post";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import sharp from "sharp";
 import { db } from "../db";
@@ -91,9 +92,21 @@ export async function listPublications(actor: Actor, categoryId: string) {
   studioAccess(actor);
   await metaEditorOnly(actor);
   await resourceAccess(actor, "category", categoryId, "EDIT");
-  return db.$queryRaw<
+  const rows = await db.$queryRaw<
     any[]
-  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",b.config->'pageNames'->>p."pageId" AS "pageName",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",p.steps->'whatsappRequest' AS "whatsappRequest",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 300`;
+  >`SELECT p.id,p.platform,p."pageId",p."actorId"=${actor.id} AS "canCheckWhatsapp",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",b.config->'pageNames'->>p."pageId" AS "pageName",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",p.steps->'whatsappRequest' AS "whatsappRequest",p.steps->'whatsappDiagnostic' AS "whatsappDiagnostic",p.steps->>'whatsappLinkedNumber' AS "whatsappLinkedNumber",p.steps->>'whatsappNumberSource' AS "whatsappNumberSource",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 300`;
+  return rows.map((p) => ({
+    ...p,
+    permalink:
+      p.platform === "FACEBOOK"
+        ? facebookPublicationPermalink(
+            p.pageId,
+            p.remoteId ?? "",
+            p.permalink,
+            p.whatsappRequested,
+          )
+        : p.permalink,
+  }));
 }
 export async function publicationRequest(actor: Actor, requestId: string) {
   studioAccess(actor);

@@ -1,3 +1,8 @@
+import {
+  facebookFeedPermalink,
+  facebookPhotoLink,
+  facebookPublicationPermalink,
+} from "../lib/social-publishing/facebook-post";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -287,4 +292,23 @@ test("Confirmed post never hides a requested but missing WhatsApp action", () =>
     }).label,
     "Publicada · WhatsApp sin confirmar",
   );
+});
+
+test("WhatsApp link opens the parent feed publication instead of the photo viewer", () => {
+  const photo =
+      "https://www.facebook.com/photo/?fbid=1564335565809048&set=a.430275952548354",
+    page = "131865884050281",
+    post = page + "_1564335652475706";
+  assert(facebookPhotoLink(photo));
+  assert.equal(
+    facebookFeedPermalink(page, post),
+    `https://www.facebook.com/${page}/posts/1564335652475706`,
+  );
+  assert.equal(
+    facebookPublicationPermalink(page, post, photo, true),
+    facebookFeedPermalink(page, post),
+  );
+  assert.equal(facebookPublicationPermalink(page, post, photo, false), photo);
+  assert.equal(facebookFeedPermalink(page, "javascript:invalid"), null);
+  assert.equal(facebookPhotoLink("https://evil.invalid/photo/"), false);
 });

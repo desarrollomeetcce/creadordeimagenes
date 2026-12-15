@@ -1481,6 +1481,12 @@ export function StudioSocialPublishing({
                     {p.platform === "FACEBOOK" && !p.whatsappRequested && (
                       <small>WhatsApp no estaba activado en este envío.</small>
                     )}
+                    {p.whatsappLinkedNumber && (
+                      <small>
+                        WhatsApp usado para este envío: +
+                        {p.whatsappLinkedNumber}
+                      </small>
+                    )}
                     {p.error && <small>{p.error}</small>}
                     {p.whatsappRequested && p.whatsappRequest && (
                       <details>
@@ -1490,10 +1496,55 @@ export function StudioSocialPublishing({
                           {p.whatsappRequest.apiVersion} · Solicitud:{" "}
                           {p.whatsappRequest.format}
                         </small>
+                        {p.whatsappDiagnostic && (
+                          <small>
+                            Respuesta de Meta: {p.whatsappDiagnostic.result} ·
+                            Tipo:{" "}
+                            {p.whatsappDiagnostic.observedType ?? "no devuelto"}{" "}
+                            · Destino:{" "}
+                            {p.whatsappDiagnostic.destination ?? "no devuelto"}
+                            {p.whatsappDiagnostic.number
+                              ? ` · Número: +${p.whatsappDiagnostic.number}`
+                              : ""}
+                            {p.whatsappDiagnostic.graphCode
+                              ? ` · Código: ${p.whatsappDiagnostic.graphCode}`
+                              : ""}
+                          </small>
+                        )}
+                        {p.whatsappDiagnostic?.scopes && (
+                          <small>
+                            Permisos concedidos:{" "}
+                            {p.whatsappDiagnostic.scopes.join(", ")}
+                          </small>
+                        )}
                       </details>
                     )}
                   </div>
                   <div>
+                    {p.platform === "FACEBOOK" &&
+                      p.canCheckWhatsapp !== false &&
+                      p.whatsappRequested &&
+                      ["PUBLISHED", "PUBLISHED_WARNING"].includes(p.status) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            action(async () => {
+                              await request(
+                                `social-publications/${p.id}/check-whatsapp`,
+                                "POST",
+                                {},
+                              );
+                              setNotice(
+                                "Comprobación terminada. No se ha reenviado la publicación.",
+                              );
+                              await refresh();
+                            })
+                          }
+                        >
+                          Comprobar WhatsApp sin reenviar
+                        </button>
+                      )}
                     {p.permalink && (
                       <a
                         href={p.permalink}

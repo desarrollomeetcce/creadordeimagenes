@@ -1,3 +1,4 @@
+import { checkPublicationWhatsapp } from "../lib/social-publishing/check-whatsapp";
 import {
   publicationPageFolders,
   savePublicationPageFolder,
@@ -259,10 +260,13 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
     }
     if (
       ["321", "322", "323"].includes(edge) &&
-      url.searchParams.get("fields") ===
-        "id,whatsapp_number,has_whatsapp_number"
+      url.searchParams.get("fields") === "id,whatsapp_number"
     ) {
       contactReadCount++;
+      assert.equal(
+        new Headers(init?.headers).get("authorization"),
+        "Bearer synthetic-social-token",
+      );
       if (numberReadDenied)
         return Response.json(
           { error: { code: 10, message: "denied" } },
@@ -822,7 +826,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         assert.equal(w[0].body.published, "false");
         assert.equal(w[1].body.cta_type, "WHATSAPP_MESSAGE");
-        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V2");
+        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V3");
         assert(!JSON.stringify(p.steps.whatsappRequest).includes("token"));
         assert.equal(w[1].body.cta_link, `https://wa.me/${linkedWhatsapp}`);
         assert.deepEqual(JSON.parse(String(w[1].body.call_to_action)), {
@@ -842,7 +846,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       },
     );
     await t.test(
-      "Default Page WhatsApp publishes without exposing or reading a phone number",
+      "Missing or inaccessible Page phone metadata does not block the native request",
       async () => {
         await db.rateLimit.deleteMany({
           where: { key: "social:prepare:" + owner.id },
@@ -865,7 +869,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           const p = await work(b.id);
           assert.equal(p.status, "PUBLISHED");
           assert.equal(p.steps.whatsappStatus, "CONFIRMED");
-          assert.equal(contactReadCount, reads);
+          assert.equal(contactReadCount, reads + 1);
           const feed = writes()
             .slice(before)
             .find((c) => c.edge === "321/feed");
@@ -1129,7 +1133,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
               p.steps.whatsappStatus === "CONFIRMED",
           ),
         );
-        assert.equal(contactReadCount, reads);
+        assert.equal(contactReadCount, reads + 3);
         const feed = writes()
           .slice(before)
           .filter((c) => c.edge.endsWith("/feed"));
@@ -1141,8 +1145,8 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         assert(
           feed.every(
             (c) =>
-              JSON.parse(String(c.body.call_to_action)).value
-                .app_destination === "WHATSAPP",
+              JSON.parse(String(c.body.call_to_action)).value.link ===
+              `https://wa.me/${pagePhones[c.edge.split("/")[0]]}`,
           ),
         );
         multiPages = false;
@@ -1150,7 +1154,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       },
     );
     await t.test(
-      "Single image and gallery both request native Page CTA without a phone lookup",
+      "Single image and gallery resolve the same-Page linked number for the native CTA",
       async () => {
         for (const mode of ["INDIVIDUAL", "CAROUSEL"] as const) {
           await db.rateLimit.deleteMany({
@@ -1177,13 +1181,61 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           assert.equal(p.status, "PUBLISHED");
           assert.equal(feed.length, 1);
           assert.equal(feed[0].body.cta_type, "WHATSAPP_MESSAGE");
-          assert.equal(feed[0].body.cta_link, undefined);
+          assert.equal(
+            feed[0].body.cta_link,
+            `https://wa.me/${linkedWhatsapp}`,
+          );
           assert.equal(
             JSON.parse(String(feed[0].body.attached_media)).length,
             mode === "CAROUSEL" ? 2 : 1,
           );
-          assert.equal(contactReadCount, reads);
+          assert.equal(contactReadCount, reads + 1);
         }
+      },
+    );
+    await t.test(
+      "Existing publication WhatsApp can be checked with remote reads only and scoped ownership",
+      async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        await clearPacing();
+        const b = await preparePublications(
+          owner,
+          input({ nativeWhatsapp: true }),
+        );
+        const p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED");
+        const before = writes().length;
+        contactResult = "missing";
+        await clearPacing();
+        const missing = await checkPublicationWhatsapp(owner, p.id);
+        assert.equal(missing.whatsappStatus, "UNCONFIRMED");
+        assert.equal(missing.diagnostic.result, "NO_ACTION");
+        assert(missing.permalink?.includes("/posts/"));
+        assert.equal(writes().length, before);
+        await assert.rejects(
+          () => checkPublicationWhatsapp(editor, p.id),
+          /no encontrada/,
+        );
+        contactResult = "readDenied";
+        await clearPacing();
+        const denied = await checkPublicationWhatsapp(owner, p.id);
+        assert.equal(denied.diagnostic.graphCode, 10);
+        assert.equal(denied.diagnostic.result, "READ_REFUSED");
+        contactResult = "confirmed";
+        await clearPacing();
+        const found = await checkPublicationWhatsapp(owner, p.id);
+        assert.equal(found.whatsappStatus, "CONFIRMED");
+        assert.equal(writes().length, before);
+        await db.$executeRaw`UPDATE "SocialPublication" SET permalink='https://www.facebook.com/photo/?fbid=1564335565809048' WHERE id=${p.id}`;
+        const history = (await listPublications(owner, category.id)).find(
+          (row) => row.id === p.id,
+        );
+        assert(history.permalink.includes("/posts/"));
+        assert(
+          history.whatsappDiagnostic.scopes.includes("pages_manage_posts"),
+        );
       },
     );
     await t.test(

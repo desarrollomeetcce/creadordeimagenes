@@ -1,3 +1,4 @@
+import { checkPublicationWhatsapp } from "./check-whatsapp";
 import {
   publicationPageFolders,
   savePublicationPageFolder,
@@ -44,6 +45,14 @@ export async function socialPublishingRoutes(
           parts[3],
           await body(),
         ),
+      );
+    if (
+      parts.length === 3 &&
+      parts[2] === "check-whatsapp" &&
+      req.method === "POST"
+    )
+      return send(
+        await checkPublicationWhatsapp(actor, z.uuid().parse(parts[1])),
       );
     if (parts.length === 2 && parts[1] === "context" && req.method === "GET")
       return send(await publicationContext(actor));
