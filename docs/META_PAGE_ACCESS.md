@@ -19,7 +19,7 @@ En Meta Developers → Casos de uso → Crear y administrar anuncios → Permiso
 ## Token manual
 
 - Token de usuario: en el Explorador de la API Graph elige tu app, genera un token de usuario con los permisos necesarios y acepta acceso a las páginas. Actualízalo en la conexión de la plataforma y verifica. Sus permisos y caducidad se revisan en Access Token Debugger de Meta.
-- Token de usuario del sistema: en Configuración del negocio → Usuarios → Usuarios del sistema asigna tanto la cuenta publicitaria como la página con las tareas necesarias. Genera el token para tu app y actualízalo en la plataforma. El selector consulta también las páginas asignadas (`me/assigned_pages`) cuando los directorios normales vienen vacíos.
+- Token de usuario del sistema: en Configuración del negocio → Usuarios → Usuarios del sistema asigna tanto la cuenta publicitaria como la página con las tareas necesarias. Genera el token para tu app y actualízalo en la plataforma. El selector reúne las páginas asignadas (`me/assigned_pages`), las de usuario (`me/accounts`) y las asociadas a la cuenta publicitaria (`promote_pages`); una fuente no vacía no sustituye las otras.
 - No sustituyas la conexión general de anuncios por un token de página. Los tokens de página para publicaciones se gestionan por separado en el servidor cuando esa funcionalidad esté implementada. No pegues tokens ni secretos en chats o capturas.
 
 ## Permisos por función
@@ -40,3 +40,9 @@ En Meta Developers → Casos de uso → Crear y administrar anuncios → Permiso
 Programar publicaciones no tiene un permiso separado y aún requiere implementar esa funcionalidad. Un anuncio que abre WhatsApp no implica usar WhatsApp Cloud API. No se solicitan automáticamente permisos de funcionalidades futuras: la revisión/acceso avanzado y los activos autorizados se preparan según las operaciones implementadas. Los requisitos pueden cambiar con las versiones de Meta.
 
 Referencias: https://developers.facebook.com/docs/permissions/ ; https://developers.facebook.com/docs/pages-api/posts/ ; SDK oficial SystemUser.assigned_pages: https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/systemuser.py
+
+## Listado incompleto en Proyectos → Campañas
+
+El lector de campañas es independiente del de publicaciones orgánicas. La propuesta de catálogo completo elimina el corte de4 tandas y combina las3 fuentes anteriores dentro de la misma conexión, sin seguir URLs remotas de paginación. IDs duplicados se muestran una sola vez. Los límites de seguridad o respuestas incompletas se identifican como lista parcial; nunca equivalen a haber recuperado todas las páginas de Meta.
+
+Después de integrar, validar y desplegar esta corrección, pulsa una vez Actualizar páginas de Facebook (↻ junto al selector) para renovar el directorio antiguo guardado hasta24h. Esto no cambia tokens ni obliga a reconectar. Si sigue faltando una página, comprobar su acceso para la misma cuenta/credencial y App ID. Una aplicación nueva no se debe crear como paso automático de recuperación. Propuesta pendiente de pruebas; no se afirma despliegue o confirmación de páginas reales.
