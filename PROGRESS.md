@@ -1,3 +1,9 @@
+## Catálogo completo de páginas para campañas · propuesta en revisión
+
+Se localizó un lector distinto al de publicaciones orgánicas: discoverCampaignPages detenía cada directorio en4 tandas y consultaba me/accounts/me/assigned_pages únicamente si promote_pages estaba vacío. La propuesta reúne las tres fuentes accesibles de la conexión seleccionada, recorre cursores, deduplica y completa metadatos sin reemplazar los principales. Presupuesto50 lecturas compartido y partial explícito si hay cortes/ciclos/transporte incompleto; AUTH/cuota conservan interrupción. No cambia tokens, aplicación, permisos ni objetos publicitarios. La caché24h existente requiere Actualizar páginas una vez tras desplegar para sustituir listas antiguas.
+
+Se añadieron8 pruebas sintéticas para unión con fuente primaria no vacía,500 páginas en5 tandas, credencial de sistema, duplicados/metadatos, errores opcionales, cursores repetidos, presupuesto y parada ante AUTH/cuota. Se incluyeron en npm test y se preparó GitHub Actions para ejecutar pruebas, tipos y build. Resultado pendiente: el entorno de ejecución del chat no está disponible. No se afirma corrección desplegada, QA aprobada ni verificación de páginas productivas.
+
 ## 14/12/2026 · Subida sin inventario y publicación más sencilla
 
 Se reprodujo y corrigió la subida invisible al quitar el último tema temporal y volver a cargar imágenes con su mismo nombre: el servidor reutilizaba su ID, pero el navegador lo conservaba entre los ocultos. La subida ahora restaura ese tema antes de recargar, comprueba destino vigente, reinicia paginación y muestra preparación/progreso incluso sin tema activo. Validación de archivos antes de crear metadatos; conserva selección, archivos originales, permisos y24h.
