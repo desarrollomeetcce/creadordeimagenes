@@ -14,22 +14,22 @@ export async function linkedPageWhatsapp(
 ) {
   let value: any;
   try {
-    value = await g.call(
-      "GET",
-      String(page.id),
-      { fields: "id,whatsapp_number,has_whatsapp_number" },
-      page.access_token,
-    );
+    value = await g.call("GET", String(page.id), {
+      fields: "id,whatsapp_number",
+    });
   } catch (e) {
     if (
       e instanceof SocialGraphFailure &&
       [10, 100, 200].includes(e.graphCode ?? -1)
     )
-      throw new AppError(
-        e.graphCode === 100
-          ? "Meta no expuso el número de WhatsApp de esta página para esta versión o autorización · código 100. Comprueba el vínculo en Facebook; la aplicación todavía no puede verificarlo."
-          : `Meta rechazó comprobar el WhatsApp de esta página · código ${e.graphCode}. Revisa el acceso a la página y la autorización de esta aplicación; no se ha publicado nada.`,
-        409,
+      throw Object.assign(
+        new AppError(
+          e.graphCode === 100
+            ? "Meta no expuso el número de WhatsApp de esta página para esta versión o autorización · código 100. Comprueba el vínculo en Facebook; la aplicación todavía no puede verificarlo."
+            : `Meta rechazó comprobar el WhatsApp de esta página · código ${e.graphCode}. Revisa el acceso a la página y la autorización de esta aplicación; no se ha publicado nada.`,
+          409,
+        ),
+        { graphCode: e.graphCode },
       );
     throw e;
   }
@@ -40,11 +40,29 @@ export async function linkedPageWhatsapp(
   );
   const number = normalizeWhatsapp(value?.whatsapp_number);
   demand(
-    value?.has_whatsapp_number !== false && number,
+    number,
     "Meta no devolvió el número de WhatsApp de esta página. Esto no confirma que esté desvinculado y no impide solicitar el botón al publicar.",
     409,
   );
   return number;
+}
+/** Optional metadata cannot grant publishing rights and never substitutes an advertising token. */
+export async function resolveLinkedWhatsapp(
+  g: Awaited<ReturnType<typeof socialGraph>>,
+  page: { id: unknown; access_token?: string },
+) {
+  try {
+    return await linkedPageWhatsapp(g, page);
+  } catch (e) {
+    if (e instanceof AppError && e.status === 409) return null;
+    if (
+      e instanceof SocialGraphFailure &&
+      e.graphCode === null &&
+      (e.httpStatus === null || e.httpStatus >= 500)
+    )
+      return null;
+    throw e;
+  }
 }
 export async function publishingWhatsapp(
   actor: Actor,
@@ -168,4 +186,60 @@ export function whatsappActionConfirmed(
   } catch {
     return false;
   }
+}
+
+export function whatsappDiagnostic(action: unknown, expected: string | true) {
+  const value =
+    action && typeof action === "object"
+      ? (action as {
+          type?: unknown;
+          value?: {
+            app_destination?: unknown;
+            whatsapp_number?: unknown;
+            link?: unknown;
+          };
+        })
+      : null;
+  const observedType =
+    typeof value?.type === "string" && /^[A-Z_]{1,80}$/.test(value.type)
+      ? value.type
+      : null;
+  const destination =
+    typeof value?.value?.app_destination === "string" &&
+    /^[A-Z_]{1,80}$/.test(value.value.app_destination)
+      ? value.value.app_destination
+      : null;
+  let number = normalizeWhatsapp(value?.value?.whatsapp_number);
+  if (!number && typeof value?.value?.link === "string") {
+    try {
+      const u = new URL(value.value.link);
+      if (u.protocol === "https:" && !u.username && !u.password && !u.port) {
+        const v =
+          u.hostname === "wa.me"
+            ? u.pathname.slice(1)
+            : [
+                  "api.whatsapp.com",
+                  "web.whatsapp.com",
+                  "www.whatsapp.com",
+                  "whatsapp.com",
+                ].includes(u.hostname) && u.pathname === "/send"
+              ? u.searchParams.get("phone")
+              : null;
+        number = normalizeWhatsapp(v);
+      }
+    } catch {}
+  }
+  return {
+    checkedAt: new Date().toISOString(),
+    result: whatsappActionConfirmed(action, expected)
+      ? "CONFIRMED"
+      : !value
+        ? "NO_ACTION"
+        : observedType !== "WHATSAPP_MESSAGE"
+          ? "DIFFERENT_ACTION"
+          : "DESTINATION_NOT_CONFIRMED",
+    observedType,
+    destination,
+    number,
+  };
 }

@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   linkedPageWhatsapp,
+  resolveLinkedWhatsapp,
+  whatsappDiagnostic,
   normalizeWhatsapp,
   whatsappFeedAction,
   whatsappFeedFields,
@@ -131,11 +133,7 @@ test("Page WhatsApp verification requires page identity and explicit contact met
     ),
     number,
   );
-  for (const value of [
-    { id: "999", whatsapp_number: number },
-    { id: "123" },
-    { id: "123", whatsapp_number: number, has_whatsapp_number: false },
-  ])
+  for (const value of [{ id: "999", whatsapp_number: number }, { id: "123" }])
     await assert.rejects(() => linkedPageWhatsapp(graph(value), page), /Meta/);
 });
 test("WhatsApp diagnosis distinguishes permission refusal, unsupported metadata and real quota wait", async () => {
@@ -229,4 +227,77 @@ test("Native Page feed includes the documented scalar CTA fields for single imag
   const explicit = whatsappFeedFields(number);
   assert.equal(explicit.cta_link, `https://wa.me/${number}`);
   assert.throws(() => whatsappFeedFields("not-a-phone"));
+});
+
+test("Linked phone uses minimal Page fields with the organic user credential, not a Page flag", async () => {
+  const calls: any[] = [];
+  const g = {
+    call: async (...args: any[]) => {
+      calls.push(args);
+      return {
+        id: "123",
+        whatsapp_number: "+" + number,
+        has_whatsapp_number: false,
+      };
+    },
+  } as any;
+  assert.equal(
+    await linkedPageWhatsapp(g, {
+      id: "123",
+      access_token: "do-not-use-page-token",
+    }),
+    number,
+  );
+  assert.deepEqual(calls, [["GET", "123", { fields: "id,whatsapp_number" }]]);
+  assert.equal(
+    await resolveLinkedWhatsapp({ call: async () => ({ id: "123" }) } as any, {
+      id: "123",
+    }),
+    null,
+  );
+  const quota = new MetaQuotaWait(new Date(Date.now() + 60000));
+  await assert.rejects(
+    () =>
+      resolveLinkedWhatsapp(
+        {
+          call: async () => {
+            throw quota;
+          },
+        } as any,
+        { id: "123" },
+      ),
+    (e) => e === quota,
+  );
+  const authError = new SocialGraphFailure("Meta rechazó", false, 190, 400);
+  await assert.rejects(
+    () =>
+      resolveLinkedWhatsapp(
+        {
+          call: async () => {
+            throw authError;
+          },
+        } as any,
+        { id: "123" },
+      ),
+    (e) => e === authError,
+  );
+});
+test("Button diagnostics expose safe result/type/destination without raw provider data", () => {
+  assert.equal(whatsappDiagnostic(null, true).result, "NO_ACTION");
+  const d = whatsappDiagnostic(
+    {
+      type: "MESSAGE_PAGE",
+      value: { link: `https://wa.me/${number}?access_token=secret` },
+      access_token: "secret",
+    },
+    true,
+  );
+  assert.equal(d.result, "DIFFERENT_ACTION");
+  assert.equal(d.observedType, "MESSAGE_PAGE");
+  assert.equal(d.number, number);
+  assert(!JSON.stringify(d).includes("secret"));
+  assert.equal(
+    whatsappDiagnostic(whatsappFeedAction(number), number).result,
+    "CONFIRMED",
+  );
 });
