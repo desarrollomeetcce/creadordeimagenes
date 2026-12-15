@@ -53,7 +53,11 @@ export async function checkPublicationWhatsapp(actor: Actor, id: string) {
       { fields: "call_to_action" },
       page.access_token,
     );
-    diagnostic = whatsappDiagnostic(value.call_to_action, expected);
+    diagnostic = whatsappDiagnostic(
+      value.call_to_action,
+      expected,
+      p.config.nativeWhatsapp === true,
+    );
   } catch (e) {
     if (
       !(e instanceof SocialGraphFailure) ||

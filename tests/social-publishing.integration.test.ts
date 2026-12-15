@@ -168,8 +168,12 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
     [];
   let linkedWhatsapp = "51987654321",
     contactResult:
-      "confirmed" | "missing" | "rejected" | "unknown" | "readDenied" =
-      "confirmed",
+      | "confirmed"
+      | "emptyLink"
+      | "missing"
+      | "rejected"
+      | "unknown"
+      | "readDenied" = "confirmed",
     contactReadCount = 0,
     multiPages = false,
     numberReadDenied = false;
@@ -287,16 +291,18 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           { status: 403 },
         );
       return Response.json(
-        contactResult === "confirmed"
+        contactResult === "confirmed" || contactResult === "emptyLink"
           ? {
               call_to_action: {
                 type: "WHATSAPP_MESSAGE",
                 value:
-                  remotePage.has(edge) || linkedWhatsapp
-                    ? {
-                        link: `https://wa.me/${remotePage.has(edge) ? pagePhones[remotePage.get(edge)!] : linkedWhatsapp}`,
-                      }
-                    : { app_destination: "WHATSAPP" },
+                  contactResult === "emptyLink"
+                    ? { link: "" }
+                    : remotePage.has(edge) || linkedWhatsapp
+                      ? {
+                          link: `https://wa.me/${remotePage.has(edge) ? pagePhones[remotePage.get(edge)!] : linkedWhatsapp}`,
+                        }
+                      : { app_destination: "WHATSAPP" },
               },
             }
           : {},
@@ -861,6 +867,38 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           1,
           "Only explicit diagnostic reads phone metadata",
         );
+      },
+    );
+    await t.test(
+      "Observed empty-link WhatsApp confirms Page-default posts without republishing, not explicit phones",
+      async () => {
+        contactResult = "emptyLink";
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        await clearPacing();
+        const b = await preparePublications(
+          owner,
+          input({ nativeWhatsapp: true }),
+        );
+        const p = await work(b.id);
+        assert.equal(p.status, "PUBLISHED");
+        assert.equal(p.steps.whatsappDiagnostic.result, "CONFIRMED");
+        assert.equal(p.steps.whatsappDiagnostic.number, null);
+        const before = writes().length;
+        await clearPacing();
+        const check = await checkPublicationWhatsapp(owner, p.id);
+        assert.equal(check.whatsappStatus, "CONFIRMED");
+        assert.equal(writes().length, before);
+        await clearPacing();
+        const explicit = await preparePublications(
+          owner,
+          input({ nativeWhatsapp: linkedWhatsapp }),
+        );
+        const strict = await work(explicit.id);
+        assert.equal(strict.status, "PUBLISHED_WARNING");
+        assert.equal(strict.steps.whatsappStatus, "UNCONFIRMED");
+        contactResult = "confirmed";
       },
     );
     await t.test(

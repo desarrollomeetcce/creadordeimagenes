@@ -414,3 +414,29 @@ test("Action reads reject ambiguity/truncation and preserve auth/quota without a
     "READ_REFUSED",
   );
 });
+
+test("real Page-default WhatsApp readback may expose an empty link without a phone", () => {
+  const action = { type: "WHATSAPP_MESSAGE", value: { link: "" } };
+  assert.equal(whatsappActionConfirmed(action, true), true);
+  assert.equal(whatsappActionConfirmed(action, number, true), true);
+  assert.equal(whatsappActionConfirmed(action, number), false);
+  assert.equal(whatsappDiagnostic(action, number, true).result, "CONFIRMED");
+  assert.equal(
+    whatsappDiagnostic(action, number).result,
+    "DESTINATION_NOT_CONFIRMED",
+  );
+  for (const bad of [
+    null,
+    { type: "MESSAGE_PAGE", value: { link: "" } },
+    { type: "WHATSAPP_MESSAGE", value: { link: " " } },
+    {
+      type: "WHATSAPP_MESSAGE",
+      value: { link: "", app_destination: "MESSENGER" },
+    },
+    {
+      type: "WHATSAPP_MESSAGE",
+      value: { link: "", whatsapp_number: "invalid" },
+    },
+  ])
+    assert.equal(whatsappActionConfirmed(bad, number, true), false);
+});

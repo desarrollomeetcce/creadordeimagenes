@@ -133,6 +133,7 @@ export function whatsappFeedFields(number: string | true) {
 export function whatsappActionConfirmed(
   action: unknown,
   number: string | true,
+  pageDefault = number === true,
 ): boolean {
   if (!action || typeof action !== "object") return false;
   const a = action as {
@@ -144,6 +145,16 @@ export function whatsappActionConfirmed(
     };
   };
   if (a.type !== "WHATSAPP_MESSAGE") return false;
+  // Observed on a real Page post: native WhatsApp can return an empty link.
+  // This confirms the Page-default button, never an explicitly selected phone.
+  if (
+    pageDefault &&
+    a.value?.link === "" &&
+    a.value.whatsapp_number === undefined &&
+    (a.value.app_destination === undefined ||
+      a.value.app_destination === "WHATSAPP")
+  )
+    return true;
   if (number === true) {
     // No phone was selected: confirm the native action, not an invented phone match.
     if (
@@ -216,7 +227,11 @@ export function whatsappActionConfirmed(
   }
 }
 
-export function whatsappDiagnostic(action: unknown, expected: string | true) {
+export function whatsappDiagnostic(
+  action: unknown,
+  expected: string | true,
+  pageDefault = expected === true,
+) {
   const value =
     action && typeof action === "object"
       ? (action as {
@@ -259,7 +274,7 @@ export function whatsappDiagnostic(action: unknown, expected: string | true) {
   }
   return {
     checkedAt: new Date().toISOString(),
-    result: whatsappActionConfirmed(action, expected)
+    result: whatsappActionConfirmed(action, expected, pageDefault)
       ? "CONFIRMED"
       : !value
         ? "NO_ACTION"

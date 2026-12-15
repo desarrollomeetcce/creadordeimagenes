@@ -300,8 +300,15 @@ export async function runSocialPublications() {
           p.steps.whatsappDiagnostic = whatsappDiagnostic(
             contact.call_to_action,
             expected,
+            nativeNumber === true,
           );
-          if (whatsappActionConfirmed(contact.call_to_action, expected))
+          if (
+            whatsappActionConfirmed(
+              contact.call_to_action,
+              expected,
+              nativeNumber === true,
+            )
+          )
             p.steps.whatsappStatus = "CONFIRMED";
         } catch (e) {
           if (
