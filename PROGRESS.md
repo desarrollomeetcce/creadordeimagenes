@@ -1,3 +1,11 @@
+## Publicaciones · pausa de Meta con reintento de lectura controlado
+
+El error genérico descartaba la fecha/reason de MetaQuotaWait, coloreaba una espera como error rojo y al reabrir podía intentar de nuevo el catálogo. Las rutas orgánicas devuelven ahora429 estructurado y Retry-After sin diagnóstico crudo. El cliente conserva pausa acotada por actor/autorización/revisión, diferencia cola de cuota, muestra hora de reintento y mantiene recursos/texto/página/Instagram. Pausa recordada incluso al reabrir; solo un GET de catálogo al vencer, sin reejecutar escrituras. Cerrar/cambiar aplicación/TikTok cancela timers y documentos ocultos no consultan. Listas ya cargadas siguen disponibles mientras falla una actualización; IDs no verificados no se presentan como página disponible.
+
+Lecturas simultáneas de destinos comparten en servidor la misma promesa por actor/auth/revisiones, con comprobación de permisos en cada entrada y proyección pública. No hay caché servidor de credenciales/directorios ni cambios de token, cuotas reales, anuncios o programaciones históricas.
+
+20 pruebas dirigidas y431 generales, tipos/build y Chromium sintético con pausas, reapertura, conservación de selección, móvil/escritorio y POST explícito rechazado sin repetición automática. Detalles en TESTING.md. No se prueba publicación/Meta real ni se confirma despliegue VPS.
+
 ## Meta · coherencia de cuotas y menos consultas de páginas
 
 La tarjeta de conexión deducía un límite vigente a partir de avisos persistidos y esperas de cuentas anteriores, incluso tras comprobar la credencial. Ahora conexiones, progreso y Rendimiento leen la misma pausa real de MetaApiQuota por ámbito compartido. La lectura es agrupada y sin Graph; fechas vencidas ya no indican límite activo, las esperas pacing siguen independientes y los datos pendientes no se declaran actualizados. Comprobar acceso devuelve también una pausa concurrente y distingue credencial válida de disponibilidad/actualización de métricas. No borra pausas reales, horarios/cursos/históricos ni cambia tokens o permisos. Las credenciales privadas no salen en las respuestas; un token manual histórico indescifrable mantiene lectura de informes y estado de cuota desconocido.

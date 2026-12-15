@@ -8,6 +8,13 @@ import {
   readPublicationPages,
   rememberPublicationPages,
 } from "../../lib/creative-studio/publication-page-cache";
+import {
+  publicationPageWait,
+  publicationWaitFromContext,
+  readPublicationWait,
+  rememberPublicationWait,
+  type PublicationPageWait,
+} from "../../lib/creative-studio/publication-page-wait";
 export type PublicationDefaults = {
   pageId?: string;
   caption?: string;
@@ -30,7 +37,11 @@ async function request(
   const value = await r.json();
   if (!r.ok) {
     const e = new Error(value.error ?? "No se pudo completar la operación.");
-    Object.assign(e, { status: r.status });
+    const wait = publicationPageWait(value);
+    Object.assign(e, {
+      status: r.status,
+      ...(wait ? { code: "META_PUBLICATION_WAIT", ...wait } : {}),
+    });
     throw e;
   }
   return value;
@@ -70,7 +81,11 @@ export function StudioSocialPublishing({
   const userId = useContext(CurrentUserId);
   const dialog = useRef<HTMLDialogElement>(null),
     lock = useRef(false),
-    requestId = useRef(crypto.randomUUID());
+    requestId = useRef(crypto.randomUUID()),
+    forcePages = useRef(false),
+    pageWaitRef = useRef<
+      (PublicationPageWait & { authorizationId: string }) | null
+    >(null);
   const [tab, setTab] = useState("meta"),
     [context, setContext] = useState<any>(null),
     [history, setHistory] = useState<any[]>([]),
@@ -90,6 +105,10 @@ export function StudioSocialPublishing({
     [notice, setNotice] = useState(""),
     [review, setReview] = useState(false),
     [uncertain, setUncertain] = useState(false);
+  const [pageWait, setPageWait] = useState<
+    (PublicationPageWait & { authorizationId: string }) | null
+  >(null);
+  const [pageRetry, setPageRetry] = useState(0);
   const [resources, setResources] = useState(() =>
     items.flatMap((item) =>
       item.variationIds.map((id, i) => ({
@@ -107,6 +126,9 @@ export function StudioSocialPublishing({
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const page = targets?.pages?.find((p: any) => p.id === pageId),
     auth = context?.authorizations?.find((a: any) => a.id === authorization);
+  const pageBlocked =
+    pageWait?.authorizationId === authorization &&
+    Date.parse(pageWait.retryAt) > Date.now();
   const count = mode === "CAROUSEL" ? 1 : resources.length;
   const captionLength = caption.length;
   const checkedId = checkPageId.trim();
@@ -116,6 +138,13 @@ export function StudioSocialPublishing({
   );
   function restorePages(a: any, preferred = "") {
     const cached = readPublicationPages(pageStorage(), userId, a);
+    forcePages.current = false;
+    const savedWait = readPublicationWait(pageStorage(), userId, a);
+    const hold = publicationWaitFromContext(savedWait, a?.quotaBlockedUntil);
+    forcePages.current = !!hold && !!savedWait;
+    rememberPublicationWait(pageStorage(), userId, a, hold);
+    pageWaitRef.current = hold ? { ...hold, authorizationId: a.id } : null;
+    setPageWait(pageWaitRef.current);
     setTargets(cached?.targets ?? null);
     setPageId(
       cached?.targets.pages.some((p) => p.id === preferred)
@@ -160,15 +189,64 @@ export function StudioSocialPublishing({
       });
     return () => abort.abort();
   }, [categoryId, userId]);
+  function pausePages(error: unknown, authorizationValue = auth) {
+    const wait = publicationPageWait(error);
+    if (!wait || !authorizationValue?.valid) return false;
+    const value = { ...wait, authorizationId: authorizationValue.id };
+    pageWaitRef.current = value;
+    setPageWait(value);
+    rememberPublicationWait(pageStorage(), userId, authorizationValue, wait);
+    forcePages.current = true;
+    setPageRetry((n) => n + 1);
+    return true;
+  }
   useEffect(() => {
-    if (!auth?.valid || readPublicationPages(pageStorage(), userId, auth)) {
+    if (tab !== "meta" || !auth?.valid) {
       setBusy(false);
       return;
     }
-    // User requested pages to appear automatically. Read once per authorized tab/revision,
-    // then use redacted metadata; typing, history and subsequent openings never reload Graph.
+    const memory = pageWaitRef.current;
+    const hold =
+      readPublicationWait(pageStorage(), userId, auth) ??
+      (memory &&
+      memory.authorizationId === auth.id &&
+      Date.parse(memory.retryAt) > Date.now()
+        ? memory
+        : null);
+    if (hold) {
+      const value = { ...hold, authorizationId: auth.id };
+      pageWaitRef.current = value;
+      setPageWait(value);
+      setBusy(false);
+      forcePages.current ||= !readPublicationPages(pageStorage(), userId, auth);
+      // Only catalog GETs resume. No schedule/cancel/retry mutation is replayed.
+      let timer: ReturnType<typeof setTimeout>;
+      const retry = () => {
+        if (lock.current || document.visibilityState !== "visible") {
+          timer = setTimeout(retry, 1000);
+          return;
+        }
+        setPageRetry((n) => n + 1);
+      };
+      timer = setTimeout(
+        retry,
+        Math.max(100, Date.parse(hold.retryAt) - Date.now() + 250),
+      );
+      return () => clearTimeout(timer);
+    }
+    pageWaitRef.current = null;
+    setPageWait(null);
+    if (
+      readPublicationPages(pageStorage(), userId, auth) &&
+      !forcePages.current
+    ) {
+      setBusy(false);
+      return;
+    }
+    forcePages.current = false;
     const abort = new AbortController();
     setBusy(true);
+    setError("");
     request(
       `social-publications/targets/${encodeURIComponent(auth.id)}`,
       "GET",
@@ -182,16 +260,21 @@ export function StudioSocialPublishing({
           ? pageId
           : "";
         setPageId(selected);
+        if (!selected) {
+          setInstagram(false);
+          setComments(false);
+        }
         rememberPublicationPages(pageStorage(), userId, auth, t, selected);
+        rememberPublicationWait(pageStorage(), userId, auth, null);
       })
       .catch((e) => {
-        if (!abort.signal.aborted) setError(e.message);
+        if (!abort.signal.aborted && !pausePages(e, auth)) setError(e.message);
       })
       .finally(() => {
         if (!abort.signal.aborted) setBusy(false);
       });
     return () => abort.abort();
-  }, [userId, authorization, auth?.revision, auth?.valid]);
+  }, [userId, authorization, auth?.revision, auth?.valid, pageRetry, tab]);
   async function action(fn: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -200,7 +283,8 @@ export function StudioSocialPublishing({
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo completar.");
+      if (!pausePages(e))
+        setError(e instanceof Error ? e.message : "No se pudo completar.");
     } finally {
       lock.current = false;
       setBusy(false);
@@ -213,18 +297,11 @@ export function StudioSocialPublishing({
     setReview(false);
     if (!uncertain) requestId.current = crypto.randomUUID();
   }
-  async function loadPages() {
-    await action(async () => {
-      const t = await request(
-        `social-publications/targets/${encodeURIComponent(authorization)}`,
-      );
-      setTargets(t);
-      const selected = t.pages.some((p: any) => p.id === pageId) ? pageId : "";
-      setPageId(selected);
-      rememberPublicationPages(pageStorage(), userId, auth, t, selected);
-      setInstagram(false);
-      setComments(false);
-    });
+  function loadPages() {
+    if (lock.current || busy || pageBlocked) return;
+    forcePages.current = true;
+    setError("");
+    setPageRetry((n) => n + 1);
   }
   async function schedule() {
     await action(async () => {
@@ -361,6 +438,21 @@ export function StudioSocialPublishing({
             {error}
           </p>
         )}
+        {pageBlocked && (
+          <p role="status" className="social-wait">
+            <strong>
+              {pageWait?.reason === "pacing"
+                ? "Consultas en cola."
+                : "Consultas de Meta en pausa."}
+            </strong>{" "}
+            Reintento previsto:{" "}
+            {new Date(pageWait!.retryAt).toLocaleString("es-PE", {
+              timeZone: "America/Lima",
+            })}{" "}
+            (Lima). Se conservan tus recursos y selección. No necesitas volver a
+            autorizar.
+          </p>
+        )}
         {notice && (
           <p role="status" className="social-notice">
             {notice}
@@ -473,14 +565,16 @@ export function StudioSocialPublishing({
                 </button>
                 <button
                   type="button"
-                  disabled={!auth?.valid}
+                  disabled={!auth?.valid || pageBlocked}
                   onClick={loadPages}
                 >
-                  {busy && !targets
-                    ? "Cargando páginas…"
-                    : targets
-                      ? "Actualizar páginas"
-                      : "Cargar páginas"}
+                  {pageBlocked
+                    ? "En espera de Meta"
+                    : busy && !targets
+                      ? "Cargando páginas…"
+                      : targets
+                        ? "Actualizar páginas"
+                        : "Cargar páginas"}
                 </button>
               </div>
               {context && !auth?.valid && (
@@ -549,14 +643,20 @@ export function StudioSocialPublishing({
                   Página
                   <SheetSearchSelect
                     label="Página para publicar"
-                    value={pageId}
+                    value={
+                      targets?.pages?.some((p: any) => p.id === pageId)
+                        ? pageId
+                        : ""
+                    }
                     disabled={!targets?.pages.length}
                     placeholder={
                       !auth?.valid
                         ? "Primero autoriza las publicaciones"
                         : targets
                           ? "Busca y selecciona una página"
-                          : "Pulsa Cargar páginas para elegir"
+                          : pageBlocked
+                            ? "Las páginas se cargarán al terminar la pausa"
+                            : "Pulsa Cargar páginas para elegir"
                     }
                     options={(targets?.pages ?? []).map((p: any) => ({
                       value: p.id,
@@ -829,6 +929,7 @@ export function StudioSocialPublishing({
                 className="social-primary"
                 disabled={
                   busy ||
+                  pageBlocked ||
                   !resources.length ||
                   resources.length > 30 ||
                   !page ||
