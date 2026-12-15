@@ -188,6 +188,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         : [],
     );
     calls.push({ method, edge, body });
+    if (edge === "me/assigned_pages") return Response.json({data:[]});
     if (edge === "me/accounts") {
       if (paged) {
         const start = Number(url.searchParams.get("after") ?? 0);
@@ -344,7 +345,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           const result = await publishingTargets(owner, auth.id);
           assert.equal(result.pages.length, 125);
           assert.equal(result.pages.at(-1)?.id, "10125");
-          assert.equal(calls.length - before, 5);
+          assert.equal(calls.length - before, 6);
           assert(!JSON.stringify(result).includes("synthetic-page-token"));
           await clearPacing();
           const g = await socialGraph(owner, auth.id),

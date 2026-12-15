@@ -84,7 +84,7 @@ test("a selected page outside cached choices is discarded and invalid authorizat
 test("diagnostics cache strips credentials, retains reasons, and invalidates old filtered catalogs", () => {
   const s = storage();
   s.setItem(
-    `studio-publication-pages:v2:owner:${auth.id}:${auth.revision}`,
+    `studio-publication-pages:v3:owner:${auth.id}:${auth.revision}`,
     JSON.stringify({ targets, pageId: "123" }),
   );
   assert.equal(readPublicationPages(s, "owner", auth), null);
@@ -119,7 +119,50 @@ test("diagnostics cache strips credentials, retains reasons, and invalidates old
   assert(!JSON.stringify(restored).includes("private-page-token"));
   assert(
     !s
-      .getItem(`studio-publication-pages:v3:owner:${auth.id}:${auth.revision}`)!
+      .getItem(`studio-publication-pages:v4:owner:${auth.id}:${auth.revision}`)!
       .includes("private-page-token"),
+  );
+});
+
+test("v4 cache retains only public source coverage and invalidates the former100-page snapshot", () => {
+  const s = storage();
+  s.setItem(
+    `studio-publication-pages:v3:owner:${auth.id}:${auth.revision}`,
+    JSON.stringify({ targets, pageId: "123" }),
+  );
+  assert.equal(readPublicationPages(s, "owner", auth), null);
+  rememberPublicationPages(
+    s,
+    "owner",
+    auth,
+    {
+      ...targets,
+      catalogueComplete: false,
+      sourceStatus: [
+        {
+          source: "accounts",
+          count: 153,
+          complete: true,
+          available: true,
+          access_token: "source-secret",
+        },
+        {
+          source: "assigned_pages",
+          count: 0,
+          complete: false,
+          available: false,
+        },
+      ],
+    } as any,
+    "123",
+  );
+  const cached = readPublicationPages(s, "owner", auth)!;
+  assert.equal(cached.targets.catalogueComplete, false);
+  assert.equal(cached.targets.sourceStatus?.[0].count, 153);
+  assert(!JSON.stringify(cached).includes("source-secret"));
+  assert(
+    !s
+      .getItem(`studio-publication-pages:v4:owner:${auth.id}:${auth.revision}`)!
+      .includes("source-secret"),
   );
 });

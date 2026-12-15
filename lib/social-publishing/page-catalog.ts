@@ -32,7 +32,10 @@ export async function readPublicationPageCatalog(
       r.data.some((p: any) => p && String(p.id) === selectedPageId)
     )
       return results;
-    if (!r.paging?.next) return results;
+    // Some Graph responses provide a cursor for a full batch but omit the next URL.
+    // Probe that cursor rather than silently truncating at100; never follow provider URLs.
+    if (!r.paging?.next && !(r.data.length === 100 && r.paging?.cursors?.after))
+      return results;
     after = r.paging?.cursors?.after;
     demand(
       typeof after === "string" &&

@@ -1,3 +1,11 @@
+## Publicaciones · fuentes completas y continuación sin next
+
+Anuncios reunía varias fuentes mientras el catálogo orgánico solo usaba me/accounts. Publicaciones ahora reúne también me/assigned_pages con su misma credencial orgánica, comprobando tareas de contenido/administración y token en un registro completo. Nunca usa credenciales ni caché de anuncios como autorización; no combina pruebas incompletas. La revalidación puntual se detiene al encontrar una prueba válida y filtra pages en asignadas según el SDK oficial.
+
+Se continúa un cursor válido en tanda100 aunque falte enlace next; una tanda100 sin cursor se informa no confirmada. Cursores independientes, IDs únicos y máximo50 lecturas globales; cuota/AUTH/transporte no se ignoran ni cambian token. Si la fuente opcional no es compatible/permitida, se conserva la lectura principal con aviso parcial. UI muestra páginas publicables, total único, descartadas y cobertura por fuente; caché v4 renueva una vez listas antiguas, manteniendo pausa/selección.
+
+Validación:431 generales,30 de Publicaciones, TypeScript/build locales y Chromium sintético para153 páginas, selección desde fuente asignada, caché/restauración, avisos parcial/permiso y móvil/escritorio. Fixture de integración adaptada a la fuente adicional, sin PostgreSQL en este turno. No se publicaron contenidos ni se verificó la autorización productiva de Colombia. Ver TESTING.md.
+
 ## Publicaciones · pausa de Meta con reintento de lectura controlado
 
 El error genérico descartaba la fecha/reason de MetaQuotaWait, coloreaba una espera como error rojo y al reabrir podía intentar de nuevo el catálogo. Las rutas orgánicas devuelven ahora429 estructurado y Retry-After sin diagnóstico crudo. El cliente conserva pausa acotada por actor/autorización/revisión, diferencia cola de cuota, muestra hora de reintento y mantiene recursos/texto/página/Instagram. Pausa recordada incluso al reabrir; solo un GET de catálogo al vencer, sin reejecutar escrituras. Cerrar/cambiar aplicación/TikTok cancela timers y documentos ocultos no consultan. Listas ya cargadas siguen disponibles mientras falla una actualización; IDs no verificados no se presentan como página disponible.

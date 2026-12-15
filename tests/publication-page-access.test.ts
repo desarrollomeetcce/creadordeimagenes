@@ -133,3 +133,32 @@ test("catalog budget and provider errors stay explicit; no partial success or cr
   );
   assert.equal(calls, 1);
 });
+
+test("a full100 batch with cursor but no next URL continues rather than truncating", async () => {
+  const cursors: unknown[] = [];
+  const result = await readPublicationPageCatalog(async (fields) => {
+    cursors.push(fields.after);
+    return fields.after
+      ? { data: Array.from({ length: 53 }, (_, i) => page(String(i + 101))) }
+      : {
+          data: Array.from({ length: 100 }, (_, i) => page(String(i + 1))),
+          paging: { cursors: { after: "cursor-without-next" } },
+        };
+  }, false);
+  assert.equal(result.length, 153);
+  assert.deepEqual(cursors, [undefined, "cursor-without-next"]);
+});
+test("an exactly-full final batch probes its cursor once and stops on an empty response", async () => {
+  let calls = 0;
+  const result = await readPublicationPageCatalog(async (fields) => {
+    calls++;
+    return fields.after
+      ? { data: [] }
+      : {
+          data: Array.from({ length: 100 }, (_, i) => page(String(i + 1))),
+          paging: { cursors: { after: "final" } },
+        };
+  }, false);
+  assert.equal(result.length, 100);
+  assert.equal(calls, 2);
+});

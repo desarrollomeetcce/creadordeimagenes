@@ -1,3 +1,11 @@
+## Publicaciones · catálogo de varias fuentes y páginas tras100
+
+- npm test:431/431; npm run test:social-publishing:30/30; typecheck/build locales correctos. Casos nuevos:153 registros con cursor sin next, sondeo vacío tras tanda exacta100, unión de administradas/asignadas y deduplicación, fuentes/cursos independientes, prueba completa de permiso+credencial sin fabricar derechos con fragmentos, error opcional explícito versus AUTH/cuota/transporte propagados, global50, parada por página válida y filtro pages puntual del SDK.
+- Caché v4 invalida v3 una sola vez y conserva únicamente cobertura pública sin tokens. UI diferencia total/publicables/descartadas y fuentes no disponibles, sin consultas al buscar.
+- Chromium sobre componente compilado y API sintética:153 opciones, página de fuente asignada buscable/elegible, selección/restauración con una lectura inicial, actualización parcial explícita y tarea de contenido no confirmada por ID, sin erroresJS/POST/proveedores. Vistas1440/390, capturas /tmp/publication-sources-{complete,mobile}.png y log /tmp/publication-sources-browser-final.log. El primer ensayo esperaba que una preferencia reemplazara el pageId explícito del anuncio; se corrigió el fixture para probar restauración sin default, preservando la prioridad de producción.
+- tests/social-publishing.integration.test.ts adaptada para me/assigned_pages vacío y6 lecturas en catálogo paginado125; no ejecutada contra PostgreSQL en este turno. Pruebas del lector y navegador usan datos sintéticos; no verifican permisos ni cuota productiva ni publicación real.
+- SDK oficial User.get_accounts/get_assigned_pages consultado en https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/user.py ; filtro pages de la fuente asignada preserva ID decimal como string, sin redondeo. Sin nuevos permisos OAuth, tokens, migraciones ni despliegue VPS confirmado.
+
 ## Publicaciones · esperas estructuradas de Meta
 
 - npm run test:social-publishing:20/20. Casos nuevos: cuota/pacing estructurados, fecha y Retry-After acotados1s–24h, sin diagnósticos/tokens, AppError local429/transporte/AUTH sin reintento Meta, espera malformada/vencida rechazada, aislamiento actor/auth/revisión, storage bloqueado, caché sin secretos y lectura simultánea compartida con liberación tras error.

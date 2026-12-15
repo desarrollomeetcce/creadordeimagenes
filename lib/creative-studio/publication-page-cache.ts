@@ -6,6 +6,13 @@ export type PublicationTargets = {
     instagramId: string | null;
     instagramName: string;
   }[];
+  catalogueComplete?: boolean;
+  sourceStatus?: {
+    source: "accounts" | "assigned_pages";
+    count: number;
+    complete: boolean;
+    available: boolean;
+  }[];
   applicationId?: string;
   inspectedPageCount?: number;
   unavailablePages?: {
@@ -18,7 +25,7 @@ export type PublicationTargets = {
 type Authorization = { id: string; revision: number; valid: boolean };
 type CacheStorage = Pick<Storage, "getItem" | "setItem">;
 const key = (actor: string, a: Authorization) =>
-  `studio-publication-pages:v3:${actor}:${a.id}:${a.revision}`;
+  `studio-publication-pages:v4:${actor}:${a.id}:${a.revision}`;
 export function readPublicationPages(
   storage: CacheStorage,
   actor: string,
@@ -97,6 +104,28 @@ export function rememberPublicationPages(
 // Explicit projection: diagnostics must never expose page tokens or raw Graph responses.
 function publicDiagnostics(value: PublicationTargets) {
   return {
+    catalogueComplete:
+      typeof value.catalogueComplete === "boolean"
+        ? value.catalogueComplete
+        : undefined,
+    sourceStatus: Array.isArray(value.sourceStatus)
+      ? value.sourceStatus
+          .slice(0, 2)
+          .filter(
+            (s) =>
+              s &&
+              ["accounts", "assigned_pages"].includes(s.source) &&
+              Number.isInteger(s.count) &&
+              s.count >= 0 &&
+              s.count <= 5000,
+          )
+          .map((s) => ({
+            source: s.source,
+            count: s.count,
+            complete: s.complete === true,
+            available: s.available === true,
+          }))
+      : [],
     applicationId:
       typeof value.applicationId === "string" &&
       /^\d{1,40}$/.test(value.applicationId)

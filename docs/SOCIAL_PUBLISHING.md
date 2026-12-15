@@ -1,3 +1,11 @@
+## Catálogo completo de páginas de publicación
+
+La lectura orgánica reúne me/accounts y me/assigned_pages con la misma autorización guardada para Publicaciones. Anuncios tiene sus propias fuentes y credencial; una página visible allí no concede por sí misma permiso de contenido. Cada página publicable requiere una prueba completa de tarea de contenido/administración y credencial de página. Las pruebas incompletas de dos filas no se combinan para fabricar autorización.
+
+100 es el tamaño pedido por tanda. Si Meta devuelve una tanda completa y un cursor válido pero omite next, se continúa ese cursor. Una tanda100 sin cursor se muestra como cobertura no confirmada; no se declara completa. Máximo global50 lecturas, incluidos sondeos/fuentes; error explícito al agotar. AUTH/cuota/transporte/formato incompatible no se ocultan. Rechazo10/100/200 únicamente de asignadas conserva principal con aviso de fuente no disponible y catálogo parcial.
+
+La interfaz muestra páginas aptas para publicar, total único y descartadas; el diagnóstico incluye cantidad/cobertura por fuente. No promete el mismo número que Anuncios si Meta no confirma derechos de contenido. Caché v4 sustituye una vez la lista anterior, respetando pausas/selección y sin tokens. Preparación/worker siguen comprobando permiso actual; búsqueda no consulta Meta. Para destino puntual se detiene al encontrar prueba válida y usa el filtro pages de la API de asignadas.
+
 ## Cuota y cola compartida de consultas
 
 Una pausa de Meta se devuelve como429 con code META_PUBLICATION_WAIT, reason quota/pacing, retryAt UTC y Retry-After. No incluye respuestas crudas ni tokens. Publicaciones muestra estado neutro y hora de Lima, conserva selección y recursos, y respeta la fecha aunque se cierre y reabra la ventana. El usuario no necesita volver a autorizar por ese aviso.
