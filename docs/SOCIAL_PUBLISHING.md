@@ -1,3 +1,7 @@
+## Respuesta real con enlace vacío
+
+La consulta del usuario a un post que muestra el botón nativo devolvió `call_to_action: {type: "WHATSAPP_MESSAGE", value: {link: ""}}` con el token de la página. Esto prueba la lectura de un botón existente, no que el payload de creación actual lo produzca. La comprobación acepta esa representación solo si la intención original era usar el WhatsApp predeterminado de la página (`nativeWhatsapp:true`), también cuando el worker obtuvo un número como metadato auxiliar. No afirma qué teléfono está detrás del botón. Para un número explícito histórico, el enlace vacío no confirma coincidencia. Un tipo diferente, acción ausente o destino contradictorio siguen sin confirmar. Worker y comprobación de recibo propio aplican la misma regla, sin republicar ni editar. No se cambian parámetros de creación por inferir que una respuesta GET sea una petición POST válida.
+
 ## Contacto ya configurado en los botones de la página
 
 El usuario aportó otro resultado real V3/NO_ACTION con permisos concedidos. Sigue sin probarse la creación automática del botón nativo: no solicitar más permisos ni otra publicación de prueba por suposición. Esta lectura alternativa obtiene únicamente un contacto configurado; no confirma la acción de un post.
