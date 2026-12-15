@@ -11,7 +11,6 @@ import {
 export type PublicationDefaults = {
   pageId?: string;
   caption?: string;
-  whatsapp?: string;
 };
 async function request(
   path: string,
@@ -83,7 +82,7 @@ export function StudioSocialPublishing({
     [instagram, setInstagram] = useState(false),
     [mode, setMode] = useState("INDIVIDUAL"),
     [caption, setCaption] = useState(defaults.caption ?? ""),
-    [whatsapp, setWhatsapp] = useState(defaults.whatsapp ?? ""),
+    [checkPageId, setCheckPageId] = useState(""),
     [comments, setComments] = useState(false),
     [consent, setConsent] = useState(false),
     [busy, setBusy] = useState(false),
@@ -109,9 +108,12 @@ export function StudioSocialPublishing({
   const page = targets?.pages?.find((p: any) => p.id === pageId),
     auth = context?.authorizations?.find((a: any) => a.id === authorization);
   const count = mode === "CAROUSEL" ? 1 : resources.length;
-  const captionLength =
-    caption.length +
-    (whatsapp ? `\n\nWhatsApp: https://wa.me/${whatsapp}`.length : 0);
+  const captionLength = caption.length;
+  const checkedId = checkPageId.trim();
+  const checkedPage = targets?.pages?.find((p: any) => p.id === checkedId);
+  const excludedPage = targets?.unavailablePages?.find(
+    (p: any) => p.id === checkedId,
+  );
   function restorePages(a: any, preferred = "") {
     const cached = readPublicationPages(pageStorage(), userId, a);
     setTargets(cached?.targets ?? null);
@@ -230,14 +232,8 @@ export function StudioSocialPublishing({
         throw new Error("Selecciona como máximo 30 recursos por programación.");
       if (!resources.length || !page || (!facebook && !instagram))
         throw new Error("Selecciona recursos, página y al menos un destino.");
-      if (whatsapp && !/^\d{7,15}$/.test(whatsapp))
-        throw new Error(
-          "Escribe el número completo de WhatsApp con código de país (7–15 dígitos).",
-        );
       if (captionLength > 2200)
-        throw new Error(
-          "El texto con el enlace de WhatsApp supera 2200 caracteres.",
-        );
+        throw new Error("El texto supera 2200 caracteres.");
       if (!consent)
         throw new Error(
           "Confirma la programación y la conservación temporal de los recursos.",
@@ -282,7 +278,6 @@ export function StudioSocialPublishing({
         caption,
         times: selected,
         timezone,
-        whatsapp: whatsapp || undefined,
         disableInstagramComments: instagram && comments,
         consent: true,
       };
@@ -507,6 +502,48 @@ export function StudioSocialPublishing({
                   «Revisar autorización» y pulsa «Actualizar páginas».
                 </small>
               )}
+              {targets && (
+                <details>
+                  <summary>¿Falta una página? Verificar acceso</summary>
+                  <small>
+                    Aplicación:{" "}
+                    {
+                      context?.connections.find((c: any) => c.id === connection)
+                        ?.name
+                    }
+                    {targets.applicationId
+                      ? ` · ID ${targets.applicationId}`
+                      : ""}
+                    .
+                    {targets.inspectedPageCount != null
+                      ? ` Meta devolvió ${targets.inspectedPageCount} páginas en esta autorización.`
+                      : ""}{" "}
+                    El acceso para anuncios puede ser diferente del permiso para
+                    publicar.
+                  </small>
+                  <label>
+                    ID de la página que buscas
+                    <input
+                      inputMode="numeric"
+                      maxLength={40}
+                      placeholder="Pega el ID público de Facebook"
+                      value={checkPageId}
+                      onChange={(e) =>
+                        setCheckPageId(e.target.value.replace(/\D/g, ""))
+                      }
+                    />
+                  </label>
+                  {checkedId && (
+                    <p role="status">
+                      {checkedPage
+                        ? `${checkedPage.name}: disponible. Puedes buscarla por este ID en el selector.`
+                        : excludedPage
+                          ? `${excludedPage.name}: ${excludedPage.reason === "CONTENT_PERMISSION" ? "Meta no devolvió una tarea de creación de contenido o administración. Revisa tu acceso a la página y la autorización de esta aplicación." : "Meta no entregó la credencial de esta página. Revisa la autorización de publicaciones."}`
+                          : "Meta no devolvió este ID para la autorización de esta aplicación. Comprueba el acceso a la página en Facebook y su selección en Revisar autorización; después pulsa Actualizar páginas. Esto no significa que la página no exista."}
+                    </p>
+                  )}
+                </details>
+              )}
               <div className="social-row">
                 <label>
                   Página
@@ -656,27 +693,11 @@ export function StudioSocialPublishing({
                   onChange={(e) => setCaption(e.target.value)}
                 />
               </label>
+              <small>{captionLength}/2200 caracteres.</small>
               <small>
-                {captionLength}/2200 caracteres, incluido el enlace si añades
-                WhatsApp.
-              </small>
-              <label>
-                WhatsApp opcional · código de país y número
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  value={whatsapp}
-                  placeholder="51999999999"
-                  maxLength={15}
-                  onChange={(e) =>
-                    setWhatsapp(e.target.value.replace(/\D/g, ""))
-                  }
-                />
-              </label>
-              <small>
-                Se añade un enlace wa.me al texto, no el botón del anuncio. En
-                Instagram el enlace del texto no es clicable; configura el
-                contacto de WhatsApp en tu perfil.
+                El botón nativo de WhatsApp/Mensajes no se añade desde este
+                publicador. Para anuncios con interacción, utiliza Campañas con
+                el WhatsApp vinculado a la página.
               </small>
               <label className="social-check">
                 <input

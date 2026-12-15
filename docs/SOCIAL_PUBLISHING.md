@@ -1,3 +1,11 @@
+## Páginas que no aparecen
+
+El selector orgánico exige credencial de página y una tarea de contenido/administración: CREATE_CONTENT, MANAGE, PROFILE_PLUS_CREATE_CONTENT, PROFILE_PLUS_FULL_CONTROL o PROFILE_PLUS_MANAGE. Acceso para anuncios no equivale a publicación orgánica. Se recorren todos los cursores de me/accounts de la misma autorización; errores/ciclos/límite50 son explícitos. Nunca se utiliza la credencial de otra aplicación como sustituto.
+
+«¿Falta una página? Verificar acceso» permite pegar su ID público y consultar el catálogo ya cargado: disponible, sin tarea de contenido, sin credencial o no devuelta por Meta. Muestra la app y su ID. Si no fue devuelta, comprobar acceso a la página y selección en Revisar autorización; después Actualizar páginas. No asumir automáticamente que requiere otra app ni que la página no existe. El servidor revalida al preparar/ejecutar, independientemente del diagnóstico/caché. Caché v3 solo metadatos públicos por usuario/autorización/revisión, sin tokens, invalida la lista antigua una vez.
+
+Se retiró el campo manual WhatsApp del formulario orgánico: ese campo añadía un enlace al texto y no configuraba el botón nativo de interacción. El publicador no promete ese botón ni hereda números de anuncios; los anuncios con WhatsApp vinculado siguen en Campañas. La API histórica de enlace y las programaciones existentes conservan su comportamiento.
+
 # Publicaciones de Facebook e Instagram desde Proyectos
 
 Implementación 14/12/2026. Acceso: Proyectos → tercera columna Campañas → **Programar publicaciones**. Usa los recursos seleccionados en el centro para el diplomado actual o la selección de diplomados. El calendario orgánico es independiente de los anuncios pagados; crear una campaña nunca crea publicaciones orgánicas por sí solo.

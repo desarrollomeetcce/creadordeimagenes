@@ -1542,7 +1542,6 @@ export function StudioCampaign({
           onClick={() => onOpenPublications({
             pageId: form.pageId,
             caption: items.length === 1 ? campaignText(form.body, items[0], form) : "",
-            whatsapp: phoneNumber.replace(/\D/g, ""),
           })}
         >
           <span aria-hidden="true">▦</span>

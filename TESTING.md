@@ -1,3 +1,10 @@
+## Publicaciones · tareas PROFILE_PLUS y diagnóstico
+
+- npm test:418/418; npm run test:social-publishing:13/13. Nuevas regresiones: tareas antiguas/actuales, denegación de tareas publicitarias/mensajería/desconocidas y credenciales vacías, catálogo103 con descartadas/duplicados, parada por página elegida, ciclos/cursor inválido, máximo50 y propagación de error sin cambiar identidad; caché pública sin tokens, razones e invalidación v2→v3.
+- npm run typecheck correcto. Build de producción correcto; persiste advertencia preexistente import.meta de Transformers. Dependencias auxiliares de /tmp restauradas sin regenerar Prisma compartido.
+- Chromium real sobre componente compilado y API sintética: página disponible, permiso insuficiente, credencial ausente e ID no devuelto; una lectura de catálogo, ninguna al escribir y cero nuevas lecturas tras recargar; selección por ID, campo WhatsApp retirado, móvil390×844/escritorio1440×1000, sin erroresJS ni escrituras. Evidencia /tmp/publication-ui-test.log y /tmp/publication-diagnostics-{390,1440}.png. Esta prueba aislada no equivale a comprobar el servidor productivo ni permisos reales.
+- SDK oficial Page.Tasks contrastado en https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/page.py . No publicación Meta real, cambio de credenciales/asignaciones ni despliegue VPS verificado.
+
 ## Catálogo completo de páginas de campañas · GitHub Actions
 
 Verificado en https://github.com/desarrollomeetcce/creadordeimagenes/actions/runs/49446807058, commit de código caa81efe556e54a6d320982ac980f5852aedd492: npm ci/Prisma, npm test418/418 (0 fallos,0 omitidas), npm run typecheck y npm run build correctos. Node24 en Ubuntu; advertencia preexistente de Transformers/import.meta, sin fallo de compilación. Entorno del chat no disponible/seleccionado; verificación ejecutada mediante workflow de PR con contents:read, sin secretos, despliegue ni credenciales reales.

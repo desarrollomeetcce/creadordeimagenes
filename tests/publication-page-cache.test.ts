@@ -81,3 +81,45 @@ test("a selected page outside cached choices is discarded and invalid authorizat
   );
   assert.equal(empty.values.size, 0);
 });
+test("diagnostics cache strips credentials, retains reasons, and invalidates old filtered catalogs", () => {
+  const s = storage();
+  s.setItem(
+    `studio-publication-pages:v2:owner:${auth.id}:${auth.revision}`,
+    JSON.stringify({ targets, pageId: "123" }),
+  );
+  assert.equal(readPublicationPages(s, "owner", auth), null);
+  rememberPublicationPages(
+    s,
+    "owner",
+    auth,
+    {
+      ...targets,
+      applicationId: "789",
+      inspectedPageCount: 3,
+      unavailablePages: [
+        {
+          id: "901",
+          name: "Advertising only",
+          reason: "CONTENT_PERMISSION",
+          access_token: "private-page-token",
+        },
+        { id: "902", name: "Missing credential", reason: "PAGE_CREDENTIAL" },
+        { id: "bad-id", name: "Bad", reason: "CONTENT_PERMISSION" },
+      ] as any,
+    },
+    "123",
+  );
+  const restored = readPublicationPages(s, "owner", auth)!;
+  assert.equal(restored.targets.applicationId, "789");
+  assert.equal(restored.targets.inspectedPageCount, 3);
+  assert.deepEqual(restored.targets.unavailablePages, [
+    { id: "901", name: "Advertising only", reason: "CONTENT_PERMISSION" },
+    { id: "902", name: "Missing credential", reason: "PAGE_CREDENTIAL" },
+  ]);
+  assert(!JSON.stringify(restored).includes("private-page-token"));
+  assert(
+    !s
+      .getItem(`studio-publication-pages:v3:owner:${auth.id}:${auth.revision}`)!
+      .includes("private-page-token"),
+  );
+});
