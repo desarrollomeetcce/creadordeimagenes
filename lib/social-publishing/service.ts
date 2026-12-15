@@ -13,6 +13,7 @@ import {
   validateSchedule,
   publicationScheduleTimes,
   publicationCaptions,
+  publicationDestinations,
   type SocialAuthorization,
   type SocialMedia,
   type SocialPost,
@@ -92,7 +93,7 @@ export async function listPublications(actor: Actor, categoryId: string) {
   await resourceAccess(actor, "category", categoryId, "EDIT");
   return db.$queryRaw<
     any[]
-  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 100`;
+  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",b.config->'pageNames'->>p."pageId" AS "pageName",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 100`;
 }
 export async function publicationRequest(actor: Actor, requestId: string) {
   studioAccess(actor);
@@ -168,17 +169,29 @@ export async function preparePublications(actor: Actor, input: unknown) {
     return { id: reserved.id, status: reserved.status, reused: true };
   const paths: string[] = [];
   try {
-    const g = await socialGraph(actor, b.authorizationId),
-      pages = await g.pages(b.pageId),
-      page = pages.find((p) => String(p.id) === b.pageId);
-    demand(page, "Esta página no está autorizada para crear contenido.", 403);
-    if (b.platforms.includes("INSTAGRAM"))
+    const destinations = publicationDestinations(b),
+      g = await socialGraph(actor, b.authorizationId),
+      pages = await g.pages(destinations.length === 1 ? b.pageId : undefined);
+    const pageNames: Record<string, string> = {};
+    for (const destination of destinations) {
+      const page = pages.find((p) => String(p.id) === destination.pageId);
       demand(
-        String(page.instagram_business_account?.id) === b.instagramId &&
-          g.auth.scopes.includes("instagram_content_publish"),
-        "Instagram no está autorizado para esta página.",
+        page,
+        `Esta página no está autorizada para crear contenido: ${destination.pageId}.`,
         403,
       );
+      pageNames[destination.pageId] = String(
+        page.name ?? destination.pageId,
+      ).slice(0, 200);
+      if (b.platforms.includes("INSTAGRAM"))
+        demand(
+          String(page.instagram_business_account?.id) ===
+            destination.instagramId &&
+            g.auth.scopes.includes("instagram_content_publish"),
+          `Instagram no está autorizado para la página ${destination.pageId}.`,
+          403,
+        );
+    }
     if (b.disableInstagramComments)
       demand(
         g.auth.scopes.includes("instagram_manage_comments"),
@@ -280,12 +293,13 @@ export async function preparePublications(actor: Actor, input: unknown) {
             ? [media.map((m) => m.id)]
             : media.map((m) => [m.id]);
         for (let i = 0; i < groups.length; i++)
-          for (const platform of b.platforms) {
-            const id = randomUUID(),
-              time = new Date(times[i]);
-            await tx.$executeRaw`INSERT INTO "SocialPublication" (id,"batchId","actorId",platform,"pageId","instagramId",caption,"mediaIds","commentsDisabled","authorizationRevision","scheduledAt","nextAttemptAt") VALUES (${id},${batchId},${actor.id},${platform},${b.pageId},${b.instagramId ?? null},${captions[i]},${JSON.stringify(groups[i])}::jsonb,${platform === "INSTAGRAM" && b.disableInstagramComments},${g.auth.revision},${time},${time})`;
-          }
-        await tx.$executeRaw`UPDATE "SocialPublicationBatch" SET status='READY',"updatedAt"=NOW() WHERE id=${batchId} AND status='PREPARING'`;
+          for (const destination of destinations)
+            for (const platform of b.platforms) {
+              const id = randomUUID(),
+                time = new Date(times[i]);
+              await tx.$executeRaw`INSERT INTO "SocialPublication" (id,"batchId","actorId",platform,"pageId","instagramId",caption,"mediaIds","commentsDisabled","authorizationRevision","scheduledAt","nextAttemptAt") VALUES (${id},${batchId},${actor.id},${platform},${destination.pageId},${destination.instagramId ?? null},${captions[i]},${JSON.stringify(groups[i])}::jsonb,${platform === "INSTAGRAM" && b.disableInstagramComments},${g.auth.revision},${time},${time})`;
+            }
+        await tx.$executeRaw`UPDATE "SocialPublicationBatch" SET status='READY',config=${JSON.stringify({ ...b, pageNames })}::jsonb,"updatedAt"=NOW() WHERE id=${batchId} AND status='PREPARING'`;
         await recordActivity(tx, {
           data: {
             actorId: actor.id,
@@ -293,7 +307,8 @@ export async function preparePublications(actor: Actor, input: unknown) {
             resourceId: batchId,
             detail: {
               categoryId: b.categoryId,
-              count: groups.length * b.platforms.length,
+              count: groups.length * b.platforms.length * destinations.length,
+              pageIds: destinations.map((d) => d.pageId),
               platforms: b.platforms,
             },
           },
@@ -304,7 +319,10 @@ export async function preparePublications(actor: Actor, input: unknown) {
     return {
       id: batchId,
       status: "READY",
-      count: (b.mode === "CAROUSEL" ? 1 : media.length) * b.platforms.length,
+      count:
+        (b.mode === "CAROUSEL" ? 1 : media.length) *
+        b.platforms.length *
+        destinations.length,
     };
   } catch (e) {
     const failed =

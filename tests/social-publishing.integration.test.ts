@@ -1,3 +1,8 @@
+import {
+  publicationPageFolders,
+  savePublicationPageFolder,
+  deletePublicationPageFolder,
+} from "../lib/social-publishing/page-folders";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -165,7 +170,14 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       "confirmed" | "missing" | "rejected" | "unknown" | "readDenied" =
       "confirmed",
     contactReadCount = 0,
+    multiPages = false,
     numberReadDenied = false;
+  const pagePhones: Record<string, string> = {
+      "321": "51987654321",
+      "322": "57987654321",
+      "323": "52987654321",
+    },
+    remotePage = new Map<string, string>();
   globalThis.fetch = async (raw, init) => {
     const url = new URL(String(raw));
     assert.equal(url.hostname, "graph.facebook.com", "No real service request");
@@ -223,6 +235,18 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         });
       return Response.json({
         data: [
+          ...(multiPages
+            ? ["322", "323"].map((id) => ({
+                id,
+                name: `QA Page ${id}`,
+                tasks: ["CREATE_CONTENT"],
+                access_token: "synthetic-page-token",
+                instagram_business_account: {
+                  id: "ig" + id,
+                  username: "qa" + id,
+                },
+              }))
+            : []),
           {
             id: "321",
             name: "QA Page",
@@ -234,7 +258,7 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
       });
     }
     if (
-      edge === "321" &&
+      ["321", "322", "323"].includes(edge) &&
       url.searchParams.get("fields") ===
         "id,whatsapp_number,has_whatsapp_number"
     ) {
@@ -245,9 +269,9 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           { status: 403 },
         );
       return Response.json({
-        id: "321",
-        whatsapp_number: linkedWhatsapp,
-        has_whatsapp_number: !!linkedWhatsapp,
+        id: edge,
+        whatsapp_number: multiPages ? pagePhones[edge] : linkedWhatsapp,
+        has_whatsapp_number: multiPages ? true : !!linkedWhatsapp,
       });
     }
     if (url.searchParams.get("fields") === "call_to_action") {
@@ -261,9 +285,12 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           ? {
               call_to_action: {
                 type: "WHATSAPP_MESSAGE",
-                value: linkedWhatsapp
-                  ? { link: `https://wa.me/${linkedWhatsapp}` }
-                  : { app_destination: "WHATSAPP" },
+                value:
+                  remotePage.has(edge) || linkedWhatsapp
+                    ? {
+                        link: `https://wa.me/${remotePage.has(edge) ? pagePhones[remotePage.get(edge)!] : linkedWhatsapp}`,
+                      }
+                    : { app_destination: "WHATSAPP" },
               },
             }
           : {},
@@ -294,11 +321,13 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           { error: { code: 10, message: "denied" } },
           { status: 403 },
         );
-      return Response.json(
+      const receipt =
         edge.endsWith("/photos") && body.published === "true"
           ? { post_id: `321_${++counter}` }
-          : { id: String(++counter) },
-      );
+          : { id: String(++counter) };
+      if (multiPages && edge.endsWith("/feed") && "id" in receipt)
+        remotePage.set(receipt.id!, edge.split("/")[0]);
+      return Response.json(receipt);
     }
     if (url.searchParams.get("fields") === "status_code")
       return Response.json({
@@ -925,6 +954,195 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           );
         }
         contactResult = "confirmed";
+      },
+    );
+    await t.test(
+      "Page folders are private, revision checked, and never grant publication permission",
+      async () => {
+        const id = randomUUID(),
+          f = {
+            id,
+            name: "Colombia",
+            pageIds: ["321", "322", "323"],
+            revision: 0,
+          };
+        let rows = await savePublicationPageFolder(owner, auth.id, f);
+        assert.equal(rows[0].id, id);
+        await assert.rejects(
+          () => savePublicationPageFolder(editor, auth.id, f),
+          /Autoriza/,
+        );
+        const editorAuth = (await publicationContext(editor)).authorizations[0];
+        assert.deepEqual(
+          await publicationPageFolders(editor, editorAuth.id),
+          [],
+        );
+        await assert.rejects(
+          () =>
+            savePublicationPageFolder(editor, editorAuth.id, {
+              ...f,
+              revision: 1,
+            }),
+          /cambió/,
+        );
+        await assert.rejects(
+          () =>
+            deletePublicationPageFolder(editor, editorAuth.id, id, {
+              revision: 1,
+            }),
+          /cambió/,
+        );
+        await assert.rejects(
+          () =>
+            savePublicationPageFolder(owner, auth.id, {
+              ...f,
+              pageIds: ["321", "321"],
+              revision: 1,
+            }),
+          /repetidas/,
+        );
+        rows = await savePublicationPageFolder(owner, auth.id, {
+          ...f,
+          name: "Latinoamérica",
+          revision: 1,
+        });
+        assert.equal(rows[0].revision, 2);
+        await assert.rejects(
+          () =>
+            savePublicationPageFolder(owner, auth.id, { ...f, revision: 1 }),
+          /cambió/,
+        );
+        await assert.rejects(
+          () =>
+            deletePublicationPageFolder(owner, auth.id, id, { revision: 1 }),
+          /cambió/,
+        );
+        assert.deepEqual(
+          await deletePublicationPageFolder(owner, auth.id, id, {
+            revision: 2,
+          }),
+          [],
+        );
+      },
+    );
+    await t.test(
+      "Three resources across three Pages create nine scoped jobs and only three snapshots",
+      async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        multiPages = true;
+        await clearPacing();
+        const body = input({
+          variationIds: variations.map((v) => v.id),
+          destinations: [
+            { pageId: "321" },
+            { pageId: "322" },
+            { pageId: "323" },
+          ],
+          times: [],
+          deliveries: variations.map((v) => ({
+            variationId: v.id,
+            mode: "NOW",
+          })),
+        });
+        const b = await preparePublications(owner, body),
+          saved = await posts(b.id);
+        assert.equal(b.count, 9);
+        assert.equal(saved.length, 9);
+        for (const id of ["321", "322", "323"])
+          assert.equal(saved.filter((p) => p.pageId === id).length, 3);
+        const media = await db.$queryRaw<
+          any[]
+        >`SELECT * FROM "SocialPublicationMedia" WHERE "batchId"=${b.id}`;
+        assert.equal(media.length, 3);
+        assert.equal((await preparePublications(owner, body)).id, b.id);
+        assert.equal((await posts(b.id)).length, 9);
+        const history = await listPublications(owner, category.id);
+        assert.equal(
+          history.find((p) => p.id === saved.find((p) => p.pageId === "322").id)
+            .pageName,
+          "QA Page 322",
+        );
+        for (const p of saved)
+          await changePublication(owner, p.id, {
+            revision: p.revision,
+            action: "cancel",
+          });
+        await clearPacing();
+        const before = writes().length;
+        await assert.rejects(
+          () =>
+            preparePublications(
+              owner,
+              input({ destinations: [{ pageId: "321" }, { pageId: "999" }] }),
+            ),
+          /999/,
+        );
+        assert.equal(writes().length, before);
+        multiPages = false;
+      },
+    );
+    await t.test(
+      "Each Page uses its own default WhatsApp and shows its own optional number",
+      async () => {
+        await db.rateLimit.deleteMany({
+          where: { key: "social:prepare:" + owner.id },
+        });
+        multiPages = true;
+        for (const id of ["321", "322", "323"]) {
+          await clearPacing();
+          assert.equal(
+            (await publishingWhatsapp(owner, auth.id, id)).number,
+            pagePhones[id],
+          );
+        }
+        await clearPacing();
+        const reads = contactReadCount,
+          before = writes().length;
+        const b = await preparePublications(
+          owner,
+          input({
+            nativeWhatsapp: true,
+            destinations: [
+              { pageId: "321" },
+              { pageId: "322" },
+              { pageId: "323" },
+            ],
+          }),
+        );
+        await makeDue(b.id);
+        for (let i = 0; i < 3; i++) {
+          await clearPacing();
+          await runSocialPublications();
+        }
+        const result = await posts(b.id);
+        assert.equal(result.length, 3);
+        assert(
+          result.every(
+            (p) =>
+              p.status === "PUBLISHED" &&
+              p.steps.whatsappStatus === "CONFIRMED",
+          ),
+        );
+        assert.equal(contactReadCount, reads);
+        const feed = writes()
+          .slice(before)
+          .filter((c) => c.edge.endsWith("/feed"));
+        assert.equal(feed.length, 3);
+        assert.deepEqual(
+          new Set(feed.map((c) => c.edge)),
+          new Set(["321/feed", "322/feed", "323/feed"]),
+        );
+        assert(
+          feed.every(
+            (c) =>
+              JSON.parse(String(c.body.call_to_action)).value
+                .app_destination === "WHATSAPP",
+          ),
+        );
+        multiPages = false;
+        remotePage.clear();
       },
     );
     await t.test(

@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { CampaignItem } from "../../lib/creative-studio/campaign-policy";
 import "./studio-social-publishing.css";
 import { CurrentUserId } from "./role-guide";
-import { SheetSearchSelect } from "./sheet-search-select";
+import { PublicationPagePicker } from "./publication-page-picker";
 import {
   readPublicationPages,
   rememberPublicationPages,
@@ -100,18 +100,18 @@ export function StudioSocialPublishing({
     [caption, setCaption] = useState(defaults.caption ?? ""),
     [whatsapp, setWhatsapp] = useState(""),
     [contactMode, setContactMode] = useState("NONE"),
-    [whatsappInfo, setWhatsappInfo] = useState<{
-      pageId: string;
-      authorizationId: string;
-      revision: number;
-      message: string;
-    } | null>(null),
-    [verifiedWhatsapp, setVerifiedWhatsapp] = useState<{
-      pageId: string;
-      authorizationId: string;
-      authorizationRevision: number;
-      number: string;
-    } | null>(null),
+    [extraPageIds, setExtraPageIds] = useState<string[]>([]),
+    [contacts, setContacts] = useState<
+      Record<
+        string,
+        {
+          authorizationId: string;
+          revision: number;
+          number?: string;
+          message?: string;
+        }
+      >
+    >({}),
     [checkPageId, setCheckPageId] = useState(""),
     [comments, setComments] = useState(false),
     [consent, setConsent] = useState(false),
@@ -172,10 +172,27 @@ export function StudioSocialPublishing({
     selectedConnection = context?.connections?.find(
       (c: any) => c.id === connection,
     );
-  const whatsappReady =
-    verifiedWhatsapp?.pageId === pageId &&
-    verifiedWhatsapp?.authorizationId === authorization &&
-    verifiedWhatsapp?.authorizationRevision === auth?.revision;
+  const selectedPageIds = [
+    ...new Set([pageId, ...extraPageIds].filter(Boolean)),
+  ];
+  const selectedPages = selectedPageIds.map((id) =>
+    targets?.pages?.find((p: any) => p.id === id),
+  );
+  const allPagesAvailable =
+    selectedPages.length > 0 && selectedPages.every(Boolean);
+  const allInstagram =
+    allPagesAvailable &&
+    selectedPages.every((p) => p.instagramId) &&
+    new Set(selectedPages.map((p) => p.instagramId)).size ===
+      selectedPages.length;
+  function choosePages(ids: string[]) {
+    edit();
+    setConsent(false);
+    setPageId(ids[0] ?? "");
+    setExtraPageIds(ids.slice(1));
+    setInstagram(false);
+    setComments(false);
+  }
   const nativeSupported =
     facebook && selectedResources.every((r) => r.type === "IMAGE");
   const pageBlocked =
@@ -196,6 +213,8 @@ export function StudioSocialPublishing({
     (p: any) => p.id === checkedId,
   );
   function restorePages(a: any, preferred = "") {
+    setExtraPageIds([]);
+    setContacts({});
     const cached = readPublicationPages(pageStorage(), userId, a);
     forcePages.current = false;
     const savedWait = readPublicationWait(pageStorage(), userId, a);
@@ -359,7 +378,7 @@ export function StudioSocialPublishing({
         const selected = t.pages.some((p: any) => p.id === pageId)
           ? pageId
           : "";
-        setPageId(selected);
+        // Keep missing destinations visible so a refresh cannot silently narrow the audience.
         if (!selected) {
           setInstagram(false);
           setComments(false);
@@ -406,7 +425,11 @@ export function StudioSocialPublishing({
     await action(async () => {
       if (selectedResources.length > 30)
         throw new Error("Selecciona como máximo 30 recursos por programación.");
-      if (!selectedResources.length || !page || (!facebook && !instagram))
+      if (
+        !selectedResources.length ||
+        !allPagesAvailable ||
+        (!facebook && !instagram)
+      )
         throw new Error("Selecciona recursos, página y al menos un destino.");
       if (
         effectiveIndividual
@@ -453,11 +476,24 @@ export function StudioSocialPublishing({
         throw new Error(
           "Selecciona imágenes y Facebook para solicitar el botón de WhatsApp.",
         );
+      const destinations = selectedPages.map((p) => ({
+        pageId: p.id,
+        ...(instagram ? { instagramId: p.instagramId } : {}),
+      }));
+      const total =
+        count *
+        destinations.length *
+        ((facebook ? 1 : 0) + (instagram ? 1 : 0));
+      if (total > 300)
+        throw new Error(
+          "Envía hasta 300 publicaciones por tanda; reduce páginas o recursos.",
+        );
       const payload = {
         requestId: requestId.current,
         categoryId,
         authorizationId: authorization,
         pageId,
+        ...(destinations.length > 1 ? { destinations } : {}),
         instagramId: instagram ? page.instagramId : undefined,
         platforms: [
           ...(facebook ? ["FACEBOOK"] : []),
@@ -801,46 +837,13 @@ export function StudioSocialPublishing({
                 </details>
               )}
               <div className="social-row">
-                <label>
-                  Página
-                  <SheetSearchSelect
-                    label="Página para publicar"
-                    value={
-                      targets?.pages?.some((p: any) => p.id === pageId)
-                        ? pageId
-                        : ""
-                    }
-                    disabled={!targets?.pages.length}
-                    placeholder={
-                      !auth?.valid
-                        ? "Primero autoriza las publicaciones"
-                        : targets
-                          ? "Busca y selecciona una página"
-                          : pageBlocked
-                            ? "Las páginas se cargarán al terminar la pausa"
-                            : "Pulsa Cargar páginas para elegir"
-                    }
-                    options={(targets?.pages ?? []).map((p: any) => ({
-                      value: p.id,
-                      label: p.name,
-                      searchLabel: `${p.name} ${p.instagramName} ${p.id}`,
-                    }))}
-                    onSelect={(value) => {
-                      edit();
-                      setPageId(value);
-                      setInstagram(false);
-                      setComments(false);
-                      if (targets)
-                        rememberPublicationPages(
-                          pageStorage(),
-                          userId,
-                          auth,
-                          targets,
-                          value,
-                        );
-                    }}
-                  />
-                </label>
+                <PublicationPagePicker
+                  key={`${userId}:${authorization}`}
+                  authorization={authorization}
+                  pages={targets?.pages ?? []}
+                  selected={selectedPageIds}
+                  onSelect={choosePages}
+                />
                 <label className="social-check">
                   <input
                     type="checkbox"
@@ -852,21 +855,32 @@ export function StudioSocialPublishing({
                 <label className="social-check">
                   <input
                     type="checkbox"
-                    disabled={!page?.instagramId}
+                    disabled={!allInstagram && !instagram}
                     checked={instagram}
                     onChange={(e) => setInstagram(e.target.checked)}
                   />
                   Instagram{" "}
-                  {page?.instagramName
-                    ? `@${page.instagramName}`
-                    : "profesional vinculado"}
+                  {selectedPageIds.length > 1
+                    ? "profesional de cada página"
+                    : page?.instagramName
+                      ? `@${page.instagramName}`
+                      : "profesional vinculado"}
                 </label>
               </div>
             </fieldset>
             <p>
-              Se publicará únicamente en la página elegida y, si lo marcas, en
-              su Instagram vinculado. Autorizar varias páginas no programa
-              publicaciones en todas.
+              {selectedPageIds.length} páginas elegidas · {count} publicaciones
+              por página y red ·{" "}
+              {count *
+                selectedPageIds.length *
+                ((facebook ? 1 : 0) + (instagram ? 1 : 0))}{" "}
+              publicaciones en total. Solo se enviará a los destinos
+              seleccionados. Hasta 300 por tanda.
+              {selectedPageIds.length > 0 &&
+                !allPagesAvailable &&
+                " Hay páginas no disponibles; quítalas o revisa su acceso antes de enviar."}
+              {!allInstagram &&
+                " Instagram requiere que todas las páginas elegidas tengan una cuenta profesional distinta y autorizada."}
             </p>
             <fieldset disabled={busy || uncertain} onChange={edit}>
               <legend>2 · Prepara el contenido</legend>
@@ -1112,48 +1126,60 @@ export function StudioSocialPublishing({
                       }
                       onClick={() =>
                         action(async () => {
-                          setWhatsappInfo(null);
-                          try {
-                            const result = await request(
-                              `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(pageId)}`,
-                            );
-                            setVerifiedWhatsapp(result);
-                          } catch (e) {
-                            if (pausePages(e)) return;
-                            setVerifiedWhatsapp(null);
-                            setWhatsappInfo({
-                              pageId,
-                              authorizationId: authorization,
-                              revision: auth.revision,
-                              message:
-                                "Meta no permitió consultar el número. Puedes enviar igualmente: se solicitará el botón con el WhatsApp configurado en Facebook.",
-                            });
+                          for (const id of selectedPageIds) {
+                            try {
+                              const result = await request(
+                                `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(id)}`,
+                              );
+                              setContacts((a) => ({
+                                ...a,
+                                [id]: {
+                                  authorizationId: authorization,
+                                  revision: auth.revision,
+                                  number: result.number,
+                                },
+                              }));
+                            } catch (e) {
+                              if (pausePages(e)) break;
+                              setContacts((a) => ({
+                                ...a,
+                                [id]: {
+                                  authorizationId: authorization,
+                                  revision: auth.revision,
+                                  message:
+                                    "Meta no permitió consultar este número. Puedes solicitar igualmente el botón de esta página.",
+                                },
+                              }));
+                            }
                           }
                         })
                       }
                     >
-                      Consultar número (opcional)
+                      Consultar números (opcional)
                     </button>
-                    {whatsappInfo?.pageId === pageId &&
-                      whatsappInfo.authorizationId === authorization &&
-                      whatsappInfo.revision === auth?.revision && (
-                        <p role="status">{whatsappInfo.message}</p>
-                      )}
-                    {whatsappReady && (
-                      <div className="social-contact-preview" role="status">
-                        <strong>{page?.name}</strong>
-                        <small>
-                          Número visible en Meta: +{verifiedWhatsapp!.number}
-                        </small>
-                        <span className="social-contact-example">
-                          ◉ WhatsApp
-                        </span>
-                        <small>
-                          Vista orientativa del botón solicitado. Meta decide su
-                          disponibilidad y presentación.
-                        </small>
-                      </div>
-                    )}
+                    <div className="social-contact-preview">
+                      {selectedPageIds.map((id) => {
+                        const c = contacts[id],
+                          current =
+                            c?.authorizationId === authorization &&
+                            c.revision === auth?.revision;
+                        return (
+                          <div key={id}>
+                            <strong>
+                              {targets?.pages?.find((p: any) => p.id === id)
+                                ?.name ?? id}
+                            </strong>
+                            <small>
+                              {current && c.number
+                                ? `WhatsApp visible en Meta: +${c.number}`
+                                : current && c.message
+                                  ? c.message
+                                  : "Usará el WhatsApp configurado en esta página de Facebook."}
+                            </small>
+                          </div>
+                        );
+                      })}
+                    </div>
                     <small>
                       No necesitas consultar ni introducir un número para
                       publicar. Se solicitará a Meta el botón con el WhatsApp
@@ -1353,7 +1379,11 @@ export function StudioSocialPublishing({
                   pageBlocked ||
                   !selectedResources.length ||
                   selectedResources.length > 30 ||
-                  !page ||
+                  !allPagesAvailable ||
+                  count *
+                    selectedPageIds.length *
+                    ((facebook ? 1 : 0) + (instagram ? 1 : 0)) >
+                    300 ||
                   !consent ||
                   (contactMode === "NATIVE" && !nativeSupported) ||
                   uncertain
@@ -1369,7 +1399,7 @@ export function StudioSocialPublishing({
               <small role="status">
                 {sending
                   ? "Preparando recursos y guardando el envío. Mantén esta ventana abierta."
-                  : `${count} publicaciones por red · ${immediate} inmediatas · ${count - immediate} programadas`}
+                  : `${count * selectedPageIds.length * ((facebook ? 1 : 0) + (instagram ? 1 : 0))} publicaciones · ${selectedPageIds.length} páginas · ${immediate} recursos inmediatos y ${count - immediate} programados`}
               </small>
             </div>
             <section className="social-history">
@@ -1402,6 +1432,7 @@ export function StudioSocialPublishing({
                   <div>
                     <strong>
                       {p.platform === "FACEBOOK" ? "Facebook" : "Instagram"} ·{" "}
+                      {p.pageName ?? p.pageId} ·{" "}
                       {publicationHistoryState(p).confirmed ? "✓ " : ""}
                       {publicationHistoryState(p).label}
                     </strong>
