@@ -408,3 +408,52 @@ html:has(.social-publisher[open]) {
     animation: none;
   }
 }
+.social-contact {
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid #39a68777;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #39a6870d, #82959a08);
+}
+.social-contact-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.social-contact-heading > span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #fff;
+  background: #237c63;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+.social-contact h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.social-contact-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid #82959a44;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 14px 0;
+  background: var(--surface, #fff);
+}
+.social-contact-example {
+  align-self: flex-start;
+  border: 1px solid #82959a44;
+  border-radius: 8px;
+  background: #82959a12;
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.social-contact-status {
+  margin: 8px 0;
+  color: #237c63;
+}

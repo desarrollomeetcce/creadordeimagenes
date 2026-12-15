@@ -8,6 +8,8 @@ import {
   preparePublications,
   changePublication,
 } from "./service";
+import { publishingWhatsapp } from "./whatsapp";
+import { metaId } from "./policy";
 import { publishingTargets } from "./graph";
 import { publicationQuotaResponse } from "./quota-response";
 import { AppError } from "../errors";
@@ -27,6 +29,14 @@ export async function socialPublishingRoutes(
         await publishingTargets(
           actor,
           z.string().min(1).max(100).parse(parts[2]),
+        ),
+      );
+    if (parts.length === 3 && parts[1] === "whatsapp" && req.method === "GET")
+      return send(
+        await publishingWhatsapp(
+          actor,
+          z.string().min(1).max(100).parse(parts[2]),
+          metaId.parse(req.nextUrl.searchParams.get("pageId")),
         ),
       );
     if (parts.length === 3 && parts[1] === "requests" && req.method === "GET")

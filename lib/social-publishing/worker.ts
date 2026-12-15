@@ -8,6 +8,12 @@ import { MetaGraphError } from "../meta-ads/graph-error";
 import { MetaQuotaWait } from "../meta-ads/quota";
 import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
+import {
+  linkedPageWhatsapp,
+  normalizeWhatsapp,
+  whatsappFeedAction,
+  whatsappActionConfirmed,
+} from "./whatsapp";
 import type { SocialPost, SocialMedia } from "./policy";
 export function publicMediaURL(m: SocialMedia) {
   const root = new URL(process.env.APP_ORIGIN ?? "");
@@ -64,8 +70,12 @@ export async function runSocialPublications() {
   try {
     const batch = (
       await db.$queryRaw<
-        { categoryId: string; authorizationId: string }[]
-      >`SELECT "categoryId","authorizationId" FROM "SocialPublicationBatch" WHERE id=${p.batchId}`
+        {
+          categoryId: string;
+          authorizationId: string;
+          config: { nativeWhatsapp?: unknown };
+        }[]
+      >`SELECT "categoryId","authorizationId",config FROM "SocialPublicationBatch" WHERE id=${p.batchId}`
     )[0];
     const actor = await socialActor(p.actorId);
     await resourceAccess(actor, "category", batch.categoryId, "EDIT");
@@ -79,6 +89,23 @@ export async function runSocialPublications() {
       (x) => String(x.id) === p.pageId,
     );
     demand(page, "La página ya no está autorizada para publicar.", 403);
+    const requestedWhatsapp =
+      p.platform === "FACEBOOK" ? batch.config?.nativeWhatsapp : undefined;
+    demand(
+      requestedWhatsapp === undefined ||
+        (typeof requestedWhatsapp === "string" &&
+          normalizeWhatsapp(requestedWhatsapp) === requestedWhatsapp),
+      "El número de WhatsApp guardado no es válido.",
+      409,
+    );
+    const nativeNumber =
+      typeof requestedWhatsapp === "string" ? requestedWhatsapp : null;
+    if (nativeNumber && !p.remoteId)
+      demand(
+        (await linkedPageWhatsapp(g, page)) === nativeNumber,
+        "El WhatsApp de la página cambió. Revisa el destino antes de volver a enviar.",
+        409,
+      );
     if (p.platform === "INSTAGRAM")
       demand(
         String(page.instagram_business_account?.id) === p.instagramId &&
@@ -104,6 +131,12 @@ export async function runSocialPublications() {
         "La autorización cambió antes de publicar.",
         409,
       );
+      if (nativeNumber)
+        demand(
+          (await linkedPageWhatsapp(g, page)) === nativeNumber,
+          "El WhatsApp de la página cambió antes de publicar. Revisa el destino.",
+          409,
+        );
       p!.steps.publishStarted = true;
       await checkpoint();
     }
@@ -138,8 +171,14 @@ export async function runSocialPublications() {
       return raw.status_code;
     };
     if (p.platform === "FACEBOOK") {
+      if (nativeNumber)
+        demand(
+          media.every((m) => m?.mediaType === "IMAGE"),
+          "El botón de WhatsApp solo admite imágenes en esta versión.",
+          409,
+        );
       if (!p.remoteId) {
-        if (media.length === 1) {
+        if (media.length === 1 && !nativeNumber) {
           const m = media[0]!;
           await beforePublish();
           const r = await g.call(
@@ -171,12 +210,16 @@ export async function runSocialPublications() {
             p.steps.photos.push(String(r.id));
             await checkpoint();
           }
+          if (nativeNumber) p.steps.whatsappStatus = "REQUESTED";
           await beforePublish();
           const r = await g.call(
             "POST",
             `${p.pageId}/feed`,
             {
               message: p.caption,
+              ...(nativeNumber
+                ? { call_to_action: whatsappFeedAction(nativeNumber) }
+                : {}),
               attached_media: p.steps.photos.map((media_fbid: string) => ({
                 media_fbid,
               })),
@@ -226,11 +269,28 @@ export async function runSocialPublications() {
         return true;
       }
       if (confirmed) p.steps.publicationConfirmedAt = new Date().toISOString();
+      if (confirmed && nativeNumber) {
+        // The publication receipt is durable before checking an optional button.
+        p.steps.whatsappStatus = "UNCONFIRMED";
+        await checkpoint();
+        const contact = await g.call(
+          "GET",
+          p.remoteId!,
+          { fields: "call_to_action" },
+          page.access_token,
+        );
+        if (whatsappActionConfirmed(contact.call_to_action, nativeNumber))
+          p.steps.whatsappStatus = "CONFIRMED";
+      }
+      const missingButton =
+        !!nativeNumber && p.steps.whatsappStatus !== "CONFIRMED";
       await finish(
-        confirmed ? "PUBLISHED" : "PUBLISHED_WARNING",
-        confirmed
-          ? null
-          : "Meta recibió el recurso. Comprueba su publicación en la página.",
+        confirmed && !missingButton ? "PUBLISHED" : "PUBLISHED_WARNING",
+        !confirmed
+          ? "Meta recibió el recurso. Comprueba su publicación en la página."
+          : missingButton
+            ? "Publicada. Meta no confirmó el botón de WhatsApp con el número elegido. Revisa la publicación; no vuelvas a enviarla para evitar duplicados."
+            : null,
       );
       return true;
     }
@@ -369,10 +429,21 @@ export async function runSocialPublications() {
       await finish(
         "PUBLISHED_WARNING",
         p.steps.publicationConfirmedAt
-          ? "Meta confirmó la publicación; revisa su enlace y las opciones de comentarios."
+          ? p.steps.whatsappStatus === "UNCONFIRMED"
+            ? "Meta confirmó la publicación, pero falta comprobar el botón de WhatsApp. Revisa el enlace antes de crear otra publicación."
+            : "Meta confirmó la publicación; revisa su enlace y las opciones de comentarios."
           : "Meta devolvió un identificador, pero falta confirmar la publicación. Revisa su enlace antes de repetirla.",
       );
-    else if (e instanceof MetaQuotaWait) {
+    else if (
+      p.steps.whatsappStatus === "REQUESTED" &&
+      e instanceof SocialGraphFailure &&
+      !e.uncertain
+    ) {
+      await finish(
+        "FAILED",
+        `Meta rechazó la publicación con el botón de WhatsApp${e.graphCode !== null ? ` · código ${e.graphCode}` : ""}. Revisa la autorización, el número vinculado y la disponibilidad del botón para esta aplicación. No se enviará otra publicación sin botón automáticamente.`,
+      );
+    } else if (e instanceof MetaQuotaWait) {
       p.steps.publishStarted = false;
       await finish(
         "SCHEDULED",
