@@ -75,6 +75,15 @@ export function whatsappFeedAction(number: string | true) {
     value: { link: `https://wa.me/${number}` },
   };
 }
+/** Scalar CTA fields belong to Page.create_feed; do not rely only on the nested ad-style value. */
+export function whatsappFeedFields(number: string | true) {
+  const action = whatsappFeedAction(number);
+  return {
+    cta_type: "WHATSAPP_MESSAGE",
+    ...(number === true ? {} : { cta_link: `https://wa.me/${number}` }),
+    call_to_action: action,
+  };
+}
 export function whatsappActionConfirmed(
   action: unknown,
   number: string | true,

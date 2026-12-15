@@ -93,7 +93,7 @@ export async function listPublications(actor: Actor, categoryId: string) {
   await resourceAccess(actor, "category", categoryId, "EDIT");
   return db.$queryRaw<
     any[]
-  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",b.config->'pageNames'->>p."pageId" AS "pageName",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 300`;
+  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",b.config->'pageNames'->>p."pageId" AS "pageName",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",p.steps->'whatsappRequest' AS "whatsappRequest",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 300`;
 }
 export async function publicationRequest(actor: Actor, requestId: string) {
   studioAccess(actor);

@@ -6,6 +6,7 @@ import {
   linkedPageWhatsapp,
   normalizeWhatsapp,
   whatsappFeedAction,
+  whatsappFeedFields,
   whatsappActionConfirmed,
 } from "../lib/social-publishing/whatsapp";
 import {
@@ -218,4 +219,14 @@ test("Default Page WhatsApp needs no phone and confirms only the provider native
   assert.equal(validateSchedule(b), "Hello");
   assert.equal(b.nativeWhatsapp, true);
   assert.throws(() => scheduleSchema.parse({ ...b, nativeWhatsapp: false }));
+});
+
+test("Native Page feed includes the documented scalar CTA fields for single images and galleries", () => {
+  const defaults = whatsappFeedFields(true);
+  assert.equal(defaults.cta_type, "WHATSAPP_MESSAGE");
+  assert.equal("cta_link" in defaults, false);
+  assert.deepEqual(defaults.call_to_action, whatsappFeedAction(true));
+  const explicit = whatsappFeedFields(number);
+  assert.equal(explicit.cta_link, `https://wa.me/${number}`);
+  assert.throws(() => whatsappFeedFields("not-a-phone"));
 });

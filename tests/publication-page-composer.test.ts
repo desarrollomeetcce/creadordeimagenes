@@ -261,3 +261,30 @@ test("Multiple destinations preserve explicit audience and reject ambiguous or o
     }),
   );
 });
+
+test("Confirmed post never hides a requested but missing WhatsApp action", () => {
+  const row = {
+    id: "p",
+    status: "PUBLISHED",
+    scheduledAt: new Date(now).toISOString(),
+    whatsappRequested: true,
+  };
+  assert.equal(
+    publicationHistoryState(row).label,
+    "Publicada · WhatsApp sin confirmar",
+  );
+  assert.equal(publicationHistoryState(row).tone, "warning");
+  assert.equal(publicationHistoryState(row).confirmed, true);
+  assert.equal(
+    publicationHistoryState({ ...row, whatsappStatus: "CONFIRMED" }).label,
+    "Publicada",
+  );
+  assert.equal(
+    publicationHistoryState({
+      ...row,
+      status: "PUBLISHED_WARNING",
+      publicationConfirmedAt: new Date(now).toISOString(),
+    }).label,
+    "Publicada · WhatsApp sin confirmar",
+  );
+});

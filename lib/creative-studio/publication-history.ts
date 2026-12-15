@@ -4,6 +4,8 @@ export type PublicationHistoryItem = {
   scheduledAt: string;
   remoteId?: string | null;
   publicationConfirmedAt?: string | null;
+  whatsappRequested?: boolean;
+  whatsappStatus?: string | null;
 };
 export function publicationHistoryState(
   p: PublicationHistoryItem,
@@ -14,14 +16,20 @@ export function publicationHistoryState(
     (p.status === "PUBLISHED_WARNING" &&
       !!p.publicationConfirmedAt &&
       Number.isFinite(Date.parse(p.publicationConfirmedAt)));
+  const missingWhatsapp =
+    p.whatsappRequested && p.whatsappStatus !== "CONFIRMED";
   if (confirmed)
     return {
       confirmed: true,
-      label:
-        p.status === "PUBLISHED_WARNING"
+      label: missingWhatsapp
+        ? "Publicada · WhatsApp sin confirmar"
+        : p.status === "PUBLISHED_WARNING"
           ? "Publicada · revisar opciones"
           : "Publicada",
-      tone: p.status === "PUBLISHED_WARNING" ? "warning" : "published",
+      tone:
+        missingWhatsapp || p.status === "PUBLISHED_WARNING"
+          ? "warning"
+          : "published",
     };
   if (p.status === "PUBLISHED_WARNING")
     return {
