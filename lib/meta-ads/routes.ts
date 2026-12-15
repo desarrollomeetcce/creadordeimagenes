@@ -50,6 +50,7 @@ import { demand, AppError } from "../errors";
 import { recordActivity } from "../activity";
 import {
   connectionSelect,
+  connectionSummaries,
   accountSelect,
   accountWhere,
   access,
@@ -2152,10 +2153,7 @@ export async function metaRoutes(
     await metaEditorOnly(actor);
     if (method === "GET")
       return send(
-        await db.metaConnection.findMany({
-          select: connectionSelect,
-          orderBy: { createdAt: "desc" },
-        }),
+        await connectionSummaries(),
       );
     if (method === "POST") {
       const b = cfg.parse(await body());

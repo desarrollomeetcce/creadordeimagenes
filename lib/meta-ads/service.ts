@@ -50,6 +50,32 @@ export const connectionSelect = {
   lastError: true,
   createdAt: true,
 } as const;
+/** Public connection state reads the same quota used by every provider request, in one batch. */
+export async function connectionSummaries() {
+  const connections = await db.metaConnection.findMany({
+    select: { ...connectionSelect, metaUserId: true, encryptedToken: true },
+    orderBy: { createdAt: "desc" },
+  });
+  const scopes = new Map<string, string>(), unknown = new Set<string>();
+  for (const c of connections) {
+    if (c.transport !== "API" || !c.encryptedToken || c.disconnectedAt) continue;
+    try {
+      scopes.set(c.id, metaQuotaScope(c, c.metaUserId ? "" : decryptKey(c.encryptedToken, `meta:${c.id}`)));
+    } catch {
+      // Reading saved reports must not require a decryptable historical/manual credential.
+      unknown.add(c.id);
+    }
+  }
+  const quotas = scopes.size ? await db.metaApiQuota.findMany({
+    where: { scope: { in: [...new Set(scopes.values())] } },
+    select: { scope: true, blockedUntil: true },
+  }) : [];
+  const now = Date.now(), byScope = new Map(quotas.map((q) => [q.scope, q.blockedUntil]));
+  return connections.map(({ encryptedToken: _token, metaUserId: _user, ...publicConnection }) => {
+    const until = byScope.get(scopes.get(publicConnection.id) ?? "");
+    return { ...publicConnection, quotaBlockedUntil: unknown.has(publicConnection.id) ? undefined : until && until.valueOf() > now ? until.toISOString() : null };
+  });
+}
 export const accountSelect = {
   id: true,
   connectionId: true,
@@ -232,7 +258,9 @@ export async function refreshConnection(actor: Actor, id: string) {
       },
     });
   });
-  return { ok: true, checkedAccounts: ids.length, moreAccounts: !!page.after };
+  // Another request can hit the shared limit while this credential check succeeds.
+  const currentPause = await quotaUntil(quotaScope!);
+  return { ok: true, checkedAccounts: ids.length, moreAccounts: !!page.after, quotaBlockedUntil: currentPause?.toISOString() ?? null };
 }
 export async function discover(
   actor: Actor,

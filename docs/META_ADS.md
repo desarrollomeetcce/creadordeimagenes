@@ -1,3 +1,11 @@
+## Coherencia de cuotas en Conexiones y Rendimiento
+
+La cuota vigente proviene de MetaApiQuota en el mismo ámbito compartido app+usuario/token usado por las consultas. Los estados históricos de cada cuenta no bastan para declarar un límite actual. Conexiones y progreso/Rendimiento leen ese estado agrupado sin consultar Meta; la espera pacing permanece independiente. Al terminar una pausa puede haber sincronizaciones pendientes de reanudar y datos sin actualizar. No se borran horarios, errores ni avances por cambiar el indicador.
+
+Comprobar acceso verifica la credencial con una lectura acotada, no la disponibilidad de todas las consultas ni la actualización del informe. Devuelve una pausa concurrente cuando otro trabajo alcanzó cuota. Iniciar sesión, reconectar o rotar tokens no reinicia las cuotas del proveedor.
+
+Preparar una campaña lee directorios hasta hallar la página elegida y usa ese resultado fresco como prueba; la caché no autoriza una publicación. El selector completo conserva unión y paginación. Campos opcionales rechazados100/200 se retiran por fuente para el resto de ese recorrido y cuentan dentro del máximo50 llamadas reales, incluido fallback. Cuota/AUTH interrumpen sin intentar otras credenciales.
+
 ## 04/12/2026 · CAC con ventas totales, sin bloqueo por vínculos repetidos
 
 La evaluación de Meta Ads usa gasto Meta de la campaña / ventas totales registradas del diplomado y país en el mismo período, de todos los asesores. El número de campañas vinculadas no bloquea CAC ni sus estados Normal/Revisar/Grave/Crítico. La referencia predeterminada sigue siendo14d y las reglas configuradas del inventario no cambian. Ejemplo: S/140 de gasto y2 ventas totales → CAC S/70 y Crítico con los límites predeterminados.

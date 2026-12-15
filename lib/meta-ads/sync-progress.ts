@@ -45,6 +45,7 @@ export function syncProgress(
     nextSyncAt: Date | null;
     syncError: string | null;
     syncState: unknown;
+    connectionQuotaBlockedUntil?: string | null;
   },
   now = Date.now(),
 ): SyncProgress {
@@ -101,8 +102,10 @@ export function syncProgress(
     phase !== null
       ? !!lastActivityAt && now - Date.parse(lastActivityAt) > 180000
       : waiting && !!a.nextSyncAt && now - a.nextSyncAt.valueOf() > 180000;
-  const quotaWaiting =
-    !!date(s.quotaUntil) && Date.parse(date(s.quotaUntil)!) > now;
+  const activeQuota = a.connectionQuotaBlockedUntil !== undefined
+    ? (a.connectionQuotaBlockedUntil ?? (s.waitReason === "pacing" ? s.quotaUntil : null))
+    : s.quotaUntil;
+  const quotaWaiting = !!date(activeQuota) && Date.parse(date(activeQuota)!) > now;
   const status = !a.enabled
     ? s.stop === "paused"
       ? "paused"
@@ -135,7 +138,7 @@ export function syncProgress(
     ),
     waitReason:
       status === "waiting"
-        ? s.waitReason === "pacing"
+        ? a.connectionQuotaBlockedUntil ? "quota" : s.waitReason === "pacing"
           ? "pacing"
           : "quota"
         : null,
@@ -156,7 +159,7 @@ export function syncProgress(
     label: requiresMetaReconnect(a.syncError)
       ? "Reconectar Meta para continuar"
       : status === "waiting"
-        ? s.waitReason === "pacing"
+        ? !a.connectionQuotaBlockedUntil && s.waitReason === "pacing"
           ? "Esperando el turno de consulta"
           : "En espera por límite de consultas de Meta"
         : status === "paused"
@@ -197,7 +200,7 @@ export function syncProgress(
     pages: integer(phase === null ? s.lastRun?.pages : s.pages),
     processed: integer(phase === null ? s.lastRun?.processed : s.processed),
     lastActivityAt: lastActivityAt ?? date(s.lastRun?.finishedAt),
-    nextSyncAt: a.nextSyncAt?.toISOString() ?? null,
+    nextSyncAt: quotaWaiting ? date(activeQuota) : a.nextSyncAt?.toISOString() ?? null,
     attemptAt: date(s.lastAttempt?.at),
     credentialRevision: integer(s.lastAttempt?.revision) || null,
   };

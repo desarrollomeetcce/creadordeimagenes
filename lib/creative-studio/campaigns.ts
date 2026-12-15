@@ -22,7 +22,7 @@ import {
   placementSoftOptOut,
   whatsappConversationPayload,
 } from "./campaign-workbench-policy";
-import { discoverCampaignPages } from "./pages";
+import { discoverCampaignPages, campaignPageMetadataReader } from "./pages";
 import { db } from "../db";
 import { demand, AppError } from "../errors";
 import { resourceAccess, rateLimit } from "../auth";
@@ -86,32 +86,9 @@ export async function launchResources(
       a,
       async () => {
         const { reader: r } = await reader(a.connectionId, false, true);
-        return discoverCampaignPages(async (edge, after) => {
-          try {
-            return await r.launchRequest(
-              a.id,
-              edge,
-              undefined,
-              undefined,
-              "id,name,picture.type(square){url},whatsapp_number",
-              after,
-            );
-          } catch (error) {
-            if (
-              error instanceof MetaGraphError &&
-              [100, 200].includes(error.diagnostic.code ?? 0)
-            )
-              return r.launchRequest(
-                a.id,
-                edge,
-                undefined,
-                undefined,
-                undefined,
-                after,
-              );
-            throw error;
-          }
-        });
+        return discoverCampaignPages(campaignPageMetadataReader((edge, after, fields) =>
+          r.launchRequest(a.id, edge, undefined, undefined, fields, after),
+        ));
       },
       refresh,
     );
@@ -395,6 +372,7 @@ export async function createLaunch(actor: Actor, input: unknown) {
   )) delete b.config.adsetDailyBudget;
   const pages = await discoverCampaignPages((edge, after) =>
     r.launchRequest(a.id, edge, undefined, undefined, undefined, after),
+    b.config.pageId,
   );
   demand(
     (pages.data ?? []).some((p: any) => String(p.id) === b.config.pageId),

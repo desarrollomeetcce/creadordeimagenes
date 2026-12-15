@@ -1,4 +1,5 @@
 "use client";
+import { connectionQuotaHealth, connectionCheckMessage } from "../../lib/meta-ads/connection-health";
 import { MetaAdImage } from "./meta-ad-image";
 import { PulpoDiplomaObservations } from "./pulpo-diploma-observations";
 import dynamic from "next/dynamic";
@@ -89,6 +90,7 @@ type Connection = {
   appSecretConfiguredAt: string | null;
   authMethod: string | null;
   tokenExpiresAt: string | null;
+  quotaBlockedUntil?: string | null;
 };
 type Account = {
   lastDataAt?: string | null;
@@ -1800,7 +1802,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       if (timer) clearTimeout(timer);
     };
   }, [preferencesReady, pendingKey, refresh, analyticsTab]);
-  const run = async (fn: () => Promise<unknown>, success?: string) => {
+  const run = async (fn: () => Promise<unknown>, success?: string | ((result: any) => string)) => {
     setBusy(true);
     setMessage("");
     let processed = false;
@@ -1817,7 +1819,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         setMessage(
           (result as { advisorReview?: boolean } | undefined)?.advisorReview
             ? "Vinculado. Los datos se incorporan a la hoja; hay una diferencia de asesor por revisar allí. Se conserva el asesor actual."
-            : success,
+            : typeof success === "function" ? success(result) : success,
         );
     } catch (e) {
       setMessage(
@@ -3051,24 +3053,9 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                     /(?:código|code)\s*(?:190|102)\b|HTTP\s*401/i.test(
                       c.lastError ?? "",
                     );
-                  const quotaWait =
-                    linked.some(
-                      (a) =>
-                        a.progress?.status === "waiting" &&
-                        a.progress.waitReason === "quota",
-                    ) ||
-                    /Meta limitó|HTTP\s*429|código\s*(?:4|17|32|613|80000|80004)\b/i.test(
-                      c.lastError ?? "",
-                    );
-                  const retryAt = linked
-                    .filter(
-                      (a) =>
-                        a.progress?.status === "waiting" &&
-                        a.progress.waitReason === "quota",
-                    )
-                    .map((a) => a.progress?.nextSyncAt)
-                    .filter((v): v is string => !!v)
-                    .sort()[0];
+                  const quotaHealth = connectionQuotaHealth(c, linked);
+                  const quotaWait = quotaHealth.limited;
+                  const retryAt = quotaHealth.retryAt;
                   return (
                     <article
                       className="panel stack meta-connection-card"
@@ -3138,6 +3125,11 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                           {retryAt
                             ? `Reintento previsto: ${displayTime(retryAt)}.`
                             : "Es el último aviso guardado de la conexión."}
+                        </p>
+                      )}
+                      {!needsAuth && !quotaWait && quotaHealth.pendingResume && (
+                        <p className="notice" role="status">
+                          La pausa compartida anterior ya no está vigente. Hay sincronizaciones pendientes de reanudar; sus datos todavía no se han actualizado.
                         </p>
                       )}
                       {!c.disconnectedAt && (
@@ -3270,7 +3262,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                                   "POST",
                                   {},
                                 ),
-                              "Acceso confirmado con Meta. Puedes volver a Rendimiento y pulsar Actualizar vista. El catálogo y el histórico se conservan.",
+                              connectionCheckMessage,
                             )
                           }
                         >
