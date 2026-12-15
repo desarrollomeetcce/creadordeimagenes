@@ -19,6 +19,7 @@ import {
 } from "./policy";
 import { metaQuotaScope } from "../meta-ads/quota";
 import { socialAccess } from "./authorization";
+import { linkedPageWhatsapp } from "./whatsapp";
 import { socialGraph } from "./graph";
 export async function publicationContext(actor: Actor) {
   studioAccess(actor);
@@ -92,7 +93,7 @@ export async function listPublications(actor: Actor, categoryId: string) {
   await resourceAccess(actor, "category", categoryId, "EDIT");
   return db.$queryRaw<
     any[]
-  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 100`;
+  >`SELECT p.id,p.platform,p."pageId",p."scheduledAt",p."nextAttemptAt",p.status,p.revision,p."remoteId",p.permalink,p.error,p.caption,p."createdAt",p.steps->>'publicationConfirmedAt' AS "publicationConfirmedAt",p.steps->>'whatsappStatus' AS "whatsappStatus",(b.config->>'nativeWhatsapp') IS NOT NULL AND p.platform='FACEBOOK' AS "whatsappRequested" FROM "SocialPublication" p JOIN "SocialPublicationBatch" b ON b.id=p."batchId" WHERE b."categoryId"=${categoryId} AND (p."actorId"=${actor.id} OR ${actor.role}='OWNER') ORDER BY p."createdAt" DESC,p.id DESC LIMIT 100`;
 }
 export async function publicationRequest(actor: Actor, requestId: string) {
   studioAccess(actor);
@@ -172,6 +173,12 @@ export async function preparePublications(actor: Actor, input: unknown) {
       pages = await g.pages(b.pageId),
       page = pages.find((p) => String(p.id) === b.pageId);
     demand(page, "Esta página no está autorizada para crear contenido.", 403);
+    if (b.nativeWhatsapp)
+      demand(
+        (await linkedPageWhatsapp(g, page)) === b.nativeWhatsapp,
+        "El WhatsApp vinculado a la página cambió o no coincide. Vuelve a comprobarlo antes de enviar.",
+        409,
+      );
     if (b.platforms.includes("INSTAGRAM"))
       demand(
         String(page.instagram_business_account?.id) === b.instagramId &&
@@ -207,6 +214,12 @@ export async function preparePublications(actor: Actor, input: unknown) {
       "Un recurso no está disponible o pertenece a otro proyecto.",
       409,
     );
+    if (b.nativeWhatsapp)
+      demand(
+        vs.every((v) => v.mediaType === "IMAGE"),
+        "El botón de WhatsApp de esta versión admite imágenes o álbumes de Facebook. Quita los videos o elige publicación sin botón.",
+        400,
+      );
     if (b.mode === "CAROUSEL")
       demand(
         vs.every((v) => v.mediaType === "IMAGE"),

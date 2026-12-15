@@ -99,6 +99,13 @@ export function StudioSocialPublishing({
     [mode, setMode] = useState("INDIVIDUAL"),
     [caption, setCaption] = useState(defaults.caption ?? ""),
     [whatsapp, setWhatsapp] = useState(""),
+    [contactMode, setContactMode] = useState("NONE"),
+    [verifiedWhatsapp, setVerifiedWhatsapp] = useState<{
+      pageId: string;
+      authorizationId: string;
+      authorizationRevision: number;
+      number: string;
+    } | null>(null),
     [checkPageId, setCheckPageId] = useState(""),
     [comments, setComments] = useState(false),
     [consent, setConsent] = useState(false),
@@ -159,6 +166,12 @@ export function StudioSocialPublishing({
     selectedConnection = context?.connections?.find(
       (c: any) => c.id === connection,
     );
+  const whatsappReady =
+    verifiedWhatsapp?.pageId === pageId &&
+    verifiedWhatsapp?.authorizationId === authorization &&
+    verifiedWhatsapp?.authorizationRevision === auth?.revision;
+  const nativeSupported =
+    facebook && selectedResources.every((r) => r.type === "IMAGE");
   const pageBlocked =
     pageWait?.authorizationId === authorization &&
     Date.parse(pageWait.retryAt) > Date.now();
@@ -430,6 +443,10 @@ export function StudioSocialPublishing({
         throw new Error(
           "El carrusel admite de 2 a 10 imágenes. Los videos van individualmente.",
         );
+      if (contactMode === "NATIVE" && (!nativeSupported || !whatsappReady))
+        throw new Error(
+          "Comprueba el WhatsApp de la página y selecciona imágenes para Facebook antes de enviar con botón.",
+        );
       const payload = {
         requestId: requestId.current,
         categoryId,
@@ -443,7 +460,10 @@ export function StudioSocialPublishing({
         mode,
         variationIds: selectedResources.map((r) => r.id),
         caption,
-        ...(whatsapp ? { whatsapp } : {}),
+        ...(contactMode === "LINK" && whatsapp ? { whatsapp } : {}),
+        ...(contactMode === "NATIVE" && whatsappReady
+          ? { nativeWhatsapp: verifiedWhatsapp!.number }
+          : {}),
         times: [],
         deliveries,
         ...(effectiveIndividual
@@ -1014,37 +1034,138 @@ export function StudioSocialPublishing({
                   />
                   <small>
                     {captionLength}/2200 caracteres
-                    {whatsapp
+                    {contactMode === "LINK" && whatsapp
                       ? " · el enlace de WhatsApp también cuenta en el límite"
                       : ""}
                     .
                   </small>
                 </label>
               )}
-              <details className="social-whatsapp">
-                <summary>Añadir un enlace de WhatsApp al mensaje</summary>
-                <label>
-                  Número con código de país
-                  <input
-                    inputMode="tel"
-                    placeholder="Ejemplo: 51987654321"
-                    value={whatsapp}
-                    onChange={(e) =>
-                      setWhatsapp(e.target.value.replace(/\D/g, ""))
-                    }
-                    maxLength={15}
-                  />
-                </label>
-                {whatsapp && (
-                  <small>Se añadirá: https://wa.me/{whatsapp}</small>
+              <section
+                className="social-contact"
+                aria-label="Contacto de la publicación"
+              >
+                <div className="social-contact-heading">
+                  <span aria-hidden="true">◉</span>
+                  <div>
+                    <h3>Recibe consultas por WhatsApp</h3>
+                    <small>
+                      Elige cómo quieres que te contacten desde esta
+                      publicación.
+                    </small>
+                  </div>
+                </div>
+                <div className="social-segments" aria-label="Tipo de contacto">
+                  <button
+                    type="button"
+                    aria-pressed={contactMode === "NONE"}
+                    onClick={() => {
+                      edit();
+                      setContactMode("NONE");
+                    }}
+                  >
+                    Sin contacto
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={contactMode === "NATIVE"}
+                    onClick={() => {
+                      edit();
+                      setContactMode("NATIVE");
+                    }}
+                  >
+                    Botón de WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={contactMode === "LINK"}
+                    onClick={() => {
+                      edit();
+                      setContactMode("LINK");
+                    }}
+                  >
+                    Enlace en el mensaje
+                  </button>
+                </div>
+                {contactMode === "NATIVE" && (
+                  <>
+                    <p>
+                      Solicitar el botón de WhatsApp en la publicación de{" "}
+                      <strong>Facebook</strong>, sin crear publicidad ni cargos.
+                      Disponible aquí para imágenes y álbumes; Instagram
+                      conserva su publicación habitual.
+                    </p>
+                    {!nativeSupported && (
+                      <p role="status">
+                        Selecciona Facebook y utiliza solo imágenes para
+                        solicitar este botón.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={
+                        !page || !auth?.valid || pageBlocked || !nativeSupported
+                      }
+                      onClick={() =>
+                        action(async () => {
+                          const result = await request(
+                            `social-publications/whatsapp/${encodeURIComponent(authorization)}?pageId=${encodeURIComponent(pageId)}`,
+                          );
+                          setVerifiedWhatsapp(result);
+                        })
+                      }
+                    >
+                      Comprobar WhatsApp de esta página
+                    </button>
+                    {whatsappReady && (
+                      <div className="social-contact-preview" role="status">
+                        <strong>{page?.name}</strong>
+                        <small>
+                          Número vinculado confirmado: +
+                          {verifiedWhatsapp!.number}
+                        </small>
+                        <span className="social-contact-example">
+                          ◉ WhatsApp
+                        </span>
+                        <small>
+                          Vista orientativa del botón solicitado. Meta decide su
+                          disponibilidad y presentación.
+                        </small>
+                      </div>
+                    )}
+                    <small>
+                      Se comprobará de nuevo antes de enviar. El historial
+                      indicará si Meta confirmó el botón y su destino. Si no
+                      permite comprobar el número, revisa WhatsApp en la
+                      configuración de la página y la autorización de esta
+                      aplicación.
+                    </small>
+                  </>
                 )}
-                <small>
-                  Es un enlace en el texto, no un botón nativo. En Instagram la
-                  descripción no ofrece enlaces clicables. Para el botón «Enviar
-                  mensaje por WhatsApp», crea un anuncio desde Campañas con el
-                  WhatsApp vinculado a esa página.
-                </small>
-              </details>
+                {contactMode === "LINK" && (
+                  <>
+                    <label>
+                      Número con código de país
+                      <input
+                        inputMode="tel"
+                        placeholder="Ejemplo: 51987654321"
+                        value={whatsapp}
+                        onChange={(e) =>
+                          setWhatsapp(e.target.value.replace(/\D/g, ""))
+                        }
+                        maxLength={15}
+                      />
+                    </label>
+                    {whatsapp && (
+                      <small>Se añadirá: https://wa.me/{whatsapp}</small>
+                    )}
+                    <small>
+                      Este modo añade un enlace al texto. En Instagram los
+                      enlaces de la descripción no son clicables.
+                    </small>
+                  </>
+                )}
+              </section>
               <label className="social-check">
                 <input
                   type="checkbox"
@@ -1213,6 +1334,8 @@ export function StudioSocialPublishing({
                   selectedResources.length > 30 ||
                   !page ||
                   !consent ||
+                  (contactMode === "NATIVE" &&
+                    (!whatsappReady || !nativeSupported)) ||
                   uncertain
                 }
                 onClick={schedule}
@@ -1266,6 +1389,17 @@ export function StudioSocialPublishing({
                       {new Date(p.scheduledAt).toLocaleString()}
                     </time>
                     <p>{p.caption.slice(0, 130) || "Sin texto"}</p>
+                    {p.whatsappRequested && (
+                      <small className="social-contact-status">
+                        {p.whatsappStatus === "CONFIRMED"
+                          ? "✓ Botón de WhatsApp confirmado"
+                          : ["PUBLISHED", "PUBLISHED_WARNING"].includes(
+                                p.status,
+                              )
+                            ? "Botón de WhatsApp sin confirmar · revisa la publicación"
+                            : "Botón de WhatsApp solicitado"}
+                      </small>
+                    )}
                     {p.error && <small>{p.error}</small>}
                   </div>
                   <div>

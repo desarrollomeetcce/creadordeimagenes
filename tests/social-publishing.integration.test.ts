@@ -12,6 +12,7 @@ import {
   publishingScopes,
   type SocialMedia,
 } from "../lib/social-publishing/policy";
+import { publishingWhatsapp } from "../lib/social-publishing/whatsapp";
 import { publishingTargets, socialGraph } from "../lib/social-publishing/graph";
 import {
   preparePublications,
@@ -159,6 +160,11 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
     revocation = false;
   const calls: { method: string; edge: string; body: Record<string, any> }[] =
     [];
+  let linkedWhatsapp = "51987654321",
+    contactResult:
+      "confirmed" | "missing" | "rejected" | "unknown" | "readDenied" =
+      "confirmed",
+    contactReadCount = 0;
   globalThis.fetch = async (raw, init) => {
     const url = new URL(String(raw));
     assert.equal(url.hostname, "graph.facebook.com", "No real service request");
@@ -225,6 +231,43 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           },
         ],
       });
+    }
+    if (
+      edge === "321" &&
+      url.searchParams.get("fields") ===
+        "id,whatsapp_number,has_whatsapp_number"
+    ) {
+      contactReadCount++;
+      return Response.json({
+        id: "321",
+        whatsapp_number: linkedWhatsapp,
+        has_whatsapp_number: !!linkedWhatsapp,
+      });
+    }
+    if (url.searchParams.get("fields") === "call_to_action") {
+      if (contactResult === "readDenied")
+        return Response.json(
+          { error: { code: 10, message: "denied" } },
+          { status: 403 },
+        );
+      return Response.json(
+        contactResult === "confirmed"
+          ? {
+              call_to_action: {
+                type: "WHATSAPP_MESSAGE",
+                value: { link: `https://wa.me/${linkedWhatsapp}` },
+              },
+            }
+          : {},
+      );
+    }
+    if (method === "POST" && edge === "321/feed" && body.call_to_action) {
+      if (contactResult === "rejected")
+        return Response.json(
+          { error: { code: 100, message: "not supported" } },
+          { status: 400 },
+        );
+      if (contactResult === "unknown") throw Error("synthetic missing receipt");
     }
     if (method === "POST") {
       if (behavior === "network") throw Error("simulated lost response");
@@ -709,6 +752,167 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         assert.equal(await cleanupSocialMedia(), 1);
         assert((await load(variations[0].path)).length > 0);
+      },
+    );
+    await t.test(
+      "WhatsApp contact is scoped to current page and publication payload, not ads",
+      async () => {
+        await clearPacing();
+        const c = await publishingWhatsapp(owner, auth.id, "321");
+        assert.equal(c.number, linkedWhatsapp);
+        assert(!JSON.stringify(c).includes("token"));
+        await assert.rejects(
+          () => publishingWhatsapp(editor, auth.id, "321"),
+          /Autoriza/,
+        );
+        await assert.rejects(
+          () => publishingWhatsapp(owner, auth.id, "999"),
+          /autorizada/,
+        );
+        const before = writes().length;
+        const b = await preparePublications(
+          owner,
+          input({ nativeWhatsapp: linkedWhatsapp }),
+        );
+        const p = await work(b.id),
+          w = writes().slice(before);
+        assert.equal(p.status, "PUBLISHED");
+        assert.equal(p.steps.whatsappStatus, "CONFIRMED");
+        assert(p.steps.publicationConfirmedAt);
+        assert.deepEqual(
+          w.map((c) => c.edge),
+          ["321/photos", "321/feed"],
+        );
+        assert.equal(w[0].body.published, "false");
+        assert.deepEqual(JSON.parse(String(w[1].body.call_to_action)), {
+          type: "WHATSAPP_MESSAGE",
+          value: { link: `https://wa.me/${linkedWhatsapp}` },
+        });
+        const listed = (await listPublications(owner, category.id)).find(
+          (row) => row.id === p.id,
+        );
+        assert.equal(listed.whatsappRequested, true);
+        assert.equal(listed.whatsappStatus, "CONFIRMED");
+        assert(contactReadCount >= 3);
+      },
+    );
+    await t.test(
+      "WhatsApp missing link, mismatched number and video block before any public write",
+      async () => {
+        await clearPacing();
+        const before = writes().length;
+        linkedWhatsapp = "";
+        await assert.rejects(
+          () =>
+            preparePublications(
+              owner,
+              input({ nativeWhatsapp: "51987654321" }),
+            ),
+          /vinculado/,
+        );
+        linkedWhatsapp = "51987654321";
+        await clearPacing();
+        await assert.rejects(
+          () =>
+            preparePublications(
+              owner,
+              input({ nativeWhatsapp: "51999999999" }),
+            ),
+          /coincide/,
+        );
+        await clearPacing();
+        await assert.rejects(
+          () =>
+            preparePublications(
+              owner,
+              input({
+                nativeWhatsapp: linkedWhatsapp,
+                variationIds: [variations[2].id],
+              }),
+            ),
+          /videos/,
+        );
+        assert.equal(writes().length, before);
+        await clearPacing();
+        const b = await preparePublications(
+          owner,
+          input({ nativeWhatsapp: linkedWhatsapp }),
+        );
+        linkedWhatsapp = "51911111111";
+        const p = await work(b.id);
+        assert.equal(p.status, "FAILED");
+        assert.equal(writes().length, before);
+        linkedWhatsapp = "51987654321";
+      },
+    );
+    await t.test(
+      "WhatsApp explicit rejection and missing receipt never fall back to a plain or duplicate post",
+      async () => {
+        for (const behavior of ["rejected", "unknown"] as const) {
+          await db.rateLimit.deleteMany({
+            where: { key: "social:prepare:" + owner.id },
+          });
+          contactResult = behavior;
+          await clearPacing();
+          const b = await preparePublications(
+              owner,
+              input({ nativeWhatsapp: linkedWhatsapp }),
+            ),
+            before = writes().length;
+          const p = await work(b.id);
+          assert.equal(
+            p.status,
+            behavior === "rejected" ? "FAILED" : "UNCERTAIN",
+          );
+          assert.equal(p.remoteId, null);
+          assert.equal(
+            writes()
+              .slice(before)
+              .filter((c) => c.edge === "321/feed").length,
+            1,
+          );
+          await clearPacing();
+          await runSocialPublications();
+          assert.equal(
+            writes()
+              .slice(before)
+              .filter((c) => c.edge === "321/feed").length,
+            1,
+          );
+        }
+        contactResult = "confirmed";
+      },
+    );
+    await t.test(
+      "Published receipt survives an unconfirmed or inaccessible WhatsApp button",
+      async () => {
+        for (const result of ["missing", "readDenied"] as const) {
+          await db.rateLimit.deleteMany({
+            where: { key: "social:prepare:" + owner.id },
+          });
+          contactResult = result;
+          await clearPacing();
+          const b = await preparePublications(
+              owner,
+              input({ nativeWhatsapp: linkedWhatsapp }),
+            ),
+            before = writes().length;
+          const p = await work(b.id);
+          assert.equal(p.status, "PUBLISHED_WARNING");
+          assert.equal(p.steps.whatsappStatus, "UNCONFIRMED");
+          assert(p.steps.publicationConfirmedAt);
+          assert(p.permalink);
+          assert.match(p.error, /WhatsApp/);
+          await clearPacing();
+          await runSocialPublications();
+          assert.equal(
+            writes()
+              .slice(before)
+              .filter((c) => c.edge === "321/feed").length,
+            1,
+          );
+        }
+        contactResult = "confirmed";
       },
     );
     await t.test(

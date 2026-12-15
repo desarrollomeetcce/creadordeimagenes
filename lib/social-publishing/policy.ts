@@ -69,6 +69,10 @@ export const scheduleSchema = z
       .string()
       .regex(/^\d{7,15}$/)
       .optional(),
+    nativeWhatsapp: z
+      .string()
+      .regex(/^[1-9]\d{6,14}$/)
+      .optional(),
     disableInstagramComments: z.boolean().default(false),
     consent: z.literal(true),
   })
@@ -89,6 +93,10 @@ export function validateSchedule(b: ScheduleInput, now = Date.now()) {
     );
   if (b.platforms.includes("INSTAGRAM") && !b.instagramId)
     throw new Error("La página no tiene Instagram profesional autorizado.");
+  if (b.nativeWhatsapp && !b.platforms.includes("FACEBOOK"))
+    throw new Error(
+      "El botón de WhatsApp de esta integración requiere Facebook como destino.",
+    );
   try {
     new Intl.DateTimeFormat("es", { timeZone: b.timezone });
   } catch {
