@@ -1,3 +1,11 @@
+## Autorizar en el sistema y consultar500 por tanda
+
+El login que guarda credencial orgánica está en Proyectos→Programar publicaciones→Aplicación→Revisar autorización. Completar Facebook con el mismo perfil y selección de páginas y volver al sistema; después Actualizar páginas. Generar un token o marcar permisos en Graph Explorer no sustituye el token guardado. No se necesitan21 permisos de funciones ajenas para publicar.
+
+El flujo estándar solicita los permisos de página/Instagram existentes más business_management opcional para directorio comercial. El mínimo de publicación Facebook sigue siendo pages_show_list, pages_read_engagement y pages_manage_posts; rechazar negocio no impide publicar páginas ya autorizadas. Si la conexión usa loginConfigId, los permisos y activos se configuran en Facebook Login para empresas de la aplicación: scope del flujo estándar no reemplaza esa configuración. El panel indica ese caso y enlaza al dashboard de la app. No se cambian automáticamente permisos remotos ni la credencial Ads.
+
+La petición del catálogo usa limit500 y sigue los cursores; también admite tandas100 si Meta impone un tamaño menor. Máximo50 solicitudes y5000 páginas únicas comprobado de forma explícita; si supera no guarda un catálogo truncado. JSON de los directorios tiene límite2MB porque500 registros incluyen credenciales; las demás operaciones conservan500KB. Nombres/tareas se filtran/redactan antes de responder al navegador.
+
 ## Catálogo completo de páginas de publicación
 
 La lectura orgánica reúne me/accounts y me/assigned_pages con la misma autorización guardada para Publicaciones. Anuncios tiene sus propias fuentes y credencial; una página visible allí no concede por sí misma permiso de contenido. Cada página publicable requiere una prueba completa de tarea de contenido/administración y credencial de página. Las pruebas incompletas de dos filas no se combinan para fabricar autorización.

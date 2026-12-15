@@ -6,6 +6,8 @@ export const publishingScopes = [
   "instagram_basic",
   "instagram_content_publish",
   "instagram_manage_comments",
+  // Optional business directory access; basic Page publishing still works without it.
+  "business_management",
 ] as const;
 export const requiredPageScopes = [
   "pages_show_list",

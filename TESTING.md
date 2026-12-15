@@ -1,3 +1,10 @@
+## Publicaciones · solicitud500 y tamaño de respuesta
+
+- npm run test:social-publishing:37/37; npm test:431/431. Nuevos casos: petición efectiva500 con continuación a501 sin next, tanda500 sin cursor incompleta, catálogo de más5000 rechazado por fuente y por unión, respuesta real sintética de500 filas de más500KB decodificada completa, límite2MB mantenido y500KB para lecturas/escrituras ajenas a directorios. Scope de negocio opcional y mínimo básico3 preservado, sin permisos de mensajería/marca innecesarios.
+- TypeScript local correcto; build producción correcto antes del último aviso contextual de Facebook Login para empresas. CI valida el commit final. El aviso es un cambio informativo reversible sin nuevo flujo de escritura; no se añadió prueba visual para ese texto. Sin migraciones/dependencias nuevas.
+- Meta real no consultado: prueba del usuario muestra Colombia con MANAGE/CREATE_CONTENT en Explorer al cambiar500 y21 permisos a la vez, por lo que no se atribuye causa exclusiva. No se copian tokens del usuario al código/pruebas ni se cambian credenciales, permisos de Meta o anuncios.
+- Logs locales /tmp/batch500-{tests-final,regression,types-final,build}.log. Despliegue del VPS y permisos de la nueva autorización del sistema pendientes de comprobación.
+
 ## Publicaciones · catálogo de varias fuentes y páginas tras100
 
 - npm test:431/431; npm run test:social-publishing:30/30; typecheck/build locales correctos. Casos nuevos:153 registros con cursor sin next, sondeo vacío tras tanda exacta100, unión de administradas/asignadas y deduplicación, fuentes/cursos independientes, prueba completa de permiso+credencial sin fabricar derechos con fragmentos, error opcional explícito versus AUTH/cuota/transporte propagados, global50, parada por página válida y filtro pages puntual del SDK.

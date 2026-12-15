@@ -140,3 +140,34 @@ test("the assigned source uses the official pages filter when rechecking a singl
   );
   assert(checked);
 });
+
+test("a full500 batch without a continuation cursor remains explicitly incomplete", async () => {
+  const r = await readPublicationPageSources(
+    async (source) => ({
+      data:
+        source === "accounts"
+          ? Array.from({ length: 500 }, (_, i) => page(String(i + 1)))
+          : [],
+    }),
+    false,
+  );
+  assert.equal(r.pages.length, 500);
+  assert.equal(r.complete, false);
+  assert.equal(r.sources[0].complete, false);
+});
+
+test("the5000-page guard applies to the combined unique catalog across sources", async () => {
+  await assert.rejects(
+    readPublicationPageSources(async (source, fields) => {
+      const batch = Number(fields.after ?? 0),
+        base = (source === "accounts" ? 0 : 4000) + batch * 500;
+      return {
+        data: Array.from({ length: 500 }, (_, i) => page(String(base + i + 1))),
+        ...(batch < 7
+          ? { paging: { next: true, cursors: { after: String(batch + 1) } } }
+          : {}),
+      };
+    }, false),
+    /supera 5000/,
+  );
+});

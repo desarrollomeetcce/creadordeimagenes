@@ -125,7 +125,10 @@ export function StudioSocialPublishing({
   );
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const page = targets?.pages?.find((p: any) => p.id === pageId),
-    auth = context?.authorizations?.find((a: any) => a.id === authorization);
+    auth = context?.authorizations?.find((a: any) => a.id === authorization),
+    selectedConnection = context?.connections?.find(
+      (c: any) => c.id === connection,
+    );
   const pageBlocked =
     pageWait?.authorizationId === authorization &&
     Date.parse(pageWait.retryAt) > Date.now();
@@ -589,6 +592,21 @@ export function StudioSocialPublishing({
                   ? "Autorización guardada. Solo debes revisarla si caduca, revocas el acceso o necesitas añadir páginas. Las páginas cargadas se recuerdan en esta pestaña. Se cargarán automáticamente cuando hagan falta."
                   : "Autoriza una vez las páginas que utilizarás. Esta conexión se guarda aparte de Meta Ads; no necesitas pegar tokens de cada página."}
               </small>
+              {selectedConnection?.usesLoginConfiguration && (
+                <small>
+                  Esta conexión usa Facebook Login para empresas. Sus permisos
+                  se definen en la configuración de Meta.{" "}
+                  {selectedConnection?.appId && (
+                    <a
+                      href={`https://developers.facebook.com/apps/${encodeURIComponent(selectedConnection.appId)}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Abrir aplicación en Meta ↗
+                    </a>
+                  )}
+                </small>
+              )}
               {targets && (
                 <small role="status">
                   {targets.pages.length} páginas disponibles con permiso para

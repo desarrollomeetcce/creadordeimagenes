@@ -1,6 +1,7 @@
+import { readSocialGraphResponse } from "./graph-response";
 import { joinPendingMetaRead } from "../meta-ads/pending-read";
 import { createHmac } from "node:crypto";
-import { external, boundedResponse } from "../meta-ads/provider";
+import { external } from "../meta-ads/provider";
 import {
   MetaGraphError,
   isGraphQuota,
@@ -84,7 +85,7 @@ export async function socialGraph(actor: Actor, id: string) {
         headers: { Authorization: "Bearer " + pageToken },
         body,
       });
-      value = JSON.parse(await boundedResponse(response, 500000));
+      value = await readSocialGraphResponse(response, method, edge);
     } catch {
       throw new SocialGraphFailure(
         "Meta no confirmó la operación. Revisa la página antes de repetirla.",

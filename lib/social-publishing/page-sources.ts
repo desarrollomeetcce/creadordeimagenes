@@ -1,5 +1,9 @@
 import { AppError } from "../errors";
-import { readPublicationPageCatalog } from "./page-catalog";
+import {
+  readPublicationPageCatalog,
+  PUBLICATION_PAGE_BATCH_SIZE,
+  MAX_PUBLICATION_PAGES,
+} from "./page-catalog";
 import { pagePublishingIssue } from "./page-access";
 export type PublicationPageSource = "accounts" | "assigned_pages";
 export type PublicationSourceStatus = {
@@ -40,7 +44,7 @@ export async function readPublicationPageSources(
           );
           if (
             Array.isArray(result?.data) &&
-            result.data.length === 100 &&
+            [100, PUBLICATION_PAGE_BATCH_SIZE].includes(result.data.length) &&
             !result.paging?.next &&
             !result.paging?.cursors?.after
           )
@@ -61,6 +65,11 @@ export async function readPublicationPageSources(
           (pagePublishingIssue(existing) && !pagePublishingIssue(incoming))
             ? incoming
             : existing;
+        if (!pages.has(id) && pages.size >= MAX_PUBLICATION_PAGES)
+          throw new AppError(
+            "El catálogo supera 5000 páginas. No se completó ni se guardó una lista truncada.",
+            502,
+          );
         pages.set(id, {
           ...incoming,
           ...chosen,
