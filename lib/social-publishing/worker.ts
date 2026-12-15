@@ -10,7 +10,7 @@ import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
   normalizeWhatsapp,
-  whatsappFeedAction,
+  whatsappFeedFields,
   whatsappActionConfirmed,
 } from "./whatsapp";
 import type { SocialPost, SocialMedia } from "./policy";
@@ -202,16 +202,21 @@ export async function runSocialPublications() {
             p.steps.photos.push(String(r.id));
             await checkpoint();
           }
-          if (nativeNumber) p.steps.whatsappStatus = "REQUESTED";
+          if (nativeNumber) {
+            p.steps.whatsappStatus = "REQUESTED";
+            p.steps.whatsappRequest = {
+              format: "PAGE_FEED_CTA_V2",
+              applicationId: g.connection.appId,
+              apiVersion: g.connection.apiVersion,
+            };
+          }
           await beforePublish();
           const r = await g.call(
             "POST",
             `${p.pageId}/feed`,
             {
               message: p.caption,
-              ...(nativeNumber
-                ? { call_to_action: whatsappFeedAction(nativeNumber) }
-                : {}),
+              ...(nativeNumber ? whatsappFeedFields(nativeNumber) : {}),
               attached_media: p.steps.photos.map((media_fbid: string) => ({
                 media_fbid,
               })),

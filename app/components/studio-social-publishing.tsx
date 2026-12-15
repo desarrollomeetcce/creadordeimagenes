@@ -99,7 +99,13 @@ export function StudioSocialPublishing({
     [mode, setMode] = useState("INDIVIDUAL"),
     [caption, setCaption] = useState(defaults.caption ?? ""),
     [whatsapp, setWhatsapp] = useState(""),
-    [contactMode, setContactMode] = useState("NONE"),
+    [contactMode, setContactMode] = useState(() =>
+      items.some((item) =>
+        item.variationIds.some((id) => item.mediaTypes?.[id] === "VIDEO"),
+      )
+        ? "NONE"
+        : "NATIVE",
+    ),
     [extraPageIds, setExtraPageIds] = useState<string[]>([]),
     [contacts, setContacts] = useState<
       Record<
@@ -194,7 +200,7 @@ export function StudioSocialPublishing({
     setComments(false);
   }
   const nativeSupported =
-    facebook && selectedResources.every((r) => r.type === "IMAGE");
+    facebook && selectedResources.every((r) => r.type !== "VIDEO");
   const pageBlocked =
     pageWait?.authorizationId === authorization &&
     Date.parse(pageWait.retryAt) > Date.now();
@@ -213,6 +219,10 @@ export function StudioSocialPublishing({
     (p: any) => p.id === checkedId,
   );
   function restorePages(a: any, preferred = "") {
+    if (selectedResources.every((r) => r.type !== "VIDEO")) {
+      setContactMode("NATIVE");
+      setFacebook(true);
+    } else setContactMode("NONE");
     setExtraPageIds([]);
     setContacts({});
     const cached = readPublicationPages(pageStorage(), userId, a);
@@ -1108,10 +1118,10 @@ export function StudioSocialPublishing({
                 {contactMode === "NATIVE" && (
                   <>
                     <p>
-                      Solicitar el botón de WhatsApp en la publicación de{" "}
-                      <strong>Facebook</strong>, sin crear publicidad ni cargos.
-                      Disponible aquí para imágenes y álbumes; Instagram
-                      conserva su publicación habitual.
+                      WhatsApp está activado. Se solicitará el botón en la
+                      publicación de <strong>Facebook</strong>, sin crear
+                      publicidad ni cargos. Disponible aquí para imágenes y
+                      álbumes; Instagram conserva su publicación habitual.
                     </p>
                     {!nativeSupported && (
                       <p role="status">
@@ -1174,7 +1184,7 @@ export function StudioSocialPublishing({
                                 ? `WhatsApp visible en Meta: +${c.number}`
                                 : current && c.message
                                   ? c.message
-                                  : "Usará el WhatsApp configurado en esta página de Facebook."}
+                                  : "✓ Seleccionado: el WhatsApp ya configurado en esta página de Facebook."}
                             </small>
                           </div>
                         );
@@ -1396,6 +1406,16 @@ export function StudioSocialPublishing({
                     ? "Procesando…"
                     : submitLabel}
               </button>
+              {contactMode === "NATIVE" && nativeSupported && (
+                <p className="social-notice" role="status">
+                  WhatsApp nativo activado en {selectedPageIds.length} páginas
+                  de Facebook ·{" "}
+                  {mode === "CAROUSEL"
+                    ? "álbum / galería"
+                    : "una publicación por imagen"}
+                  . Se usará el contacto configurado en cada página.
+                </p>
+              )}
               <small role="status">
                 {sending
                   ? "Preparando recursos y guardando el envío. Mantén esta ventana abierta."
@@ -1428,7 +1448,11 @@ export function StudioSocialPublishing({
                 <p>Aún no hay publicaciones programadas en esta carpeta.</p>
               )}
               {history.map((p) => (
-                <article key={p.id} data-status={p.status}>
+                <article
+                  key={p.id}
+                  data-status={p.status}
+                  data-tone={publicationHistoryState(p).tone}
+                >
                   <div>
                     <strong>
                       {p.platform === "FACEBOOK" ? "Facebook" : "Instagram"} ·{" "}
@@ -1441,7 +1465,10 @@ export function StudioSocialPublishing({
                     </time>
                     <p>{p.caption.slice(0, 130) || "Sin texto"}</p>
                     {p.whatsappRequested && (
-                      <small className="social-contact-status">
+                      <small
+                        className="social-contact-status"
+                        data-confirmed={p.whatsappStatus === "CONFIRMED"}
+                      >
                         {p.whatsappStatus === "CONFIRMED"
                           ? "✓ Botón de WhatsApp confirmado"
                           : ["PUBLISHED", "PUBLISHED_WARNING"].includes(
@@ -1451,7 +1478,20 @@ export function StudioSocialPublishing({
                             : "Botón de WhatsApp solicitado"}
                       </small>
                     )}
+                    {p.platform === "FACEBOOK" && !p.whatsappRequested && (
+                      <small>WhatsApp no estaba activado en este envío.</small>
+                    )}
                     {p.error && <small>{p.error}</small>}
+                    {p.whatsappRequested && p.whatsappRequest && (
+                      <details>
+                        <summary>Diagnóstico de WhatsApp</summary>
+                        <small>
+                          Aplicación: {p.whatsappRequest.applicationId} · API{" "}
+                          {p.whatsappRequest.apiVersion} · Solicitud:{" "}
+                          {p.whatsappRequest.format}
+                        </small>
+                      </details>
+                    )}
                   </div>
                   <div>
                     {p.permalink && (

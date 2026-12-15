@@ -821,6 +821,10 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
           ["321/photos", "321/feed"],
         );
         assert.equal(w[0].body.published, "false");
+        assert.equal(w[1].body.cta_type, "WHATSAPP_MESSAGE");
+        assert.equal(p.steps.whatsappRequest.format, "PAGE_FEED_CTA_V2");
+        assert(!JSON.stringify(p.steps.whatsappRequest).includes("token"));
+        assert.equal(w[1].body.cta_link, `https://wa.me/${linkedWhatsapp}`);
         assert.deepEqual(JSON.parse(String(w[1].body.call_to_action)), {
           type: "WHATSAPP_MESSAGE",
           value: { link: `https://wa.me/${linkedWhatsapp}` },
@@ -1143,6 +1147,43 @@ test("isolated PostgreSQL social scheduling and provider receipts", async (t) =>
         );
         multiPages = false;
         remotePage.clear();
+      },
+    );
+    await t.test(
+      "Single image and gallery both request native Page CTA without a phone lookup",
+      async () => {
+        for (const mode of ["INDIVIDUAL", "CAROUSEL"] as const) {
+          await db.rateLimit.deleteMany({
+            where: { key: "social:prepare:" + owner.id },
+          });
+          await clearPacing();
+          const reads = contactReadCount,
+            before = writes().length;
+          const b = await preparePublications(
+            owner,
+            input({
+              nativeWhatsapp: true,
+              mode,
+              variationIds:
+                mode === "CAROUSEL"
+                  ? variations.slice(0, 2).map((v) => v.id)
+                  : [variations[0].id],
+            }),
+          );
+          const p = await work(b.id),
+            feed = writes()
+              .slice(before)
+              .filter((c) => c.edge === "321/feed");
+          assert.equal(p.status, "PUBLISHED");
+          assert.equal(feed.length, 1);
+          assert.equal(feed[0].body.cta_type, "WHATSAPP_MESSAGE");
+          assert.equal(feed[0].body.cta_link, undefined);
+          assert.equal(
+            JSON.parse(String(feed[0].body.attached_media)).length,
+            mode === "CAROUSEL" ? 2 : 1,
+          );
+          assert.equal(contactReadCount, reads);
+        }
       },
     );
     await t.test(

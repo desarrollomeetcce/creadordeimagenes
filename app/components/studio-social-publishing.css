@@ -515,3 +515,7 @@ html:has(.social-publisher[open]) {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.social-history article[data-tone="warning"] strong,
+.social-contact-status[data-confirmed="false"] {
+  color: #b05a20;
+}
