@@ -11,6 +11,7 @@ import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
   normalizeWhatsapp,
+  verifyPageWhatsappLink,
   whatsappDiagnostic,
   whatsappFeedFields,
   whatsappActionConfirmed,
@@ -74,7 +75,7 @@ export async function runSocialPublications() {
         {
           categoryId: string;
           authorizationId: string;
-          config: { nativeWhatsapp?: unknown };
+          config: { nativeWhatsapp?: unknown; whatsapp?: unknown };
         }[]
       >`SELECT "categoryId","authorizationId",config FROM "SocialPublicationBatch" WHERE id=${p.batchId}`
     )[0];
@@ -131,6 +132,15 @@ export async function runSocialPublications() {
         "La autorización cambió antes de publicar.",
         409,
       );
+      if (batch.config?.whatsapp) {
+        demand(
+          typeof batch.config.whatsapp === "string" &&
+            normalizeWhatsapp(batch.config.whatsapp) === batch.config.whatsapp,
+          "El enlace guardado no tiene un número válido.",
+          409,
+        );
+        await verifyPageWhatsappLink(g, page, batch.config.whatsapp);
+      }
       p!.steps.publishStarted = true;
       await checkpoint();
     }
