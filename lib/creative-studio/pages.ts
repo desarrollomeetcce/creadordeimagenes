@@ -1,5 +1,7 @@
 import { campaignPageIssue } from "./page-errors";
-/** Reads only page directories for the selected connection; never ad history. */
+
+const MAX_DIRECTORY_REQUESTS = 50;
+/** Read all accessible page directories of the chosen connection, never ad history. */
 export async function discoverCampaignPages(
   read: (
     edge: "promote_pages" | "pages" | "assigned_pages",
@@ -7,58 +9,58 @@ export async function discoverCampaignPages(
   ) => Promise<Record<string, any>>,
 ) {
   const pages = new Map<string, any>();
-  let partial = false;
+  let partial = false, requests = 0;
   async function collect(edge: "promote_pages" | "pages" | "assigned_pages") {
     let after: string | undefined;
     const cursors = new Set<string>();
-    for (let page = 0; page < 4; page++) {
-      const result = await read(edge, after);
-      for (const item of result.data ?? []) {
-        if (/^\d{1,40}$/.test(String(item.id)))
-          pages.set(String(item.id), item);
+    let started = false;
+    try {
+      while (requests < MAX_DIRECTORY_REQUESTS) {
+        requests++;
+        const result = await read(edge, after);
+        if (!Array.isArray(result.data))
+          throw Error("Meta no devolvió un directorio de páginas válido.");
+        started = true;
+        for (const item of result.data) {
+          const id = String(item.id);
+          if (/^\d{1,40}$/.test(id))
+            // Preserve richer primary metadata and add fields missing from it.
+            pages.set(id, { ...item, ...pages.get(id) });
+        }
+        if (!result.paging?.next) return;
+        const next = result.paging?.cursors?.after;
+        if (
+          typeof next !== "string" || !next || next.length > 1000 ||
+          cursors.has(next)
+        ) {
+          partial = true;
+          return;
+        }
+        cursors.add(next);
+        after = next;
       }
-      const next = result.paging?.cursors?.after;
-      if (!result.paging?.next) return;
-      if (
-        typeof next !== "string" ||
-        !next ||
-        cursors.has(next) ||
-        page === 3
-      ) {
-        partial = true;
-        return;
-      }
-      cursors.add(next);
-      after = next;
+      // Never claim that the catalog is complete when a safety budget is reached.
+      partial = true;
+    } catch (error) {
+      if (started) partial = true;
+      throw error;
     }
   }
   let firstError: unknown;
-  try {
-    await collect("promote_pages");
-  } catch (error) {
-    if (["RATE_LIMIT", "AUTH"].includes(campaignPageIssue(error).kind))
-      throw error;
-    firstError = error;
-  }
-  if (!pages.size) {
+  for (const edge of ["promote_pages", "pages", "assigned_pages"] as const) {
     try {
-      await collect("pages");
+      // A nonempty promote_pages list is only one source, not the whole catalog.
+      await collect(edge);
     } catch (error) {
-      if (["RATE_LIMIT", "AUTH"].includes(campaignPageIssue(error).kind))
-        throw error;
+      const issue = campaignPageIssue(error);
+      if (["RATE_LIMIT", "AUTH"].includes(issue.kind)) throw error;
+      // Optional directories may be unavailable for this kind of credential.
+      // A transport failure can hide accessible pages; expose that incompleteness.
+      if (issue.kind === "UNAVAILABLE") partial = true;
       firstError ??= error;
     }
-    if (!pages.size) {
-      try {
-        await collect("assigned_pages");
-      } catch (error) {
-        if (["RATE_LIMIT", "AUTH"].includes(campaignPageIssue(error).kind))
-          throw error;
-        firstError ??= error;
-      }
-    }
-    if (!pages.size && firstError) throw firstError;
   }
+  if (!pages.size && firstError) throw firstError;
   return {
     data: [...pages.values()],
     ...(partial ? { paging: { next: true } } : {}),

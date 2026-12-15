@@ -1658,6 +1658,17 @@ export function StudioCampaign({
               }
             }}
           />}
+          {!fixedPageId && !loading && resources.accountId === form.accountId && resources.pages.length > 0 && (
+            <small className="studio-pages-saved" role="status">
+              {resources.pages.length} páginas disponibles{resources.partial ? " · Listado parcial" : ""}
+            </small>
+          )}
+          {!fixedPageId && !loading && resources.accountId === form.accountId && resources.partial && (
+            <div className="studio-page-error" role="status">
+              <p>Meta no confirmó el listado completo. Pueden faltar páginas; actualiza cuando esté disponible la conexión. No necesitas cambiar la aplicación ni el token por este aviso.</p>
+              <button type="button" disabled={locked || !!pageRetryAt} onClick={refreshPages}>Actualizar listado de páginas</button>
+            </div>
+          )}
           {!adsOnly && form.pageId && <small className="studio-page-whatsapp" role="status">{phoneNumber ? `WhatsApp vinculado: ${phoneNumber}` : phone?.scope === phoneScope && phone.unavailable ? "Meta no compartió el WhatsApp vinculado. Se usará el predeterminado de la página si Meta lo permite; comprueba su vinculación y permisos en Meta." : "Consultando el WhatsApp vinculado a la página…"}</small>}
           {!adsOnly && resources.pageCached && resources.pageSavedAt && (
             <small className="studio-pages-saved">

@@ -1,3 +1,11 @@
+## Catálogo completo de páginas de campañas · GitHub Actions
+
+Verificado en https://github.com/desarrollomeetcce/creadordeimagenes/actions/runs/49446807058, commit de código caa81efe556e54a6d320982ac980f5852aedd492: npm ci/Prisma, npm test418/418 (0 fallos,0 omitidas), npm run typecheck y npm run build correctos. Node24 en Ubuntu; advertencia preexistente de Transformers/import.meta, sin fallo de compilación. Entorno del chat no disponible/seleccionado; verificación ejecutada mediante workflow de PR con contents:read, sin secretos, despliegue ni credenciales reales.
+
+Nueva suite tests/campaign-pages.test.ts:8 pruebas sintéticas incluidas en npm test y test:campaign-pages. Casos:500 páginas en5 tandas, unión de3 fuentes aunque promote_pages no esté vacío, IDs únicos/metadatos, páginas asignadas a sistema, directorio opcional no permitido/no disponible, ciclos, máximo50 lecturas, datos malformados y parada ante cuota/AUTH. Se actualizaron las expectativas antiguas de tests/core.test.ts que exigían fallback solo si vacío y máximo4; mantiene pruebas de errores/permisos. El lector sigue siendo función de solo lectura y no modifica rutas, esquema ni persistencia.
+
+Se añadió cantidad y aviso de catálogo parcial al selector existente; validación de tipos/build incluida, sin prueba visual en navegador de ese aviso. Tras desplegar, Actualizar páginas una vez sustituye la caché anterior24h. No se acredita disponibilidad de todas las páginas de la cuenta real ni despliegue del VPS.
+
 ## 14/12/2026 · Regresión Sin inventario y páginas de publicaciones
 
 - Chromium/Next de producción + PostgreSQL QA: elegir Sin IA/solo campaña/Sin inventario/México, nombre manual sin pulsar +, selector nativo y PNG real. Quitar el tema y subir otro PNG con su mismo nombre devolvía201 dos veces pero dejaba cero temas visibles antes de la corrección. Después se verifica1 tema visible y2 miniaturas, segunda imagen presente y sin cargos IA/Graph. No se cambiaron API de subida ni permisos.
