@@ -1422,7 +1422,7 @@ export function StudioSocialPublishing({
                   ? `No se pudo actualizar: ${historyError}`
                   : publicationHistoryDelay(history) !== null
                     ? "El estado se actualiza automáticamente. Al confirmarse aparecerá el enlace a la publicación."
-                    : "Historial actualizado · últimas 100 publicaciones creadas."}
+                    : "Historial actualizado · últimas 300 publicaciones creadas."}
               </p>
               {!history.length && (
                 <p>Aún no hay publicaciones programadas en esta carpeta.</p>
