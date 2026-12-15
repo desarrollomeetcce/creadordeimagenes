@@ -1,8 +1,10 @@
-## Catálogo de páginas de campañas · verificación pendiente
+## Catálogo completo de páginas de campañas · GitHub Actions
 
-Nueva suite tests/campaign-pages.test.ts (8 casos) incluida en npm test y test:campaign-pages. Dobles de lectura, sin credenciales ni llamadas a Meta:500 páginas en5 tandas, unión de3 fuentes aun con promote_pages no vacío, IDs únicos/metadatos, páginas asignadas a sistema, directorio opcional no permitido/no disponible, ciclos, máximo50 lecturas, datos malformados y cancelación ante cuota/AUTH. Es una función de lectura sin cambios de rutas ni persistencia.
+Verificado en https://github.com/desarrollomeetcce/creadordeimagenes/actions/runs/49446807058, commit de código caa81efe556e54a6d320982ac980f5852aedd492: npm ci/Prisma, npm test418/418 (0 fallos,0 omitidas), npm run typecheck y npm run build correctos. Node24 en Ubuntu; advertencia preexistente de Transformers/import.meta, sin fallo de compilación. Entorno del chat no disponible/seleccionado; verificación ejecutada mediante workflow de PR con contents:read, sin secretos, despliegue ni credenciales reales.
 
-Pruebas, npm run typecheck y npm run build aún no ejecutados: no hay entorno de ejecución seleccionado/disponible en el chat. Se agregó workflow acotado a PRs de este lector para obtener esa evidencia en GitHub Actions; no contiene secretos ni despliegues. Antes de integrar se deben comprobar sus resultados, revisar la regresión del directorio y, tras desplegar, renovar explícitamente la caché antigua con Actualizar páginas. No confundir estos casos propuestos con las pruebas aprobadas de publicaciones orgánicas del14/12.
+Nueva suite tests/campaign-pages.test.ts:8 pruebas sintéticas incluidas en npm test y test:campaign-pages. Casos:500 páginas en5 tandas, unión de3 fuentes aunque promote_pages no esté vacío, IDs únicos/metadatos, páginas asignadas a sistema, directorio opcional no permitido/no disponible, ciclos, máximo50 lecturas, datos malformados y parada ante cuota/AUTH. Se actualizaron las expectativas antiguas de tests/core.test.ts que exigían fallback solo si vacío y máximo4; mantiene pruebas de errores/permisos. El lector sigue siendo función de solo lectura y no modifica rutas, esquema ni persistencia.
+
+Se añadió cantidad y aviso de catálogo parcial al selector existente; validación de tipos/build incluida, sin prueba visual en navegador de ese aviso. Tras desplegar, Actualizar páginas una vez sustituye la caché anterior24h. No se acredita disponibilidad de todas las páginas de la cuenta real ni despliegue del VPS.
 
 ## 14/12/2026 · Regresión Sin inventario y páginas de publicaciones
 
