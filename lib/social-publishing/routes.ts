@@ -1,3 +1,8 @@
+import {
+  publicationPageFolders,
+  savePublicationPageFolder,
+  deletePublicationPageFolder,
+} from "./page-folders";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Actor } from "../creative-studio/service";
@@ -22,6 +27,24 @@ export async function socialPublishingRoutes(
   const send = (v: unknown, status = 200) =>
     NextResponse.json(v, { status, headers: { "Cache-Control": "no-store" } });
   try {
+    if (parts[1] === "folders" && parts.length === 3) {
+      const authId = z.string().min(1).max(100).parse(parts[2]);
+      if (req.method === "GET")
+        return send(await publicationPageFolders(actor, authId));
+      if (req.method === "PUT")
+        return send(
+          await savePublicationPageFolder(actor, authId, await body()),
+        );
+    }
+    if (parts[1] === "folders" && parts.length === 4 && req.method === "DELETE")
+      return send(
+        await deletePublicationPageFolder(
+          actor,
+          z.string().min(1).max(100).parse(parts[2]),
+          parts[3],
+          await body(),
+        ),
+      );
     if (parts.length === 2 && parts[1] === "context" && req.method === "GET")
       return send(await publicationContext(actor));
     if (parts.length === 3 && parts[1] === "targets" && req.method === "GET")

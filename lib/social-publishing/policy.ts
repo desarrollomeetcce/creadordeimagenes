@@ -23,6 +23,13 @@ export const scheduleSchema = z
     authorizationId: id,
     pageId: metaId,
     instagramId: metaId.optional(),
+    destinations: z
+      .array(
+        z.object({ pageId: metaId, instagramId: metaId.optional() }).strict(),
+      )
+      .min(1)
+      .max(30)
+      .optional(),
     platforms: z
       .array(z.enum(["FACEBOOK", "INSTAGRAM"]))
       .min(1)
@@ -77,7 +84,40 @@ export const scheduleSchema = z
   })
   .strict();
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
+export function publicationDestinations(b: ScheduleInput) {
+  const destinations = b.destinations ?? [
+    { pageId: b.pageId, instagramId: b.instagramId },
+  ];
+  if (new Set(destinations.map((d) => d.pageId)).size !== destinations.length)
+    throw new Error("Hay páginas repetidas.");
+  if (
+    destinations[0].pageId !== b.pageId ||
+    destinations[0].instagramId !== b.instagramId
+  )
+    throw new Error(
+      "La página principal no coincide con los destinos elegidos.",
+    );
+  if (
+    b.platforms.includes("INSTAGRAM") &&
+    (destinations.some((d) => !d.instagramId) ||
+      new Set(destinations.map((d) => d.instagramId)).size !==
+        destinations.length)
+  )
+    throw new Error(
+      "Cada página debe tener un Instagram profesional distinto y autorizado.",
+    );
+  const count =
+    (b.mode === "CAROUSEL" ? 1 : b.variationIds.length) *
+    destinations.length *
+    b.platforms.length;
+  if (count > 300)
+    throw new Error(
+      "Envía hasta 300 publicaciones por tanda; reduce páginas o recursos.",
+    );
+  return destinations;
+}
 export function validateSchedule(b: ScheduleInput, now = Date.now()) {
+  publicationDestinations(b);
   if (
     new Set(b.platforms).size !== b.platforms.length ||
     new Set(b.variationIds).size !== b.variationIds.length

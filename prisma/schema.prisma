@@ -26,6 +26,7 @@ model RoleMenu {
 }
 
 model User {
+  socialPageFolders SocialPageFolder[]
   menuVisibility Json?
  sharedCourses AICourseViewer[]
   diplomaApiKeys DiplomaApiKey[]
@@ -686,6 +687,7 @@ model MetaApiQuota {
   failures Int @default(0)
 }
 model MetaConnection {
+  socialPageFolders SocialPageFolder[]
   id String @id @default(cuid())
   ownerId String
   name String
@@ -1858,4 +1860,19 @@ model SocialPublication {
  updatedAt DateTime @updatedAt
  @@index([status,nextAttemptAt], map:"SocialPublication_due_idx")
  @@index([batchId,createdAt], map:"SocialPublication_batch_idx")
+}
+
+model SocialPageFolder {
+ id String @id
+ actorId String
+ actor User @relation(fields:[actorId],references:[id],onDelete:Cascade)
+ connectionId String
+ connection MetaConnection @relation(fields:[connectionId],references:[id],onDelete:Cascade)
+ name String
+ pageIds Json
+ revision Int @default(1)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([actorId,connectionId,name])
+ @@index([actorId,connectionId],map:"SocialPageFolder_scope_idx")
 }

@@ -457,3 +457,61 @@ html:has(.social-publisher[open]) {
   margin: 8px 0;
   color: #237c63;
 }
+.publication-page-picker {
+  width: 100%;
+  padding: 14px;
+  background: #82959a08;
+  border: 1px solid #82959a44;
+  border-radius: 14px;
+}
+.publication-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.publication-folder-grid > div {
+  display: flex;
+  gap: 4px;
+}
+.publication-folder-grid > div > button:first-child {
+  flex: 1;
+}
+.publication-page-options {
+  max-height: 250px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+.publication-page-options > label {
+  padding: 10px;
+  border: 1px solid #82959a44;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.publication-page-options > label:has(input:checked) {
+  border-color: #35998a;
+  background: #35998a10;
+}
+.publication-selected-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.publication-selected-pages button {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.publication-page-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.publication-page-options .social-check > span {
+  min-width: 0;
+}
+.publication-folder-grid button,
+.publication-selected-pages button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

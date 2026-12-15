@@ -192,3 +192,72 @@ test("History distinguishes receipt from confirmed publication, and only pending
     null,
   );
 });
+
+test("Multiple destinations preserve explicit audience and reject ambiguous or oversized requests", () => {
+  const b = input();
+  const multi = scheduleSchema.parse({
+    ...b,
+    destinations: [{ pageId: b.pageId }, { pageId: "456" }, { pageId: "789" }],
+  });
+  assert.equal(validateSchedule(multi, now), "Common");
+  assert.throws(
+    () =>
+      validateSchedule(
+        { ...multi, destinations: [{ pageId: "123" }, { pageId: "123" }] },
+        now,
+      ),
+    /repetidas/,
+  );
+  assert.throws(
+    () =>
+      validateSchedule({ ...multi, destinations: [{ pageId: "456" }] }, now),
+    /principal/,
+  );
+  assert.throws(
+    () =>
+      validateSchedule(
+        { ...multi, platforms: ["INSTAGRAM"], instagramId: "9" },
+        now,
+      ),
+    /principal|Instagram/,
+  );
+  const ig = {
+    ...multi,
+    instagramId: "9",
+    platforms: ["FACEBOOK", "INSTAGRAM"] as ("FACEBOOK" | "INSTAGRAM")[],
+    destinations: [
+      { pageId: "123", instagramId: "9" },
+      { pageId: "456", instagramId: "9" },
+    ],
+  };
+  assert.throws(() => validateSchedule(ig, now), /distinto/);
+  assert.equal(
+    validateSchedule(
+      {
+        ...ig,
+        destinations: [
+          { pageId: "123", instagramId: "9" },
+          { pageId: "456", instagramId: "10" },
+        ],
+      },
+      now,
+    ),
+    "Common",
+  );
+  const huge = {
+    ...multi,
+    variationIds: Array.from({ length: 30 }, (_, i) => "v" + i),
+    destinations: Array.from({ length: 11 }, (_, i) => ({
+      pageId: i ? "1" + i : "123",
+    })),
+  };
+  assert.throws(() => validateSchedule(huge, now), /300/);
+  assert.throws(() =>
+    scheduleSchema.parse({
+      ...b,
+      destinations: Array.from({ length: 31 }, (_, i) => ({
+        pageId: String(i),
+      })),
+    }),
+  );
+});
