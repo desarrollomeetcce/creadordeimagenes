@@ -188,7 +188,7 @@ test("WhatsApp diagnosis distinguishes permission refusal, unsupported metadata 
 test("Default Page WhatsApp needs no phone and confirms only the provider native action", () => {
   assert.deepEqual(whatsappFeedAction(true), {
     type: "WHATSAPP_MESSAGE",
-    value: { app_destination: "WHATSAPP" },
+    value: { link: "" },
   });
   for (const action of [
     { type: "WHATSAPP_MESSAGE" },
@@ -227,7 +227,7 @@ test("Default Page WhatsApp needs no phone and confirms only the provider native
 test("Native Page feed includes the documented scalar CTA fields for single images and galleries", () => {
   const defaults = whatsappFeedFields(true);
   assert.equal(defaults.cta_type, "WHATSAPP_MESSAGE");
-  assert.equal("cta_link" in defaults, false);
+  assert.equal(defaults.cta_link, "");
   assert.deepEqual(defaults.call_to_action, whatsappFeedAction(true));
   const explicit = whatsappFeedFields(number);
   assert.equal(explicit.cta_link, `https://wa.me/${number}`);

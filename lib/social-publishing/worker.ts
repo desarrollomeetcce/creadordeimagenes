@@ -11,7 +11,6 @@ import { socialActor, socialAccess } from "./authorization";
 import { socialGraph, SocialGraphFailure } from "./graph";
 import {
   normalizeWhatsapp,
-  inspectConfiguredWhatsapp,
   whatsappDiagnostic,
   whatsappFeedFields,
   whatsappActionConfirmed,
@@ -205,20 +204,16 @@ export async function runSocialPublications() {
             p.steps.photos.push(String(r.id));
             await checkpoint();
           }
-          let nativeDestination = nativeNumber;
           if (nativeNumber === true) {
-            const contact = await inspectConfiguredWhatsapp(g, page);
-            p.steps.whatsappPageContact = contact;
-            if (contact.number) {
-              nativeDestination = contact.number;
-              p.steps.whatsappLinkedNumber = contact.number;
-            }
-            p.steps.whatsappNumberSource = contact.source ?? contact.state;
+            // Preserve the selected Page's own destination; metadata lookup is diagnostic only.
+            p.steps.whatsappNumberSource = "PAGE_DEFAULT";
+            delete p.steps.whatsappLinkedNumber;
+            delete p.steps.whatsappPageContact;
           }
           if (nativeNumber) {
             p.steps.whatsappStatus = "REQUESTED";
             p.steps.whatsappRequest = {
-              format: "PAGE_FEED_CTA_V4",
+              format: "PAGE_FEED_CTA_V5",
               applicationId: g.connection.appId,
               apiVersion: g.connection.apiVersion,
             };
@@ -229,7 +224,7 @@ export async function runSocialPublications() {
             `${p.pageId}/feed`,
             {
               message: p.caption,
-              ...(nativeNumber ? whatsappFeedFields(nativeDestination!) : {}),
+              ...(nativeNumber ? whatsappFeedFields(nativeNumber) : {}),
               attached_media: p.steps.photos.map((media_fbid: string) => ({
                 media_fbid,
               })),
