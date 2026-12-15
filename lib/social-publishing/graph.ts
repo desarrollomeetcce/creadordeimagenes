@@ -9,13 +9,15 @@ import {
 import { metaQuotaScope, quotaHooks } from "../meta-ads/quota";
 import { demand, AppError } from "../errors";
 import { socialAccess } from "./authorization";
-import { readPublicationPageCatalog } from "./page-catalog";
+import { readPublicationPageSources } from "./page-sources";
 import { pagePublishingIssue } from "./page-access";
 import type { Actor } from "../creative-studio/service";
 export class SocialGraphFailure extends AppError {
   constructor(
     message: string,
     public uncertain = false,
+    public graphCode: number | null = null,
+    public httpStatus: number | null = null,
   ) {
     super(message, 502);
   }
@@ -38,10 +40,14 @@ export async function socialGraph(actor: Actor, id: string) {
     file?: { bytes: Buffer; mime: string },
   ) {
     demand(
-      /^(me\/(accounts|permissions)|\d{1,40}(?:_\d{1,40})?(?:\/(photos|feed|videos|media|media_publish))?)$/.test(
+      /^(me\/(accounts|assigned_pages|permissions)|\d{1,40}(?:_\d{1,40})?(?:\/(photos|feed|videos|media|media_publish))?)$/.test(
         edge,
       ),
       "Destino Meta no permitido.",
+    );
+    demand(
+      edge !== "me/assigned_pages" || method === "GET",
+      "El directorio de páginas solo permite lectura.",
     );
     await quota.beforeRead();
     const url = new URL(
@@ -102,20 +108,22 @@ export async function socialGraph(actor: Actor, id: string) {
       throw new SocialGraphFailure(
         `Meta rechazó la operación${error.diagnostic.code !== null ? ` · código ${error.diagnostic.code}` : ""}. Revisa permisos, formato y disponibilidad de la página.`,
         method === "POST" && response.status >= 500,
+        error.diagnostic.code,
+        response.status,
       );
     }
     return value;
   }
   async function pageCatalog(selectedPageId?: string) {
-    return readPublicationPageCatalog(
-      (fields) => call("GET", "me/accounts", fields),
+    return readPublicationPageSources(
+      (source, fields) => call("GET", `me/${source}`, fields),
       auth.scopes.includes("instagram_basic") &&
         auth.scopes.includes("instagram_content_publish"),
       selectedPageId,
     );
   }
   async function pages(selectedPageId?: string) {
-    return (await pageCatalog(selectedPageId)).filter(
+    return (await pageCatalog(selectedPageId)).pages.filter(
       (p) => !pagePublishingIssue(p),
     );
   }
@@ -140,7 +148,8 @@ export async function publishingTargets(actor: Actor, id: string) {
 async function readPublishingTargets(
   g: Awaited<ReturnType<typeof socialGraph>>,
 ) {
-  const catalog = await g.pageCatalog(),
+  const result = await g.pageCatalog(),
+    catalog = result.pages,
     pages = catalog.filter((p) => !pagePublishingIssue(p));
   return {
     pages: pages.map((p) => ({
@@ -154,6 +163,8 @@ async function readPublishingTargets(
         100,
       ),
     })),
+    sourceStatus: result.sources,
+    catalogueComplete: result.complete,
     applicationId: g.connection.appId,
     inspectedPageCount: catalog.length,
     unavailablePages: catalog.flatMap((p) => {

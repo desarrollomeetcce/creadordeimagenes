@@ -592,8 +592,19 @@ export function StudioSocialPublishing({
               {targets && (
                 <small role="status">
                   {targets.pages.length} páginas disponibles con permiso para
-                  crear contenido. Si falta alguna, revisa su selección en
-                  «Revisar autorización» y pulsa «Actualizar páginas».
+                  crear contenido.
+                  {targets.inspectedPageCount != null
+                    ? ` Meta devolvió ${targets.inspectedPageCount} páginas únicas.`
+                    : ""}
+                  {!!targets.unavailablePages?.length &&
+                    ` ${targets.unavailablePages.length} sin tarea de contenido o credencial de publicación confirmada.`}
+                </small>
+              )}
+              {targets?.catalogueComplete === false && (
+                <small role="status">
+                  Catálogo parcial: Meta no permitió completar alguna fuente o
+                  no entregó un cursor de continuación. Puedes usar las páginas
+                  verificadas; la lista aún puede estar incompleta.
                 </small>
               )}
               {targets && (
@@ -615,6 +626,16 @@ export function StudioSocialPublishing({
                     El acceso para anuncios puede ser diferente del permiso para
                     publicar.
                   </small>
+                  {!!targets.sourceStatus?.length && (
+                    <small>
+                      {targets.sourceStatus
+                        .map(
+                          (s: any) =>
+                            `${s.source === "accounts" ? "Administradas" : "Asignadas"}: ${s.available ? `${s.count}${s.complete ? "" : " · incompleta"}` : "fuente no disponible para esta autorización"}`,
+                        )
+                        .join(" · ")}
+                    </small>
+                  )}
                   <label>
                     ID de la página que buscas
                     <input
