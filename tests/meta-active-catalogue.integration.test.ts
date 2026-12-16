@@ -85,6 +85,18 @@ test(
         seenAt: old,
       })),
     });
+    await db.metaAdObject.create({
+      data: {
+        id: account + "98",
+        accountId: account,
+        level: "campaign",
+        name: "Old paused",
+        status: "PAUSED",
+        effectiveStatus: "PAUSED",
+        selectedAt: old,
+        seenAt: old,
+      },
+    });
     await db.metaWorkspaceGrant.create({
       data: { userId: viewer.id, grantedById: owner.id, permission: "VIEW" },
     });
@@ -98,7 +110,7 @@ test(
         const batch = JSON.parse(
           new URLSearchParams(String(init.body)).get("batch")!,
         );
-        assert.equal(mode, "paused");
+        assert(["ok", "paused", "newRevision"].includes(mode));
         assert(batch.every((x: any) => x.method === "GET"));
         return Response.json(
           batch.map((x: any) => ({
@@ -109,8 +121,18 @@ test(
                 "https://graph.facebook.com/",
               ).pathname.slice(1),
               account_id: account,
-              status: "PAUSED",
-              effective_status: "PAUSED",
+              status: new URL(
+                x.relative_url,
+                "https://graph.facebook.com/",
+              ).pathname.endsWith("98")
+                ? "ARCHIVED"
+                : "PAUSED",
+              effective_status: new URL(
+                x.relative_url,
+                "https://graph.facebook.com/",
+              ).pathname.endsWith("98")
+                ? "ARCHIVED"
+                : "PAUSED",
             }),
           })),
         );
@@ -176,10 +198,10 @@ test(
           assert.equal(r.updated, true);
           assert.equal(r.catalogue?.complete, true);
           assert.equal(r.catalogue?.count, 28);
-          assert.equal(reads, 2);
+          assert.equal(reads, 3);
           assert.equal(
             await db.metaAdObject.count({ where: { accountId: account } }),
-            29,
+            30,
           );
           assert.equal(
             await db.metaAdDaily.count({ where: { accountId: account } }),
@@ -199,6 +221,15 @@ test(
               limit: "100",
               analysisPeriod: "today",
             }),
+          );
+          assert.equal(
+            (
+              await db.metaAdObject.findUniqueOrThrow({
+                where: { id: account + "98" },
+              })
+            ).status,
+            "ARCHIVED",
+            "Hidden deactivated objects are also rechecked by ID",
           );
           assert.equal(listing.total, 28);
           assert.equal(listing.items.length, 28);
@@ -284,7 +315,7 @@ test(
           assert.equal(refused.updated, false);
           assert.equal(
             await db.metaAdObject.count({ where: { accountId: account } }),
-            29,
+            30,
           );
         },
       );

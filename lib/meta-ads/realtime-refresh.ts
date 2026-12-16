@@ -294,13 +294,13 @@ export async function refreshVisibleMeta(
         await saveCatalogue(paused, "pausedCatalogue");
         pausedCatalogueResult = catalogueReceipt(paused.state);
       } else pausedCatalogueResult = catalogueReceipt(previousPausedCatalogue);
-      // Reconcile previously active objects outside this visible page by actual ID reads.
+      // Reconcile saved active/paused objects outside the visible page, prioritizing active ones.
       // Catalogue omission alone never changes an object's status or financial coverage.
       const extra = await db.metaAdObject.findMany({
         where: {
           accountId,
           level: b.catalogueLevel,
-          status: "ACTIVE",
+          status: { in: ["ACTIVE", "PAUSED"] },
           seenAt: { lt: at },
           id: { notIn: b.objects },
         },
@@ -311,7 +311,7 @@ export async function refreshVisibleMeta(
           effectiveStatus: true,
           seenAt: true,
         },
-        orderBy: [{ seenAt: "asc" }, { id: "asc" }],
+        orderBy: [{ status: "asc" }, { seenAt: "asc" }, { id: "asc" }],
         take: Math.min(25, 50 - objects.length),
       });
       objects.push(...extra);
