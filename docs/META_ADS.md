@@ -1,3 +1,15 @@
+## Catálogo activo en la actualización breve
+
+El refresco de estados/gasto por IDs guardados no podía descubrir campañas nuevas. Una cuenta con cuatro campañas importadas podía seguir mostrando cuatro hasta que terminara su siguiente importación. El panel también limitaba los catálogos heredados de actividad a objetos con informe en esa ventana, ocultando activos sin métricas.
+
+La vista de campañas, conjuntos o anuncios solicita ahora el catálogo configurado ACTIVE del nivel seleccionado para las cuentas autorizadas de su ámbito, incluso si la lista está vacía. Se usa Marketing API GET con filtro status IN ACTIVE, independiente de gasto y effective_status. Así se conservan también activados con revisión/incidencias o un padre pausado, distinguiendo activación de entrega real. No se activan campañas ni se modifican presupuestos.
+
+Cada cuenta conserva el turno/cooldown de 60 segundos, cuota y revisión de credencial de la actualización breve. Se leen hasta tres páginas de 100 objetos por turno; si falta catálogo, se conserva cursor privado y se muestra lectura parcial, continuando en turnos posteriores. Máximo50 páginas con error explícito; cursores repetidos, objetos/IDs ajenos y cambios de permiso/revisión impiden escribir. Las cuentas principales habilitadas siguen automáticas; las secundarias se consultan con Actualizar vista, sin habilitarlas ni cambiar preferencias. Se mantiene el máximo global de25 entradas por turno del cliente, y se detiene al ocultar la pestaña.
+
+Los metadatos se guardan antes del informe financiero, con seenAt monotónico y selección actual, sin resetear el histórico ni fabricar gasto/ventas. Un objeto visible omitido del catálogo se comprueba por ID para confirmar su nuevo estado; no se infiere que esté pausado por ausencia. El ámbito heredado por actividad admite también objetos activados sin informe, mientras los filtros explícitos de entrega/fecha/país/búsqueda siguen vigentes. La última consulta de catálogo no acredita que las métricas estén completas.
+
+Se contrastó el reporte del usuario con una consulta directa a Meta, distinguiendo cuentas de nombres parecidos. Los conteos externos no prueban qué filtros/credencial ejecutaba el servidor del módulo reportado. Pruebas locales reprodujeron cuatro guardadas y28 devueltas, vista vacía, actividad sin gasto, pausa confirmada, cuotas/cooldown, permisos, cambio de credencial y continuidad del histórico. El despliegue del VPS sigue sin verificación autenticada.
+
 ## Coherencia de cuotas en Conexiones y Rendimiento
 
 La cuota vigente proviene de MetaApiQuota en el mismo ámbito compartido app+usuario/token usado por las consultas. Los estados históricos de cada cuenta no bastan para declarar un límite actual. Conexiones y progreso/Rendimiento leen ese estado agrupado sin consultar Meta; la espera pacing permanece independiente. Al terminar una pausa puede haber sincronizaciones pendientes de reanudar y datos sin actualizar. No se borran horarios, errores ni avances por cambiar el indicador.

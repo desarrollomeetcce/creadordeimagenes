@@ -6768,3 +6768,5 @@ import "./campaign-total-sales.test";
 import "./total-country-sources.test";
 
 import "./workbook-tab-link.test";
+
+import "./meta-active-catalogue.test";

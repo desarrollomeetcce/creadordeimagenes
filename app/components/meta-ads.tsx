@@ -3883,7 +3883,9 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                     </div>
                     <div className="meta-pinned-actions">
                       <MetaVisibleRefresh
-                        manualOnly={!items.length && !selected && !selectionDetail}
+                        manualOnly={!items.length && !selected && !selectionDetail && !chosen.length}
+                        catalogueLevel={!selected && !selectionDetail ? level as "campaign" | "adset" | "ad" : undefined}
+                        catalogueAccountIds={!selected && !selectionDetail ? chosen.map(a => a.id) : []}
                         items={selectionDetail
                           ? selectedObjects.filter(o => selectionDetail.ids.includes(o.id))
                           : selected ? [selected] : items.length ? items : refreshTargets}

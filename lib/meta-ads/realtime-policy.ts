@@ -1,4 +1,6 @@
+import type { ActiveCatalogueState } from "./active-catalogue";
 export type RealtimeState = {
+  catalogue?: ActiveCatalogueState | null;
   priorityUntil?: string;
   quotaScopeHash?: string;
   claim?: string;
@@ -41,9 +43,17 @@ export function metaPeriodCovered(
   history: { since: string; until: string } | null,
 ) {
   if (realtimeCoverage(raw, objectId, since, until)) return true;
-  if (!history || since < history.since || since > history.until || until < since) return false;
+  if (
+    !history ||
+    since < history.since ||
+    since > history.until ||
+    until < since
+  )
+    return false;
   if (until <= history.until) return true;
-  const tail = new Date(Date.parse(history.until) + 86400000).toISOString().slice(0, 10);
+  const tail = new Date(Date.parse(history.until) + 86400000)
+    .toISOString()
+    .slice(0, 10);
   return realtimeCoverage(raw, objectId, tail, until);
 }
 /** Keep completed rows from other pages of the same two-day window/revision.

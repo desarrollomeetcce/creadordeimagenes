@@ -130,8 +130,11 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
       404,
     );
   }
-  const evaluationChoice=params.get("evaluationPeriod")??"14";
-  demand(["14","selected"].includes(evaluationChoice),"Periodo de evaluación inválido.");
+  const evaluationChoice = params.get("evaluationPeriod") ?? "14";
+  demand(
+    ["14", "selected"].includes(evaluationChoice),
+    "Periodo de evaluación inválido.",
+  );
   const analysisPeriod = params.get("analysisPeriod") ?? "today";
   demand(
     ["today", "7", "14", "15", "30", "lifetime", "custom"].includes(
@@ -211,12 +214,18 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
             ...(cutoff ? { selectedAt: { gte: cutoff } } : {}),
             ...(run?.plan === "activity" && run.since && run.until
               ? {
-                  daily: {
-                    some: {
-                      day: { gte: run.since, lte: run.until },
-                      scope: "7d_click,1d_view|impression",
+                  OR: [
+                    { status: "ACTIVE" },
+                    { effectiveStatus: "ACTIVE" },
+                    {
+                      daily: {
+                        some: {
+                          day: { gte: run.since, lte: run.until },
+                          scope: "7d_click,1d_view|impression",
+                        },
+                      },
                     },
-                  },
+                  ],
                 }
               : {}),
           };
@@ -581,7 +590,10 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
     return {
       ...o,
       campaignTask:
-        inventoryTasks.get(o.aliasId + "|" + o.aliasCountry) ?? (o.level === "campaign" && (!o.aliasId || !o.aliasCountry) ? "SYNC" : "NONE"),
+        inventoryTasks.get(o.aliasId + "|" + o.aliasCountry) ??
+        (o.level === "campaign" && (!o.aliasId || !o.aliasCountry)
+          ? "SYNC"
+          : "NONE"),
       stale,
       statusStale: statusIsStale(
         o.seenAt,
