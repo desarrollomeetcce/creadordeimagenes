@@ -31,7 +31,7 @@ test("Active catalogue uses configured status and preserves non-delivering activ
   assert.equal(value.objects[0].effectiveStatus, "WITH_ISSUES");
   assert(value.state.complete);
   assert.equal(calls[0][0], "campaigns");
-  assert.equal(calls[0][1].configuredActive, true);
+  assert.equal(calls[0][1].configuredStatus, "ACTIVE");
 });
 test("Active catalogue pages in bounded batches and resumes without restarting history", async () => {
   const reads: (string | undefined)[] = [];
@@ -102,9 +102,92 @@ test("Configured-active provider reads are account-scoped GETs without a spend/e
   try {
     await new MetaReader("synthetic-hidden", "API", "v26.0").get("campaigns", {
       accountId: "1",
-      configuredActive: true,
+      configuredStatus: "ACTIVE",
     });
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("Paused catalogue has an independent cursor and includes newly discovered paused objects", async () => {
+  const calls: any[] = [];
+  const reader = {
+    get: async (_op: any, q: any) => {
+      calls.push(q);
+      return {
+        data: [row("91", { status: "PAUSED", effective_status: "PAUSED" })],
+        ...(q.after ? {} : { after: "paused-page-2" }),
+      };
+    },
+  };
+  const first = await readActiveCatalogue(
+    reader,
+    "1",
+    "campaign",
+    undefined,
+    "PAUSED",
+    1,
+  );
+  assert.equal(first.state.complete, false);
+  assert.equal(first.objects[0].status, "PAUSED");
+  const next = await readActiveCatalogue(
+    reader,
+    "1",
+    "campaign",
+    first.state,
+    "PAUSED",
+    1,
+  );
+  assert.equal(next.state.complete, true);
+  assert.equal(calls[1].after, "paused-page-2");
+  assert.equal(calls[0].configuredStatus, "PAUSED");
+  const active = await readActiveCatalogue(
+    {
+      get: async (_op, q) => {
+        assert.equal(q?.after, undefined);
+        return { data: [] };
+      },
+    },
+    "1",
+    "campaign",
+    first.state,
+  );
+  assert.equal(active.state.count, 0);
+});
+
+import { catalogueFreshness } from "../lib/meta-ads/catalogue-freshness";
+test("Selection freshness requires complete recent receipts for both states and every account", () => {
+  const now = Date.now(),
+    recent = {
+      level: "campaign",
+      complete: true,
+      checkedAt: new Date(now).toISOString(),
+    };
+  const receipts = {
+    one: { active: recent, paused: recent },
+    two: { active: recent, paused: { ...recent, complete: false } },
+  };
+  assert.deepEqual(
+    catalogueFreshness(receipts, ["one", "two", "two"], "campaign", now),
+    { total: 2, active: 2, paused: 1 },
+  );
+  assert.deepEqual(
+    catalogueFreshness(
+      receipts,
+      ["one", "two", "missing"],
+      "campaign",
+      now + 121000,
+    ),
+    { total: 3, active: 0, paused: 0 },
+  );
+  assert.deepEqual(catalogueFreshness(receipts, ["one"], "ad", now), {
+    total: 1,
+    active: 0,
+    paused: 0,
+  });
+  assert.deepEqual(catalogueFreshness(receipts, ["one"], "campaign", now - 1), {
+    total: 1,
+    active: 0,
+    paused: 0,
+  });
 });

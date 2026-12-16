@@ -1,3 +1,13 @@
+## Prevención de desactualización: activados y desactivados
+
+La actualización breve recorre ahora dos catálogos independientes por cuenta y nivel: ACTIVE tiene prioridad (hasta300 objetos/turno) y, cuando ese recorrido está completo, PAUSED continúa su propia paginación (hasta100/turno). Ambos conservan su cursor privado y revisión; al cambiar la credencial se descartan los dos. La lectura parcial se informa como pendiente. Los catálogos no sustituyen el histórico ni se usan como prueba de gasto.
+
+Además de los elementos visibles, se eligen hasta25 objetos antes activados que aún tienen un estado antiguo y no fueron renovados por los catálogos. Se comprueban por ID mediante el lote público exclusivamente GET, con un máximo total de50 estados por petición y rotación por fecha de verificación. Así se detectan pausas fuera de la página visible sin inferir estados a partir de una ausencia. Las comprobaciones adicionales solo actualizan estado: no generan importes, ceros ni cobertura financiera para objetos que no se consultaron en informes. Se mantiene la retención de ventas/vínculos al confirmar estados de campañas.
+
+La vista expone por separado cuántas cuentas tienen una comprobación completa reciente del catálogo activado y del desactivado. Faltantes, parciales, otro nivel, fechas futuras o comprobaciones de más de2min no cuentan como recientes. Un temporizador local retira esa indicación aunque Meta esté en pausa, sin nuevas llamadas al proveedor. El indicador acredita la última comprobación completa del catálogo; cada fila y sus métricas conservan sus propias fechas y cobertura.
+
+Se conservan permisos, cuotas, cooldown60s, cuentas secundarias a petición, pausa de pestaña oculta y cursores históricos. No hay promesa de tiempo real instantáneo cuando Meta impone pausas o los catálogos son grandes: el estado pendiente queda explícito en lugar de afirmar que todo está al día.
+
 ## Catálogo activo en la actualización breve
 
 El refresco de estados/gasto por IDs guardados no podía descubrir campañas nuevas. Una cuenta con cuatro campañas importadas podía seguir mostrando cuatro hasta que terminara su siguiente importación. El panel también limitaba los catálogos heredados de actividad a objetos con informe en esa ventana, ocultando activos sin métricas.

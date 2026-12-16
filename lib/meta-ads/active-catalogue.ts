@@ -6,6 +6,7 @@ import type { MetaReader, Operation } from "./provider";
 export type CatalogueLevel = "campaign" | "adset" | "ad";
 export type ActiveCatalogueState = {
   level: CatalogueLevel;
+  status?: "ACTIVE" | "PAUSED";
   after?: string;
   visited?: string[];
   pages: number;
@@ -26,32 +27,41 @@ export async function readActiveCatalogue(
   accountId: string,
   level: CatalogueLevel,
   previous?: ActiveCatalogueState | null,
+  status: "ACTIVE" | "PAUSED" = "ACTIVE",
+  budget = 3,
 ) {
-  const resume = previous?.level === level && !previous.complete;
+  demand(
+    Number.isInteger(budget) && budget >= 1 && budget <= 3,
+    "Presupuesto de lectura inválido.",
+  );
+  const resume =
+    previous?.level === level &&
+    (previous.status ?? "ACTIVE") === status &&
+    !previous.complete;
   let after = resume ? previous.after : undefined;
   let pages = resume ? previous.pages : 0;
   let count = resume ? previous.count : 0;
   const visited = new Set(resume ? previous.visited : []);
   const ids = new Set<string>();
   const objects: ReturnType<typeof metadata>[] = [];
-  for (let batch = 0; batch < 3; batch++) {
+  for (let batch = 0; batch < budget; batch++) {
     demand(
       pages < 50,
-      "El catálogo activo superó 50 páginas; la lectura sigue incompleta.",
+      "El catálogo de estados superó 50 páginas; la lectura sigue incompleta.",
       502,
     );
     if (after) {
       const key = hash(after);
       demand(
         !visited.has(key),
-        "Meta repitió un cursor del catálogo activo.",
+        "Meta repitió un cursor del catálogo de estados.",
         502,
       );
       visited.add(key);
     }
     const result = await reader.get(operations[level], {
       accountId,
-      configuredActive: true,
+      configuredStatus: status,
       after,
     });
     pages++;
@@ -62,23 +72,24 @@ export async function readActiveCatalogue(
           typeof row.status === "string" &&
           typeof row.effective_status === "string" &&
           !!row.effective_status,
-        "Meta devolvió objetos repetidos o estados incompletos en el catálogo activo.",
+        "Meta devolvió objetos repetidos o estados incompletos en el catálogo de estados.",
         502,
       );
       ids.add(object.id);
-      if (row.status === "ACTIVE") objects.push(object);
+      if (row.status === status) objects.push(object);
     }
-    count += result.data.filter((row) => row.status === "ACTIVE").length;
+    count += result.data.filter((row) => row.status === status).length;
     after = result.after;
     if (!after) break;
     demand(
       !visited.has(hash(after)),
-      "Meta repitió un cursor del catálogo activo.",
+      "Meta repitió un cursor del catálogo de estados.",
       502,
     );
   }
   const state: ActiveCatalogueState = {
     level,
+    status,
     pages,
     count,
     complete: !after,
