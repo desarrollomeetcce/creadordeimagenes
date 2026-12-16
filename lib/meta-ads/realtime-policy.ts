@@ -1,6 +1,7 @@
 import type { ActiveCatalogueState } from "./active-catalogue";
 export type RealtimeState = {
   catalogue?: ActiveCatalogueState | null;
+  pausedCatalogue?: ActiveCatalogueState | null;
   priorityUntil?: string;
   quotaScopeHash?: string;
   claim?: string;

@@ -6,6 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  catalogueFreshness,
+  type CatalogueReceipts,
+} from "../../lib/meta-ads/catalogue-freshness";
 import { visibleRefreshDelay } from "../../lib/meta-ads/realtime-policy";
 import { fetchJsonResponse } from "../../lib/http-response";
 type Target = { id: string; accountId: string };
@@ -20,6 +24,12 @@ type Result = {
   waiting?: boolean;
   authorizationRequired?: boolean;
   error?: string | null;
+  pausedCatalogue?: {
+    level: string;
+    complete: boolean;
+    count: number;
+    checkedAt: string;
+  } | null;
   catalogue?: {
     level: string;
     complete: boolean;
@@ -57,6 +67,10 @@ export function MetaVisibleRefresh({
     [notice, setNotice] = useState(""),
     [auth, setAuth] = useState(false),
     [checkedAt, setCheckedAt] = useState(""),
+    [freshnessAt, setFreshnessAt] = useState(Date.now),
+    [catalogues, setCatalogues] = useState<Record<string, CatalogueReceipts>>(
+      {},
+    ),
     [recoveryUntil, setRecoveryUntil] = useState<number | null>(null),
     [pausedUntil, setPausedUntil] = useState<number | null>(null),
     running = useRef(false);
@@ -120,7 +134,7 @@ export function MetaVisibleRefresh({
       if (!allPairs.length) {
         if (key !== "[]")
           setNotice(
-            "Esta selección se actualiza a petición. Pulsa Actualizar vista para consultar el catálogo activo y los datos recientes.",
+            "Esta selección se actualiza a petición. Pulsa Actualizar vista para consultar el catálogos de activados y desactivados y los datos recientes.",
           );
         return;
       }
@@ -185,6 +199,21 @@ export function MetaVisibleRefresh({
                 }),
               },
             );
+            if (
+              (r.catalogue || r.pausedCatalogue) &&
+              mounted.current &&
+              currentKey.current === fetchScope
+            ) {
+              setCatalogues((previous) => ({
+                ...previous,
+                [accountId]: {
+                  ...previous[accountId],
+                  ...(r.catalogue ? { active: r.catalogue } : {}),
+                  ...(r.pausedCatalogue ? { paused: r.pausedCatalogue } : {}),
+                },
+              }));
+              setFreshnessAt(Date.now());
+            }
             const accountChanged =
               r.updated ||
               !!r.statusUpdated ||
@@ -244,6 +273,10 @@ export function MetaVisibleRefresh({
             if (r.catalogue && !r.catalogue.complete)
               errors.push(
                 "El catálogo activo sigue cargándose. Los elementos recibidos ya están disponibles y se continuará con la siguiente página.",
+              );
+            if (r.pausedCatalogue && !r.pausedCatalogue.complete)
+              errors.push(
+                "El catálogo de desactivados sigue cargándose; se continuará con la siguiente página.",
               );
             if (r.error) errors.push(r.error);
             else if (r.waiting && !r.covered)
@@ -309,9 +342,12 @@ export function MetaVisibleRefresh({
   useEffect(() => {
     mounted.current = true;
     setCheckedAt("");
+    setCatalogues({});
+    setFreshnessAt(Date.now());
     setNotice("");
     setPausedUntil(null);
     const tick = () => {
+      setFreshnessAt(Date.now());
       void refreshRef.current();
     };
     if (timer.current) clearTimeout(timer.current);
@@ -325,6 +361,19 @@ export function MetaVisibleRefresh({
       document.removeEventListener("visibilitychange", tick);
     };
   }, [fetchScope]);
+  useEffect(() => {
+    if (!catalogueLevel) return;
+    const expiry = setInterval(() => {
+      if (document.visibilityState === "visible") setFreshnessAt(Date.now());
+    }, 15000);
+    return () => clearInterval(expiry);
+  }, [catalogueKey]);
+  const freshness = catalogueFreshness(
+    catalogues,
+    catalogueAccountIds.filter((id) => allowed.has(id)),
+    catalogueLevel ?? "",
+    freshnessAt,
+  );
   if (key === "[]" && !extraActions) return null;
   return (
     <section
@@ -344,7 +393,7 @@ export function MetaVisibleRefresh({
           (notice ? notice + ". " : "") +
           (manualOnly
             ? "Consulta hasta 25 candidatos de esta selección para recuperar la entrega de hoy. No carga el catálogo ni el histórico."
-            : "Consulta el catálogo activo, los estados y el gasto reciente cada 60 s, respetando las esperas de Meta. No espera al histórico.")
+            : "Consulta los catálogos de activados y desactivados, los estados y el gasto reciente cada 60 s, respetando las esperas de Meta. No espera al histórico.")
         }
       >
         {busy
@@ -353,6 +402,16 @@ export function MetaVisibleRefresh({
             ? "Meta en pausa"
             : "↻ Actualizar vista"}
       </button>
+      {freshness.total > 0 && (
+        <small className="meta-catalogue-freshness" role="status">
+          Última comprobación completa (≤2 min) · Activados: {freshness.active}/
+          {freshness.total} cuentas · Desactivados: {freshness.paused}/
+          {freshness.total} cuentas.
+          {(freshness.active < freshness.total ||
+            freshness.paused < freshness.total) &&
+            " Hay cuentas pendientes, parciales o sin comprobación reciente."}
+        </small>
+      )}
       {extraActions && (
         <details className="meta-update-options">
           <summary
@@ -389,7 +448,7 @@ export function MetaVisibleRefresh({
             {notice ||
               (manualOnly
                 ? "Pulsa Actualizar vista para consultar hasta 25 elementos de esta selección."
-                : "Catálogo activo, estados y gasto reciente · consulta cada 60 s")}
+                : "Catálogos de estados y gasto reciente · consulta cada 60 s")}
           </small>
           <small>
             Verde: activado · Gris: pausado · Borde ámbar: último estado sin

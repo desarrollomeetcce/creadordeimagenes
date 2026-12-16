@@ -60,7 +60,7 @@ export async function refreshVisibleMeta(
     "La actualización breve requiere Marketing API.",
     409,
   );
-  const objects = await db.metaAdObject.findMany({
+  const visibleObjects = await db.metaAdObject.findMany({
     where: { id: { in: b.objects }, accountId },
     select: {
       id: true,
@@ -71,10 +71,11 @@ export async function refreshVisibleMeta(
     },
   });
   demand(
-    objects.length === b.objects.length,
+    visibleObjects.length === b.objects.length,
     "Hay elementos de otra cuenta o no disponibles.",
     404,
   );
+  const objects = [...visibleObjects];
   if (
     !b.manual &&
     !b.recover &&
@@ -122,6 +123,7 @@ export async function refreshVisibleMeta(
   }
   const recovery = { wait: null as Date | null };
   let previousCatalogue: ActiveCatalogueState | null = null;
+  let previousPausedCatalogue: ActiveCatalogueState | null = null;
   const acquired = await transaction(async (tx, s) => {
     const quotaScope = a.connection.encryptedToken
       ? metaQuotaScope(
@@ -153,6 +155,8 @@ export async function refreshVisibleMeta(
         }
       }
     }
+    previousPausedCatalogue =
+      s.revision === a.connection.revision ? (s.pausedCatalogue ?? null) : null;
     previousCatalogue =
       s.revision === a.connection.revision ? (s.catalogue ?? null) : null;
     await tx.metaAdAccount.update({
@@ -162,7 +166,13 @@ export async function refreshVisibleMeta(
           ...s,
           claim,
           ...(s.revision !== a.connection.revision
-            ? { coverage: {}, objects: [], checkedAt: null, catalogue: null }
+            ? {
+                coverage: {},
+                objects: [],
+                checkedAt: null,
+                catalogue: null,
+                pausedCatalogue: null,
+              }
             : {}),
           quotaScopeHash: a.connection.encryptedToken
             ? metaQuotaScope(
@@ -191,6 +201,7 @@ export async function refreshVisibleMeta(
     return {
       updated: false,
       catalogue: catalogueReceipt(s.catalogue),
+      pausedCatalogue: catalogueReceipt(s.pausedCatalogue),
       waiting: true,
       nextAt: recovery.wait?.toISOString() ?? s.nextAt ?? null,
       recoveryAt: recovery.wait?.toISOString() ?? null,
@@ -212,49 +223,98 @@ export async function refreshVisibleMeta(
   }
   let statusUpdated = false;
   let catalogueResult: ReturnType<typeof catalogueReceipt> = null;
+  let pausedCatalogueResult: ReturnType<typeof catalogueReceipt> = null;
   const freshCatalogueIds = new Set<string>();
   try {
     const { reader: r } = await reader(a.connectionId, true, true);
     if (b.catalogueLevel) {
+      const saveCatalogue = async (
+        catalogue: Awaited<ReturnType<typeof readActiveCatalogue>>,
+        key: "catalogue" | "pausedCatalogue",
+      ) => {
+        await transaction(async (tx, s) => {
+          demand(s.claim === claim, "Otra actualización tomó el turno.", 409);
+          const existing = catalogue.objects.length
+            ? await tx.metaAdObject.findMany({
+                where: { id: { in: catalogue.objects.map((o) => o.id) } },
+                select: { id: true, accountId: true, level: true },
+              })
+            : [];
+          demand(
+            existing.every(
+              (o) => o.accountId === accountId && o.level === b.catalogueLevel,
+            ),
+            "Meta devolvió un elemento de otra cuenta o nivel.",
+            502,
+          );
+          await writeSyncPage(tx, catalogue.objects, [], true, at);
+          if (b.catalogueLevel === "campaign" && catalogue.objects.length)
+            await (
+              await import("./paused-sales-retention")
+            ).retainPausedSalesRows(
+              tx,
+              catalogue.objects.map((o) => o.id),
+              at,
+            );
+          if (catalogue.objects.length)
+            await tx.metaAdObject.updateMany({
+              where: {
+                accountId,
+                id: { in: catalogue.objects.map((o) => o.id) },
+                OR: [{ selectedAt: null }, { selectedAt: { lt: at } }],
+              },
+              data: { selectedAt: at },
+            });
+          await tx.metaAdAccount.update({
+            where: { id: accountId },
+            data: { realtimeState: { ...s, [key]: catalogue.state } },
+          });
+        });
+
+        catalogue.objects.forEach((o) => freshCatalogueIds.add(o.id));
+        statusUpdated = true;
+      };
       const catalogue = await readActiveCatalogue(
         r,
         accountId,
         b.catalogueLevel,
         previousCatalogue,
       );
-      await transaction(async (tx, s) => {
-        demand(s.claim === claim, "Otra actualización tomó el turno.", 409);
-        const existing = catalogue.objects.length
-          ? await tx.metaAdObject.findMany({
-              where: { id: { in: catalogue.objects.map((o) => o.id) } },
-              select: { id: true, accountId: true, level: true },
-            })
-          : [];
-        demand(
-          existing.every(
-            (o) => o.accountId === accountId && o.level === b.catalogueLevel,
-          ),
-          "Meta devolvió un elemento de otra cuenta o nivel.",
-          502,
-        );
-        await writeSyncPage(tx, catalogue.objects, [], true, at);
-        if (catalogue.objects.length)
-          await tx.metaAdObject.updateMany({
-            where: {
-              accountId,
-              id: { in: catalogue.objects.map((o) => o.id) },
-              OR: [{ selectedAt: null }, { selectedAt: { lt: at } }],
-            },
-            data: { selectedAt: at },
-          });
-        await tx.metaAdAccount.update({
-          where: { id: accountId },
-          data: { realtimeState: { ...s, catalogue: catalogue.state } },
-        });
-      });
-      catalogue.objects.forEach((o) => freshCatalogueIds.add(o.id));
-      statusUpdated = true;
+      await saveCatalogue(catalogue, "catalogue");
       catalogueResult = catalogueReceipt(catalogue.state);
+      if (catalogue.state.complete) {
+        const paused = await readActiveCatalogue(
+          r,
+          accountId,
+          b.catalogueLevel,
+          previousPausedCatalogue,
+          "PAUSED",
+          1,
+        );
+        await saveCatalogue(paused, "pausedCatalogue");
+        pausedCatalogueResult = catalogueReceipt(paused.state);
+      } else pausedCatalogueResult = catalogueReceipt(previousPausedCatalogue);
+      // Reconcile saved active/paused objects outside the visible page, prioritizing active ones.
+      // Catalogue omission alone never changes an object's status or financial coverage.
+      const extra = await db.metaAdObject.findMany({
+        where: {
+          accountId,
+          level: b.catalogueLevel,
+          status: { in: ["ACTIVE", "PAUSED"] },
+          seenAt: { lt: at },
+          id: { notIn: b.objects },
+        },
+        select: {
+          id: true,
+          level: true,
+          status: true,
+          effectiveStatus: true,
+          seenAt: true,
+        },
+        orderBy: [{ status: "asc" }, { seenAt: "asc" }, { id: "asc" }],
+        take: Math.min(25, 50 - objects.length),
+      });
+      objects.push(...extra);
     }
     // Reuse only already-verified states within the existing120s freshness window.
     // The spend report below still runs; stale/missing states and explicit recovery recheck Meta.
@@ -348,9 +408,10 @@ export async function refreshVisibleMeta(
       });
     });
     statusUpdated ||= stale.length > 0;
+    const reported = [...seen].filter((id) => b.objects.includes(id));
     const daily: Record<string, unknown>[] = [];
     for (const level of ["campaign", "adset", "ad"]) {
-      const ids = objects
+      const ids = visibleObjects
         .filter((o) => o.level === level && seen.has(o.id))
         .map((o) => o.id);
       if (!ids.length) continue;
@@ -446,17 +507,20 @@ export async function refreshVisibleMeta(
         data: {
           realtimeState: {
             ...(s.catalogue ? { catalogue: s.catalogue } : {}),
+            ...(s.pausedCatalogue
+              ? { pausedCatalogue: s.pausedCatalogue }
+              : {}),
             quotaScopeHash: s.quotaScopeHash ?? "",
             priorityUntil: new Date(at.getTime() + 90000).toISOString(),
             checkedAt: at.toISOString(),
             statusAt,
             since,
             until: today,
-            objects: [...seen],
+            objects: reported,
             coverage: mergeRealtimeCoverage(
               s,
               b.objects,
-              [...seen],
+              reported,
               since,
               today,
               a.connection.revision,
@@ -471,8 +535,10 @@ export async function refreshVisibleMeta(
     return {
       updated: true,
       catalogue: catalogueResult,
+      pausedCatalogue: pausedCatalogueResult,
       statusUpdated,
-      covered: b.objects.length > 0,
+      covered:
+        b.objects.length > 0 && b.objects.every((id) => reported.includes(id)),
       checkedAt: at.toISOString(),
       count: seen.size,
       since,
@@ -523,6 +589,7 @@ export async function refreshVisibleMeta(
     return {
       updated: false,
       catalogue: catalogueResult,
+      pausedCatalogue: pausedCatalogueResult,
       statusUpdated,
       error: message,
       authorizationRequired: auth,

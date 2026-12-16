@@ -35,7 +35,7 @@ export type Query = {
   objectId?: string;
   aggregate?: boolean;
   activeOnly?: boolean;
-  configuredActive?: boolean;
+  configuredStatus?: "ACTIVE" | "PAUSED";
   inventoryAll?: boolean;
   ids?: string[];
   accountView?: "minimal" | "metadata" | "status" | "business";
@@ -1060,8 +1060,8 @@ export class MetaReader {
   }
   async get(op: Operation, q: Query = {}): Promise<Page> {
     demand(
-      !q.configuredActive || (this.transport === "API" && ["campaigns", "adsets", "ads"].includes(op) && /^\d{1,40}$/.test(q.accountId ?? "") && !q.campaignId && !q.activeOnly && !q.objectId && !q.ids && !q.insightIds),
-      "La consulta de catálogo activo requiere un nivel y cuenta de Marketing API.", 409,
+      !q.configuredStatus || (["ACTIVE", "PAUSED"].includes(q.configuredStatus) && this.transport === "API" && ["campaigns", "adsets", "ads"].includes(op) && /^\d{1,40}$/.test(q.accountId ?? "") && !q.campaignId && !q.activeOnly && !q.objectId && !q.ids && !q.insightIds),
+      "La consulta de catálogo de estados requiere un nivel y cuenta de Marketing API.", 409,
     );
     if (this.transport === "API") {
       demand(
@@ -1148,13 +1148,13 @@ export class MetaReader {
         "fields",
         op === "accounts"
           ? accountFields[q.accountView ?? "minimal"]
-          : ((q.objectId || q.activeOnly || q.inventoryAll || q.configuredActive) && op !== "insights"
+          : ((q.objectId || q.activeOnly || q.inventoryAll || q.configuredStatus) && op !== "insights"
               ? "account_id,"
               : "") + fields(op),
       );
       u.searchParams.set("limit", "100");
-      if (q.configuredActive)
-        u.searchParams.set("filtering", JSON.stringify([{field: "status", operator: "IN", value: ["ACTIVE"]}]));
+      if (q.configuredStatus)
+        u.searchParams.set("filtering", JSON.stringify([{field: "status", operator: "IN", value: [q.configuredStatus]}]));
       if (q.activeOnly)
         u.searchParams.set(
           "effective_status",

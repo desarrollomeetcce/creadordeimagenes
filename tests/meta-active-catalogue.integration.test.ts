@@ -85,6 +85,18 @@ test(
         seenAt: old,
       })),
     });
+    await db.metaAdObject.create({
+      data: {
+        id: account + "98",
+        accountId: account,
+        level: "campaign",
+        name: "Old paused",
+        status: "PAUSED",
+        effectiveStatus: "PAUSED",
+        selectedAt: old,
+        seenAt: old,
+      },
+    });
     await db.metaWorkspaceGrant.create({
       data: { userId: viewer.id, grantedById: owner.id, permission: "VIEW" },
     });
@@ -98,7 +110,7 @@ test(
         const batch = JSON.parse(
           new URLSearchParams(String(init.body)).get("batch")!,
         );
-        assert.equal(mode, "paused");
+        assert(["ok", "paused", "newRevision"].includes(mode));
         assert(batch.every((x: any) => x.method === "GET"));
         return Response.json(
           batch.map((x: any) => ({
@@ -109,8 +121,18 @@ test(
                 "https://graph.facebook.com/",
               ).pathname.slice(1),
               account_id: account,
-              status: "PAUSED",
-              effective_status: "PAUSED",
+              status: new URL(
+                x.relative_url,
+                "https://graph.facebook.com/",
+              ).pathname.endsWith("98")
+                ? "ARCHIVED"
+                : "PAUSED",
+              effective_status: new URL(
+                x.relative_url,
+                "https://graph.facebook.com/",
+              ).pathname.endsWith("98")
+                ? "ARCHIVED"
+                : "PAUSED",
             }),
           })),
         );
@@ -122,9 +144,28 @@ test(
       }
       if (mode === "newRevision") assert(!u.searchParams.has("after"));
       assert.equal(u.pathname, `/v26.0/act_${account}/campaigns`);
-      assert.deepEqual(JSON.parse(u.searchParams.get("filtering")!), [
-        { field: "status", operator: "IN", value: ["ACTIVE"] },
-      ]);
+      const wanted = JSON.parse(u.searchParams.get("filtering")!)[0].value[0];
+      assert(["ACTIVE", "PAUSED"].includes(wanted));
+      if (wanted === "PAUSED")
+        return Response.json({
+          data: [
+            {
+              id: account + "99",
+              account_id: account,
+              name: "Paused outside saved catalogue",
+              status: "PAUSED",
+              effective_status: "PAUSED",
+            },
+          ],
+          ...(mode === "paused"
+            ? {
+                paging: {
+                  next: "https://graph.facebook.com/next",
+                  cursors: { after: "paused-next" },
+                },
+              }
+            : {}),
+        });
       if (mode === "revision")
         await db.metaConnection.update({
           where: { id: connection.id },
@@ -157,10 +198,10 @@ test(
           assert.equal(r.updated, true);
           assert.equal(r.catalogue?.complete, true);
           assert.equal(r.catalogue?.count, 28);
-          assert.equal(reads, 1);
+          assert.equal(reads, 3);
           assert.equal(
             await db.metaAdObject.count({ where: { accountId: account } }),
-            28,
+            30,
           );
           assert.equal(
             await db.metaAdDaily.count({ where: { accountId: account } }),
@@ -176,10 +217,19 @@ test(
             new URLSearchParams({
               accounts: account,
               level: "campaign",
-              state: "all",
+              state: "active",
               limit: "100",
               analysisPeriod: "today",
             }),
+          );
+          assert.equal(
+            (
+              await db.metaAdObject.findUniqueOrThrow({
+                where: { id: account + "98" },
+              })
+            ).status,
+            "ARCHIVED",
+            "Hidden deactivated objects are also rechecked by ID",
           );
           assert.equal(listing.total, 28);
           assert.equal(listing.items.length, 28);
@@ -194,7 +244,7 @@ test(
           mode = "paused";
           const oid = account + "01";
           const result = await refreshVisibleMeta(actor, account, {
-            objects: [oid],
+            objects: [],
             catalogueLevel: "campaign",
             manual: true,
           });
@@ -203,6 +253,11 @@ test(
             where: { id: oid },
           });
           assert.equal(paused.status, "PAUSED");
+          assert.equal(
+            await db.metaAdDaily.count({ where: { accountId: account } }),
+            0,
+            "Offscreen state checks never invent financial coverage",
+          );
           mode = "ok";
         },
       );
@@ -260,7 +315,7 @@ test(
           assert.equal(refused.updated, false);
           assert.equal(
             await db.metaAdObject.count({ where: { accountId: account } }),
-            28,
+            30,
           );
         },
       );
