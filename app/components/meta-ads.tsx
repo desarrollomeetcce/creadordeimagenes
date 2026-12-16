@@ -1389,6 +1389,8 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
 
   const summaryScope = useRef("");
   const summaryDisplayScope = useRef("");
+  const reportDisplayScope = useRef("");
+  const [reportError, setReportError] = useState("");
   const storedVersions = useRef(new Map<string, string | null>());
   const syncVersions = useRef(new Map<string, string | null>());
   const historicalVersions = useRef(new Map<string, number>());
@@ -1495,8 +1497,9 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
     reportInFlight.current = true;
     void (async () => {
       setLoading(true);
+      setReportError("");
       setRefreshTargets([]);
-      const summaryInputs = [
+      const reportInputs = [
         tab,
         level,
         accountKey,
@@ -1520,14 +1523,26 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
         calendar,
         since,
         until,
-        summarySelectionKey,
       ];
+      const summaryInputs = [...reportInputs, summarySelectionKey];
       const summaryKey = JSON.stringify([
         ...summaryInputs,
         revision,
         reportRevision,
       ]);
       const summaryViewKey = JSON.stringify(summaryInputs);
+      // Retain matching rows during refresh, but never label a previous scope
+      // (for example Peru) with the newly selected filters (for example Colombia).
+      const reportViewKey = JSON.stringify(reportInputs);
+      if (reportDisplayScope.current !== reportViewKey) {
+        reportDisplayScope.current = reportViewKey;
+        setItems([]);
+        setPendingCampaigns([]);
+        setTotal(0);
+        setLimited(false);
+        setSelected(null);
+        setSelectionDetail(null);
+      }
       const withSummary = summaryScope.current !== summaryKey;
       if (withSummary) {
         summaryScope.current = "";
@@ -1584,8 +1599,10 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           }
         })
         .catch((e) => {
-          if (serial.current === current && e.name !== "AbortError")
+          if (serial.current === current && e.name !== "AbortError") {
+            setReportError(e.message || "No se pudieron consultar los resultados.");
             setMessage(e.message);
+          }
         })
         .finally(() => {
           if (serial.current === current) {
@@ -3968,7 +3985,13 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                   >
                     {loading ? "Consultando estadísticas guardadas…" : ""}
                   </div>
-                  {!loading && !items.length && (
+                  {reportError && (
+                    <section className="notice" role="alert">
+                      <p>No se pudieron actualizar los resultados con los filtros elegidos: {reportError}</p>
+                      <button type="button" disabled={loading} onClick={() => setRevision(n => n + 1)}>Reintentar consulta</button>
+                    </section>
+                  )}
+                  {!loading && !reportError && !items.length && (
                     <section className="panel meta-empty">
                       <h2>
                         {accounts.length && parseDeliveryFilters(state)?.includes("delivery")
