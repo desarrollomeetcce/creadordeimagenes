@@ -1,3 +1,7 @@
+import {
+  readActiveCatalogue,
+  type ActiveCatalogueState,
+} from "./active-catalogue";
 import { automaticSyncAllowed } from "./automatic-sync";
 import { decryptKey } from "../crypto";
 import { randomUUID } from "node:crypto";
@@ -19,15 +23,23 @@ import {
   statusIsStale,
   type RealtimeState,
 } from "./realtime-policy";
+function catalogueReceipt(state?: ActiveCatalogueState | null) {
+  return state
+    ? {
+        level: state.level,
+        complete: state.complete,
+        count: state.count,
+        checkedAt: state.checkedAt,
+      }
+    : null;
+}
 const scope = "7d_click,1d_view|impression";
 const schema = z
   .object({
+    catalogueLevel: z.enum(["campaign", "adset", "ad"]).optional(),
     recover: z.boolean().optional(),
     manual: z.boolean().optional(),
-    objects: z
-      .array(z.string().regex(/^\d{1,40}$/))
-      .min(1)
-      .max(50),
+    objects: z.array(z.string().regex(/^\d{1,40}$/)).max(50),
   })
   .strict();
 /** Bounded GETs to Meta for the visible page; never enables accounts or changes an advertisement. */
@@ -37,6 +49,10 @@ export async function refreshVisibleMeta(
   input: unknown,
 ) {
   const b = schema.parse(input);
+  demand(
+    b.objects.length > 0 || b.catalogueLevel,
+    "Selecciona elementos o un catálogo para actualizar.",
+  );
   demand(new Set(b.objects).size === b.objects.length, "Selección repetida.");
   const a = await access(actor, accountId, true);
   demand(
@@ -105,6 +121,7 @@ export async function refreshVisibleMeta(
     );
   }
   const recovery = { wait: null as Date | null };
+  let previousCatalogue: ActiveCatalogueState | null = null;
   const acquired = await transaction(async (tx, s) => {
     const quotaScope = a.connection.encryptedToken
       ? metaQuotaScope(
@@ -136,6 +153,8 @@ export async function refreshVisibleMeta(
         }
       }
     }
+    previousCatalogue =
+      s.revision === a.connection.revision ? (s.catalogue ?? null) : null;
     await tx.metaAdAccount.update({
       where: { id: accountId },
       data: {
@@ -143,7 +162,7 @@ export async function refreshVisibleMeta(
           ...s,
           claim,
           ...(s.revision !== a.connection.revision
-            ? { coverage: {}, objects: [], checkedAt: null }
+            ? { coverage: {}, objects: [], checkedAt: null, catalogue: null }
             : {}),
           quotaScopeHash: a.connection.encryptedToken
             ? metaQuotaScope(
@@ -171,6 +190,7 @@ export async function refreshVisibleMeta(
     const s = latest.realtimeState as RealtimeState;
     return {
       updated: false,
+      catalogue: catalogueReceipt(s.catalogue),
       waiting: true,
       nextAt: recovery.wait?.toISOString() ?? s.nextAt ?? null,
       recoveryAt: recovery.wait?.toISOString() ?? null,
@@ -178,7 +198,9 @@ export async function refreshVisibleMeta(
         realtimeSelectionCheckedAt(s, b.objects, since, today) ??
         s.checkedAt ??
         null,
-      covered: b.objects.every((id) => realtimeCoverage(s, id, since, today)),
+      covered:
+        b.objects.length > 0 &&
+        b.objects.every((id) => realtimeCoverage(s, id, since, today)),
       authorizationRequired:
         !!s.authorizationRequired && !!s.authorizationSource,
       error: recovery.wait
@@ -189,17 +211,62 @@ export async function refreshVisibleMeta(
     };
   }
   let statusUpdated = false;
+  let catalogueResult: ReturnType<typeof catalogueReceipt> = null;
+  const freshCatalogueIds = new Set<string>();
   try {
     const { reader: r } = await reader(a.connectionId, true, true);
+    if (b.catalogueLevel) {
+      const catalogue = await readActiveCatalogue(
+        r,
+        accountId,
+        b.catalogueLevel,
+        previousCatalogue,
+      );
+      await transaction(async (tx, s) => {
+        demand(s.claim === claim, "Otra actualización tomó el turno.", 409);
+        const existing = catalogue.objects.length
+          ? await tx.metaAdObject.findMany({
+              where: { id: { in: catalogue.objects.map((o) => o.id) } },
+              select: { id: true, accountId: true, level: true },
+            })
+          : [];
+        demand(
+          existing.every(
+            (o) => o.accountId === accountId && o.level === b.catalogueLevel,
+          ),
+          "Meta devolvió un elemento de otra cuenta o nivel.",
+          502,
+        );
+        await writeSyncPage(tx, catalogue.objects, [], true, at);
+        if (catalogue.objects.length)
+          await tx.metaAdObject.updateMany({
+            where: {
+              accountId,
+              id: { in: catalogue.objects.map((o) => o.id) },
+              OR: [{ selectedAt: null }, { selectedAt: { lt: at } }],
+            },
+            data: { selectedAt: at },
+          });
+        await tx.metaAdAccount.update({
+          where: { id: accountId },
+          data: { realtimeState: { ...s, catalogue: catalogue.state } },
+        });
+      });
+      catalogue.objects.forEach((o) => freshCatalogueIds.add(o.id));
+      statusUpdated = true;
+      catalogueResult = catalogueReceipt(catalogue.state);
+    }
     // Reuse only already-verified states within the existing120s freshness window.
     // The spend report below still runs; stale/missing states and explicit recovery recheck Meta.
     const stale = objects.filter(
       (o) =>
-        b.recover ||
-        !o.status ||
-        !o.effectiveStatus ||
-        statusIsStale(o.seenAt, false, at.valueOf()) ||
-        o.seenAt > at,
+        !freshCatalogueIds.has(o.id) &&
+        (b.catalogueLevel ||
+          b.recover ||
+          !o.status ||
+          !o.effectiveStatus ||
+          statusIsStale(o.seenAt, false, at.valueOf()) ||
+          o.seenAt > at),
     );
     const allowed = new Set(stale.map((o) => o.id)),
       seen = new Set(
@@ -213,11 +280,15 @@ export async function refreshVisibleMeta(
         })
       : { data: [] };
     const statusAt = new Date(
-      Math.min(
-        ...objects.map((o) =>
-          allowed.has(o.id) ? at.valueOf() : o.seenAt.valueOf(),
-        ),
-      ),
+      objects.length
+        ? Math.min(
+            ...objects.map((o) =>
+              allowed.has(o.id) || freshCatalogueIds.has(o.id)
+                ? at.valueOf()
+                : o.seenAt.valueOf(),
+            ),
+          )
+        : at.valueOf(),
     ).toISOString();
     for (const row of response.data) {
       const id = String(row.id);
@@ -254,10 +325,16 @@ export async function refreshVisibleMeta(
           where: { accountId, id: { in: missing }, seenAt: { lte: at } },
           data: { status: null, effectiveStatus: "UNAVAILABLE", seenAt: at },
         });
-      const campaignIds = new Set(objects.filter(o=>o.level === "campaign").map(o=>o.id));
-      const confirmedIds = response.data.map(row=>String(row.id)).filter(id=>campaignIds.has(id));
+      const campaignIds = new Set(
+        objects.filter((o) => o.level === "campaign").map((o) => o.id),
+      );
+      const confirmedIds = response.data
+        .map((row) => String(row.id))
+        .filter((id) => campaignIds.has(id));
       if (confirmedIds.length)
-        await (await import("./paused-sales-retention")).retainPausedSalesRows(tx,confirmedIds,at);
+        await (
+          await import("./paused-sales-retention")
+        ).retainPausedSalesRows(tx, confirmedIds, at);
       await tx.metaAdAccount.update({
         where: { id: accountId },
         data: {
@@ -270,7 +347,7 @@ export async function refreshVisibleMeta(
         },
       });
     });
-    statusUpdated = stale.length > 0;
+    statusUpdated ||= stale.length > 0;
     const daily: Record<string, unknown>[] = [];
     for (const level of ["campaign", "adset", "ad"]) {
       const ids = objects
@@ -368,6 +445,7 @@ export async function refreshVisibleMeta(
         where: { id: accountId },
         data: {
           realtimeState: {
+            ...(s.catalogue ? { catalogue: s.catalogue } : {}),
             quotaScopeHash: s.quotaScopeHash ?? "",
             priorityUntil: new Date(at.getTime() + 90000).toISOString(),
             checkedAt: at.toISOString(),
@@ -392,8 +470,9 @@ export async function refreshVisibleMeta(
     });
     return {
       updated: true,
+      catalogue: catalogueResult,
       statusUpdated,
-      covered: true,
+      covered: b.objects.length > 0,
       checkedAt: at.toISOString(),
       count: seen.size,
       since,
@@ -443,6 +522,7 @@ export async function refreshVisibleMeta(
       throw error;
     return {
       updated: false,
+      catalogue: catalogueResult,
       statusUpdated,
       error: message,
       authorizationRequired: auth,

@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { visibleRefreshDelay } from "../../lib/meta-ads/realtime-policy";
 import { fetchJsonResponse } from "../../lib/http-response";
 type Target = { id: string; accountId: string };
@@ -14,6 +20,12 @@ type Result = {
   waiting?: boolean;
   authorizationRequired?: boolean;
   error?: string | null;
+  catalogue?: {
+    level: string;
+    complete: boolean;
+    count: number;
+    checkedAt: string;
+  } | null;
 };
 /** A separate, bounded read of the visible page; full catalogue/history imports keep their cursors. */
 export function MetaVisibleRefresh({
@@ -23,9 +35,13 @@ export function MetaVisibleRefresh({
   onReconnect,
   extraActions,
   manualOnly = false,
+  catalogueAccountIds = [],
+  catalogueLevel,
 }: {
   manualOnly?: boolean;
-  extraActions?:ReactNode;
+  catalogueAccountIds?: string[];
+  catalogueLevel?: "campaign" | "adset" | "ad";
+  extraActions?: ReactNode;
   items: Target[];
   accounts: {
     id: string;
@@ -46,12 +62,21 @@ export function MetaVisibleRefresh({
     running = useRef(false);
   const allowed = new Set(accounts.filter((a) => a.canSync).map((a) => a.id));
   const key = JSON.stringify(
-    items
-      .filter((o) => allowed.has(o.accountId))
-      .map((o) => [o.accountId, o.id])
-      .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
+    [
+      ...items
+        .filter((o) => allowed.has(o.accountId))
+        .map((o) => [o.accountId, o.id]),
+      ...(catalogueLevel
+        ? [...new Set(catalogueAccountIds)]
+            .filter((id) => allowed.has(id))
+            .map((id) => [id, ""])
+        : []),
+    ].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
   );
-  const visibleAccountIds = new Set(items.map((o) => o.accountId));
+  const visibleAccountIds = new Set([
+    ...items.map((o) => o.accountId),
+    ...catalogueAccountIds,
+  ]);
   const connectionKey = JSON.stringify(
     accounts
       .filter((a) => allowed.has(a.id) && visibleAccountIds.has(a.id))
@@ -63,7 +88,11 @@ export function MetaVisibleRefresh({
       ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
-  const fetchScope = key + connectionKey;
+  const catalogueKey = JSON.stringify([
+    catalogueLevel,
+    [...catalogueAccountIds].sort(),
+  ]);
+  const fetchScope = key + connectionKey + catalogueKey;
   const currentKey = useRef(fetchScope);
   currentKey.current = fetchScope;
   const rotation = useRef({ key: "", offset: 0 });
@@ -78,12 +107,23 @@ export function MetaVisibleRefresh({
   const notified = useRef(new Map<string, string>());
   const refresh = useCallback(
     async (recover = false, manual = false) => {
-      if (running.current || document.visibilityState !== "visible" || (manualOnly && !manual)) return;
+      if (
+        running.current ||
+        document.visibilityState !== "visible" ||
+        (manualOnly && !manual)
+      )
+        return;
       const allPairs = (JSON.parse(key) as string[][]).filter(
         ([id]) =>
           manual || accounts.find((a) => a.id === id)?.autoSync !== false,
       );
-      if (!allPairs.length) return;
+      if (!allPairs.length) {
+        if (key !== "[]")
+          setNotice(
+            "Esta selección se actualiza a petición. Pulsa Actualizar vista para consultar el catálogo activo y los datos recientes.",
+          );
+        return;
+      }
       const rotationKey = fetchScope + JSON.stringify(allPairs);
       const offset =
         rotation.current.key === rotationKey ? rotation.current.offset : 0;
@@ -99,7 +139,7 @@ export function MetaVisibleRefresh({
       try {
         const grouped = new Map<string, string[]>();
         for (const [a, id] of pairs)
-          grouped.set(a, [...(grouped.get(a) ?? []), id]);
+          grouped.set(a, [...(grouped.get(a) ?? []), ...(id ? [id] : [])]);
         // Sequential accounts share the provider's quota and avoid bursts across a large selection.
         for (const [accountId, objects] of grouped) {
           if (
@@ -137,6 +177,9 @@ export function MetaVisibleRefresh({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   objects,
+                  ...(catalogueLevel && catalogueAccountIds.includes(accountId)
+                    ? { catalogueLevel }
+                    : {}),
                   ...(recover ? { recover: true } : {}),
                   ...(manual ? { manual: true } : {}),
                 }),
@@ -150,7 +193,12 @@ export function MetaVisibleRefresh({
                 r.checkedAt &&
                 notified.current.get(accountId) !== r.checkedAt
               );
-            if(accountChanged && mounted.current && currentKey.current===fetchScope)updated.current();
+            if (
+              accountChanged &&
+              mounted.current &&
+              currentKey.current === fetchScope
+            )
+              updated.current();
             if (r.checkedAt && (r.updated || r.covered)) {
               if (
                 notified.current.size >= 1000 &&
@@ -193,6 +241,10 @@ export function MetaVisibleRefresh({
               errors.push(
                 "Actualización a petición: pulsa Actualizar vista para consultar esta cuenta.",
               );
+            if (r.catalogue && !r.catalogue.complete)
+              errors.push(
+                "El catálogo activo sigue cargándose. Los elementos recibidos ya están disponibles y se continuará con la siguiente página.",
+              );
             if (r.error) errors.push(r.error);
             else if (r.waiting && !r.covered)
               errors.push("Esperando el turno de actualización de Meta.");
@@ -202,8 +254,8 @@ export function MetaVisibleRefresh({
               e instanceof Error && e.name === "TimeoutError"
                 ? "Meta tardó demasiado en responder. Se conservan los datos y se volverá a consultar sin reiniciar el histórico."
                 : e instanceof Error
-                ? e.message
-                : "No se pudo actualizar esta vista.",
+                  ? e.message
+                  : "No se pudo actualizar esta vista.",
             );
           }
         }
@@ -233,7 +285,6 @@ export function MetaVisibleRefresh({
                 })
               : "Esperando la próxima lectura.",
         );
-
       } finally {
         running.current = false;
         if (mounted.current) {
@@ -252,7 +303,7 @@ export function MetaVisibleRefresh({
         }
       }
     },
-    [key, connectionKey, manualOnly],
+    [key, connectionKey, catalogueKey, manualOnly],
   );
   refreshRef.current = refresh;
   useEffect(() => {
@@ -283,11 +334,17 @@ export function MetaVisibleRefresh({
       <button
         type="button"
         className="primary"
-        disabled={key === "[]" || busy || (pausedUntil !== null && pausedUntil > Date.now())}
+        disabled={
+          key === "[]" ||
+          busy ||
+          (pausedUntil !== null && pausedUntil > Date.now())
+        }
         onClick={() => void refresh(false, true)}
         title={
           (notice ? notice + ". " : "") +
-          (manualOnly ? "Consulta hasta 25 candidatos de esta selección para recuperar la entrega de hoy. No carga el catálogo ni el histórico." : "Consulta estados y gasto de hoy y ayer de los elementos visibles cada 60 s. No espera al histórico ni cambia las campañas.")
+          (manualOnly
+            ? "Consulta hasta 25 candidatos de esta selección para recuperar la entrega de hoy. No carga el catálogo ni el histórico."
+            : "Consulta el catálogo activo, los estados y el gasto reciente cada 60 s, respetando las esperas de Meta. No espera al histórico.")
         }
       >
         {busy
@@ -296,7 +353,17 @@ export function MetaVisibleRefresh({
             ? "Meta en pausa"
             : "↻ Actualizar vista"}
       </button>
-      {extraActions&&<details className="meta-update-options"><summary aria-label="Opciones de actualización" title="Actualización completa y avance de sincronización">▾</summary><div>{extraActions}</div></details>}
+      {extraActions && (
+        <details className="meta-update-options">
+          <summary
+            aria-label="Opciones de actualización"
+            title="Actualización completa y avance de sincronización"
+          >
+            ▾
+          </summary>
+          <div>{extraActions}</div>
+        </details>
+      )}
       {pausedUntil && pausedUntil > Date.now() && (
         <button
           type="button"
@@ -319,7 +386,10 @@ export function MetaVisibleRefresh({
         <div>
           {" "}
           <small role="status">
-            {notice || (manualOnly ? "Pulsa Actualizar vista para consultar hasta 25 elementos de esta selección." : "Estados y gasto de hoy/ayer · consulta cada 60 s")}
+            {notice ||
+              (manualOnly
+                ? "Pulsa Actualizar vista para consultar hasta 25 elementos de esta selección."
+                : "Catálogo activo, estados y gasto reciente · consulta cada 60 s")}
           </small>
           <small>
             Verde: activado · Gris: pausado · Borde ámbar: último estado sin
