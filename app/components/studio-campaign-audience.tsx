@@ -73,6 +73,8 @@ export function StudioCampaignAudience({
     generation.current++;
     controller.current?.abort();
     cache.current.clear();
+    activeKey.current = "";
+    if (timer.current) clearTimeout(timer.current);
     setAfter(null);
     setResults([]);
     setSaved([]);
@@ -224,7 +226,9 @@ export function StudioCampaignAudience({
         );
         if (turn === generation.current) {
           const items = r.items.map((row: any) => ({ ...row, proof: r.proof }));
-          cache.current.set(key, { at: Date.now(), items, after: r.after });
+          // An explicit retry must reach Meta after an empty response.
+          if (items.length) cache.current.set(key, { at: Date.now(), items, after: r.after });
+          else cache.current.delete(key);
           while (cache.current.size > 20)
             cache.current.delete(cache.current.keys().next().value!);
           setResults((old) =>
@@ -760,6 +764,7 @@ export function StudioCampaignAudience({
                 {loading && (
                   <small role="status">Buscando opciones en Meta…</small>
                 )}
+                {error && <small role="status">{error}</small>}
                 <div
                   className="studio-targeting-results"
                   aria-label={`Resultados de segmentación ${index + 1}`}
@@ -847,7 +852,7 @@ export function StudioCampaignAudience({
           )}
         </>
       )}
-      {error && <small role="status">{error}</small>}
+      {error && !searchOpen && <small role="status">{error}</small>}
     </article>
   );
 }

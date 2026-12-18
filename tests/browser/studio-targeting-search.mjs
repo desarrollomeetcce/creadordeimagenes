@@ -1,0 +1,171 @@
+// Synthetic regression of the real audience component. Never calls live Meta or publishes.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { createServer } from "node:http";
+const { build } = await import(process.env.ESBUILD_MODULE_PATH ?? "esbuild");
+const { chromium } = await import(
+  process.env.PLAYWRIGHT_MODULE_PATH ?? "playwright"
+);
+const dir = await mkdtemp(join(tmpdir(), "studio-targeting-"));
+await build({
+  stdin: {
+    contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{StudioCampaignAudience}from'./app/components/studio-campaign-audience';function App(){const[value,setValue]=useState({name:'Conjunto',ageMin:18,ageMax:65,gender:'ALL',strictAge:false});const[country,setCountry]=useState('PE');return <><button onClick={()=>setCountry('CO')}>País CO</button><button onClick={()=>setCountry('PE')}>País PE</button><StudioCampaignAudience index={0} value={value} onChange={setValue} accountId="123" categoryId="category" config={{country,specialCategory:'NONE',platforms:['facebook']}}/><pre id="selection">{JSON.stringify(value)}</pre></>};createRoot(document.getElementById('root')).render(<App/>);`,
+    loader: "tsx",
+    resolveDir: resolve("."),
+  },
+  bundle: true,
+  jsx: "automatic",
+  loader: { ".css": "empty" },
+  outfile: join(dir, "app.js"),
+  platform: "browser",
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const server = createServer(async (req, res) => {
+  if (req.url === "/app.js") {
+    res.setHeader("content-type", "text/javascript");
+    res.end(await readFile(join(dir, "app.js")));
+  } else
+    res.end(
+      '<html><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div><script src="/app.js"></script></body></html>',
+    );
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  headless: true,
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 640, height: 400 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let mode = "empty",
+    requests = 0;
+  const holds = new Map();
+  await page.route("**/api/**", async (route) => {
+    const u = new URL(route.request().url());
+    assert(u.pathname.startsWith("/api/creative-studio/audience-options/"));
+    assert.equal(route.request().method(), "GET");
+    requests++;
+    const q = u.searchParams.get("q");
+    if (holds.has(q)) {
+      const receive = holds.get(q);
+      holds.delete(q);
+      receive(route);
+      return;
+    }
+    if (mode === "denied") {
+      await route.fulfill({
+        status: 403,
+        json: { error: "Permiso de prueba denegado" },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        items:
+          mode === "empty"
+            ? []
+            : [
+                {
+                  id: q === "Minería" ? "102" : "101",
+                  name: q,
+                  field: "interests",
+                  path: ["Intereses"],
+                },
+              ],
+        proof: "fixture-proof",
+        after: null,
+      },
+    });
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page
+    .getByText("Agregar segmentación · opcional", { exact: true })
+    .click();
+  const input = page.getByRole("textbox", {
+    name: "Buscar segmentación 1",
+    exact: true,
+  });
+  const search = page.getByRole("button", { name: "Buscar", exact: true });
+  const empty = page.getByText(
+    "Meta no devolvió opciones disponibles para esta búsqueda.",
+    { exact: true },
+  );
+  await input.fill("Construcción");
+  await empty.waitFor();
+  assert.equal(requests, 1);
+  await search.click();
+  await empty.waitFor();
+  assert.equal(requests, 2);
+  mode = "result";
+  await search.click();
+  const results = page.getByLabel("Resultados de segmentación 1");
+  await results.getByRole("button").filter({ hasText: "Construcción" }).click();
+  const selected = JSON.parse(await page.locator("#selection").innerText());
+  assert.deepEqual(selected.detailedTargeting, [
+    { id: "101", name: "Construcción", field: "interests" },
+  ]);
+  assert.deepEqual(selected.selectionProofs, ["fixture-proof"]);
+  assert.equal(await empty.count(), 0);
+  // A late Forestal result cannot replace the current query's Construcción result.
+  let forestal;
+  const waitingForestal = new Promise((r) => holds.set("Forestal", r));
+  await input.fill("Forestal");
+  forestal = await waitingForestal;
+  await input.fill("Construcción");
+  await results
+    .getByRole("button")
+    .filter({ hasText: "Construcción" })
+    .waitFor();
+  await forestal
+    .fulfill({
+      json: {
+        items: [{ id: "999", name: "Forestal", field: "interests" }],
+        proof: "old",
+        after: null,
+      },
+    })
+    .catch(() => {});
+  await page.waitForTimeout(100);
+  assert.equal(await results.getByText("Forestal", { exact: true }).count(), 0);
+  // Switching away and back before debounce must not retain a cancelled active key.
+  const waitingMine = new Promise((r) => holds.set("Minería", r));
+  await input.fill("Minería");
+  const mine = await waitingMine;
+  await page.getByRole("button", { name: "País CO", exact: true }).click();
+  await page.getByRole("button", { name: "País PE", exact: true }).click();
+  await results.getByRole("button").filter({ hasText: "Minería" }).waitFor();
+  await mine
+    .fulfill({
+      json: {
+        items: [{ id: "998", name: "Minería antigua", field: "interests" }],
+        proof: "old",
+        after: null,
+      },
+    })
+    .catch(() => {});
+  await page.waitForTimeout(100);
+  assert.equal(
+    await results.getByText("Minería antigua", { exact: true }).count(),
+    0,
+  );
+  mode = "denied";
+  await input.fill("Agua");
+  await page.getByText("Permiso de prueba denegado", { exact: true }).waitFor();
+  assert.equal(await results.getByRole("button").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS: mobile empty retry, visible feedback, canonical selection/proof, stale results and scope cancellation, permission error",
+  );
+} finally {
+  await browser.close();
+  await new Promise((r) => server.close(r));
+  await rm(dir, { recursive: true, force: true });
+}

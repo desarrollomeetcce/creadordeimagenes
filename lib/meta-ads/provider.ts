@@ -1,5 +1,6 @@
 import {
   detailedTargetingFields,
+  detailedFieldSchema,
   detailedMetaRows,
   type BrowseCategory,
 } from "../creative-studio/detailed-targeting";
@@ -532,7 +533,24 @@ export class MetaReader {
       "Selecciona una cuenta de Marketing API.",
       409,
     );
-    demand(!input.after || input.after.length <= 1000, "Cursor no válido.");
+    const interestPrefix = "studio-interest:";
+    const interestContinuation = kind === "detailed" && input.after?.startsWith(interestPrefix);
+    demand(!input.after || input.after.length <= (interestContinuation ? 1000 + interestPrefix.length : 1000), "Cursor no válido.");
+    const interestPage = async (after?: string): Promise<Page> => {
+      const found = await this.campaignDirectory(accountId, "interests", {
+        query: input.query, country: input.country, after,
+      });
+      return {
+        ...found,
+        // The explicit adinterest endpoint establishes the field; names never do.
+        data: found.data.map(row => ({ ...row, type: "interests" })),
+        after: found.after ? interestPrefix + found.after : undefined,
+      };
+    };
+    if (interestContinuation) {
+      demand(!input.browse && input.after!.length > interestPrefix.length, "Cursor no válido.");
+      return interestPage(input.after!.slice(interestPrefix.length));
+    }
     demand(
       !input.query || input.query.length <= 80,
       "Acorta la búsqueda a 80 caracteres.",
@@ -609,6 +627,7 @@ export class MetaReader {
         params.set("country_code", input.country!);
       }
     }
+    if (kind === "detailed" || kind === "interests") params.set("locale", "es_ES");
     params.set("fields", fields);
     if (
       ["cities", "regions", "locales", "interests", "detailed"].includes(kind)
@@ -647,11 +666,19 @@ export class MetaReader {
       );
       throw error;
     }
-    return page(
+    const found = page(
       kind === "detailed"
         ? { ...result, data: detailedMetaRows(result.data) }
         : result,
     );
+    if (kind === "detailed" && !input.browse && !input.after && !found.after &&
+      !found.data.some(row => detailedFieldSchema.safeParse(row.type).success &&
+        /^\d{1,40}$/.test(String(row.id ?? "")) && typeof row.name === "string" && row.name.trim() && row.valid !== false)) {
+      // A successful empty unified search can differ from the explicit interest search.
+      // One bounded read, using the same account, authorization and quota checks.
+      return interestPage();
+    }
+    return found;
   }
   async setStatus(objectId: string, status: "ACTIVE" | "PAUSED") {
     demand(
