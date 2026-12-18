@@ -1,6 +1,8 @@
+import { readTargetingCursor, targetingSearchScope, targetingResultPage } from "../creative-studio/targeting-pagination";
 import {
   detailedTargetingFields,
   detailedFieldSchema,
+  validDetailedId,
   detailedMetaRows,
   type BrowseCategory,
 } from "../creative-studio/detailed-targeting";
@@ -528,29 +530,45 @@ export class MetaReader {
       browse?: BrowseCategory;
     } = {},
   ) {
+    if (kind === "campaigns" || kind === "adsets") return this.campaignDirectorySource(accountId, kind, input);
+    const scope = targetingSearchScope(accountId, kind, input);
+    const cursor = readTargetingCursor(input.after, scope);
+    demand(cursor.source !== "interests" || (kind === "detailed" && !input.browse), "Cursor no válido.");
+    let found = await this.campaignDirectorySource(accountId,
+      cursor.source === "interests" ? "interests" : kind,
+      {...input, after: cursor.after});
+    if (cursor.source === "interests") found = {...found, data: found.data.map(row => ({...row, type: "interests"})), directorySource: "interests"};
+    return targetingResultPage(found, scope, cursor, found.directorySource || "default");
+  }
+  private async campaignDirectorySource(
+    accountId: string,
+    kind:
+      | "campaigns"
+      | "adsets"
+      | "custom_audiences"
+      | "interests"
+      | "detailed"
+      | "cities"
+      | "regions"
+      | "locales",
+    input: {
+      query?: string;
+      country?: string;
+      campaignId?: string;
+      after?: string;
+      browse?: BrowseCategory;
+    } = {},
+  ): Promise<Page & {directorySource?: "interests"}> {
     demand(
       this.transport === "API" && /^\d{1,40}$/.test(accountId),
       "Selecciona una cuenta de Marketing API.",
       409,
     );
-    const interestPrefix = "studio-interest:";
-    const interestContinuation = kind === "detailed" && input.after?.startsWith(interestPrefix);
-    demand(!input.after || input.after.length <= (interestContinuation ? 1000 + interestPrefix.length : 1000), "Cursor no válido.");
-    const interestPage = async (after?: string): Promise<Page> => {
-      const found = await this.campaignDirectory(accountId, "interests", {
-        query: input.query, country: input.country, after,
-      });
-      return {
-        ...found,
-        // The explicit adinterest endpoint establishes the field; names never do.
-        data: found.data.map(row => ({ ...row, type: "interests" })),
-        after: found.after ? interestPrefix + found.after : undefined,
-      };
+    demand(!input.after || input.after.length <= 4000, "Cursor no válido.");
+    const interestPage = async (): Promise<Page & {directorySource: "interests"}> => {
+      const found = await this.campaignDirectorySource(accountId, "interests", {query: input.query, country: input.country});
+      return {...found, data: found.data.map(row => ({...row, type: "interests"})), directorySource: "interests"};
     };
-    if (interestContinuation) {
-      demand(!input.browse && input.after!.length > interestPrefix.length, "Cursor no válido.");
-      return interestPage(input.after!.slice(interestPrefix.length));
-    }
     demand(
       !input.query || input.query.length <= 80,
       "Acorta la búsqueda a 80 caracteres.",
@@ -633,7 +651,12 @@ export class MetaReader {
       ["cities", "regions", "locales", "interests", "detailed"].includes(kind)
     )
       params.delete("fields");
-    if (input.after) params.set("after", input.after);
+    const offsetPrefix = "studio-offset:";
+    const sourceOffset = input.after?.startsWith(offsetPrefix) ? input.after.slice(offsetPrefix.length) : undefined;
+    if (sourceOffset !== undefined) {
+      demand(/^\d{1,10}$/.test(sourceOffset) && Number(sourceOffset) <= 1000000000, "Cursor no válido.");
+      params.set("offset", sourceOffset);
+    } else if (input.after) params.set("after", input.after);
     if (this.appSecret)
       params.set(
         "appsecret_proof",
@@ -666,18 +689,34 @@ export class MetaReader {
       );
       throw error;
     }
-    const found = page(
-      kind === "detailed"
-        ? { ...result, data: detailedMetaRows(result.data) }
-        : result,
-    );
-    if (kind === "detailed" && !input.browse && !input.after && !found.after &&
-      !found.data.some(row => detailedFieldSchema.safeParse(row.type).success &&
-        /^\d{1,40}$/.test(String(row.id ?? "")) && typeof row.name === "string" && row.name.trim() && row.valid !== false)) {
-      // A successful empty unified search can differ from the explicit interest search.
-      // One bounded read, using the same account, authorization and quota checks.
-      return interestPage();
+    if (result?.paging?.next && !result.paging.cursors?.after) {
+      // Some targeting searches use offset pagination. Read only continuation
+      // parameters; never request the provider-supplied URL or copy its host/query.
+      let continuation: string | null = null;
+      try {
+        const next = new URL(String(result.paging.next));
+        const after = next.searchParams.get("after");
+        const offset = next.searchParams.get("offset");
+        if (after && after.length <= 4000) continuation = after;
+        else if (offset && /^\d{1,10}$/.test(offset) && Number(offset) <= 1000000000) {
+          demand(Number(offset) > Number(sourceOffset || 0), "Meta repitió la página de segmentación.", 502);
+          continuation = offsetPrefix + offset;
+        }
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+      }
+      demand(continuation, "Meta indicó más opciones pero no entregó una continuación utilizable. Vuelve a buscar para completar la lista.", 502);
+      result = {...result, paging: {...result.paging, cursors: {...result.paging.cursors, after: continuation}}};
     }
+    const found = kind === "detailed"
+      ? {
+          // Flatten the complete category tree, then paginate locally. Each proof stays bounded.
+          data: detailedMetaRows(result.data, input.browse === "interests" || input.browse === "behaviors" ? input.browse : undefined).filter(row => detailedFieldSchema.safeParse(row.type).success &&
+            validDetailedId(String(row.type), String(row.id ?? "")) && typeof row.name === "string" && !!row.name.trim() && row.valid !== false),
+          after: page({...result, data: []}).after,
+        }
+      : page(result);
+    if (kind === "detailed" && !input.browse && !input.after && !found.after && !found.data.length) return interestPage();
     return found;
   }
   async setStatus(objectId: string, status: "ACTIVE" | "PAUSED") {

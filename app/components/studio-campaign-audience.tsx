@@ -244,9 +244,9 @@ export function StudioCampaignAudience({
           );
           setAfter(r.after);
           if (!items.length)
-            setError(
-              "Meta no devolvió opciones disponibles para esta búsqueda.",
-            );
+            setError(r.after
+              ? "Esta página no contiene opciones seleccionables. Pulsa «Ver más opciones» para continuar."
+              : "Meta no devolvió opciones disponibles para esta búsqueda.");
         }
       }
     } catch (e) {
@@ -815,6 +815,7 @@ export function StudioCampaignAudience({
                     );
                   })}
                 </div>
+                {results.length > 0 && <small role="status">{results.length} opciones cargadas{after ? " · Hay más opciones disponibles" : ""}</small>}
                 {after && (
                   <button
                     type="button"

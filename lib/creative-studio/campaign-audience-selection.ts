@@ -1,3 +1,4 @@
+import { audienceResultPageSize, maxTargetingCursorLength } from "./targeting-pagination";
 import { z } from "zod";
 import { detailedFieldSchema } from "./detailed-targeting";
 import { encryptKey, decryptKey } from "../crypto";
@@ -34,7 +35,7 @@ const proofSchema = z.object({
         field: detailedFieldSchema.optional(),
       }),
     )
-    .max(50),
+    .max(audienceResultPageSize),
 });
 export async function campaignAudienceOptions(
   actor: Actor,
@@ -46,7 +47,7 @@ export async function campaignAudienceOptions(
       kind: kinds,
       q: z.string().trim().max(80).optional(),
       country: z.string().refine(isCountryCode),
-      after: z.string().max(1100).optional(),
+      after: z.string().max(maxTargetingCursorLength).optional(),
       browse: z.enum(["interests", "behaviors", "demographics"]).optional(),
     })
     .strict()
