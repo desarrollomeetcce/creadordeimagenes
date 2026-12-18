@@ -46,7 +46,7 @@ export async function campaignAudienceOptions(
       kind: kinds,
       q: z.string().trim().max(80).optional(),
       country: z.string().refine(isCountryCode),
-      after: z.string().max(1000).optional(),
+      after: z.string().max(1100).optional(),
       browse: z.enum(["interests", "behaviors", "demographics"]).optional(),
     })
     .strict()

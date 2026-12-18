@@ -484,7 +484,7 @@ test("Unified search and category browse use documented read-only Meta endpoints
     assert.equal(init?.method, "GET");
     assert(!u.searchParams.has("access_token"));
     assert.equal(u.searchParams.get("limit"), "20");
-    return Response.json({ data: [] });
+    return Response.json({ data: u.searchParams.has("whitelisted_types") ? [{ id: "101", name: "Tratamiento de aguas", type: "interests" }] : [] });
   };
   try {
     const reader = new MetaReader("synthetic-only", "API", "v26.0");
