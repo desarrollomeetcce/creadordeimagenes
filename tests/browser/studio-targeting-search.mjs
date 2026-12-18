@@ -11,24 +11,26 @@ const { chromium } = await import(
 const dir = await mkdtemp(join(tmpdir(), "studio-targeting-"));
 await build({
   stdin: {
-    contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{StudioCampaignAudience}from'./app/components/studio-campaign-audience';function App(){const[value,setValue]=useState({name:'Conjunto',ageMin:18,ageMax:65,gender:'ALL',strictAge:false});const[country,setCountry]=useState('PE');return <><button onClick={()=>setCountry('CO')}>País CO</button><button onClick={()=>setCountry('PE')}>País PE</button><StudioCampaignAudience index={0} value={value} onChange={setValue} accountId="123" categoryId="category" config={{country,specialCategory:'NONE',platforms:['facebook']}}/><pre id="selection">{JSON.stringify(value)}</pre></>};createRoot(document.getElementById('root')).render(<App/>);`,
+    contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{StudioCampaignAudience}from'./app/components/studio-campaign-audience';function App(){const[value,setValue]=useState({name:'Conjunto',ageMin:18,ageMax:65,gender:'ALL',strictAge:false});const[country,setCountry]=useState('PE');return <div className="studio-campaign"><button onClick={()=>setCountry('CO')}>País CO</button><button onClick={()=>setCountry('PE')}>País PE</button><StudioCampaignAudience index={0} value={value} onChange={setValue} accountId="123" categoryId="category" config={{country,specialCategory:'NONE',platforms:['facebook']}}/><pre id="selection">{JSON.stringify(value)}</pre></div>};createRoot(document.getElementById('root')).render(<App/>);`,
     loader: "tsx",
     resolveDir: resolve("."),
   },
   bundle: true,
   jsx: "automatic",
-  loader: { ".css": "empty" },
   outfile: join(dir, "app.js"),
   platform: "browser",
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const server = createServer(async (req, res) => {
-  if (req.url === "/app.js") {
+  if (req.url === "/app.css") {
+    res.setHeader("content-type", "text/css");
+    res.end(await readFile(join(dir, "app.css")));
+  } else if (req.url === "/app.js") {
     res.setHeader("content-type", "text/javascript");
     res.end(await readFile(join(dir, "app.js")));
   } else
     res.end(
-      '<html><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div><script src="/app.js"></script></body></html>',
+      '<html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script src="/app.js"></script></body></html>',
     );
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -54,6 +56,60 @@ try {
     assert.equal(route.request().method(), "GET");
     requests++;
     const q = u.searchParams.get("q");
+    if (q === "página vacía") {
+      await route.fulfill({
+        json: {
+          items: u.searchParams.has("after")
+            ? [{ id: "777", name: "Última página válida", field: "behaviors" }]
+            : [],
+          proof: "empty-page-proof",
+          after: u.searchParams.has("after") ? null : "empty-next",
+        },
+      });
+      return;
+    }
+    if (q === "catálogo completo") {
+      const fields = [
+        "interests",
+        "behaviors",
+        "education_majors",
+        "education_schools",
+        "education_statuses",
+        "college_years",
+        "relationship_statuses",
+        "income",
+        "family_statuses",
+        "industries",
+        "life_events",
+        "work_employers",
+        "work_positions",
+        "generation",
+        "home_ownership",
+        "home_type",
+        "home_value",
+        "household_composition",
+        "moms",
+        "net_worth",
+        "office_type",
+      ];
+      const offset = Number(u.searchParams.get("after") || 0);
+      const options = fields.map((field, i) => ({
+        id: String(i + 100),
+        name: "Opción " + field,
+        field,
+      }));
+      const items = options.slice(offset, offset + 5);
+      if (offset) items.unshift(options[offset - 1]); // duplicate from the previous page
+      await route.fulfill({
+        json: {
+          items,
+          proof: "fixture-page-" + offset,
+          after: offset + 5 < options.length ? String(offset + 5) : null,
+        },
+      });
+      return;
+    }
+
     if (holds.has(q)) {
       const receive = holds.get(q);
       holds.delete(q);
@@ -156,13 +212,63 @@ try {
     await results.getByText("Minería antigua", { exact: true }).count(),
     0,
   );
+  await input.fill("catálogo completo");
+  await results.getByText("Opción interests", { exact: true }).waitFor();
+  for (const last of [
+    "industries",
+    "home_ownership",
+    "net_worth",
+    "office_type",
+  ]) {
+    await page
+      .getByRole("button", { name: "Ver más opciones", exact: true })
+      .click();
+    await results.getByText("Opción " + last, { exact: true }).waitFor();
+  }
+  assert.equal(await results.getByRole("button").count(), 21);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Ver más opciones", exact: true })
+      .count(),
+    0,
+  );
+  await results
+    .getByRole("button")
+    .filter({ hasText: "Opción education_statuses" })
+    .click();
+  await results
+    .getByRole("button")
+    .filter({ hasText: "Opción work_positions" })
+    .click();
+  const allSelected = JSON.parse(await page.locator("#selection").innerText());
+  assert(
+    allSelected.detailedTargeting.some(
+      (row) => row.field === "education_statuses",
+    ),
+  );
+  assert(
+    allSelected.detailedTargeting.some((row) => row.field === "work_positions"),
+  );
+  assert(allSelected.selectionProofs.includes("fixture-page-0"));
+  assert(allSelected.selectionProofs.includes("fixture-page-10"));
+  await input.fill("página vacía");
+  await page
+    .getByText(
+      "Esta página no contiene opciones seleccionables. Pulsa «Ver más opciones» para continuar.",
+      { exact: true },
+    )
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Ver más opciones", exact: true })
+    .click();
+  await results.getByText("Última página válida", { exact: true }).waitFor();
   mode = "denied";
   await input.fill("Agua");
   await page.getByText("Permiso de prueba denegado", { exact: true }).waitFor();
   assert.equal(await results.getByRole("button").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: mobile empty retry, visible feedback, canonical selection/proof, stale results and scope cancellation, permission error",
+    "PASS: mobile empty retry, all 21 fields across 5 pages, canonical selection/proof, stale results and scope cancellation, permission error",
   );
 } finally {
   await browser.close();

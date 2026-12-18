@@ -541,7 +541,7 @@ test("Category dictionaries use explicit Meta field keys and never infer demogra
         type: "interests",
       })),
     ).length,
-    50,
+    100,
   );
 });
 
