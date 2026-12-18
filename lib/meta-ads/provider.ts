@@ -651,7 +651,12 @@ export class MetaReader {
       ["cities", "regions", "locales", "interests", "detailed"].includes(kind)
     )
       params.delete("fields");
-    if (input.after) params.set("after", input.after);
+    const offsetPrefix = "studio-offset:";
+    const sourceOffset = input.after?.startsWith(offsetPrefix) ? input.after.slice(offsetPrefix.length) : undefined;
+    if (sourceOffset !== undefined) {
+      demand(/^\d{1,10}$/.test(sourceOffset) && Number(sourceOffset) <= 1000000000, "Cursor no válido.");
+      params.set("offset", sourceOffset);
+    } else if (input.after) params.set("after", input.after);
     if (this.appSecret)
       params.set(
         "appsecret_proof",
@@ -683,6 +688,25 @@ export class MetaReader {
         retryDelay(response.headers.get("retry-after")),
       );
       throw error;
+    }
+    if (result?.paging?.next && !result.paging.cursors?.after) {
+      // Some targeting searches use offset pagination. Read only continuation
+      // parameters; never request the provider-supplied URL or copy its host/query.
+      let continuation: string | null = null;
+      try {
+        const next = new URL(String(result.paging.next));
+        const after = next.searchParams.get("after");
+        const offset = next.searchParams.get("offset");
+        if (after && after.length <= 4000) continuation = after;
+        else if (offset && /^\d{1,10}$/.test(offset) && Number(offset) <= 1000000000) {
+          demand(Number(offset) > Number(sourceOffset || 0), "Meta repitió la página de segmentación.", 502);
+          continuation = offsetPrefix + offset;
+        }
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+      }
+      demand(continuation, "Meta indicó más opciones pero no entregó una continuación utilizable. Vuelve a buscar para completar la lista.", 502);
+      result = {...result, paging: {...result.paging, cursors: {...result.paging.cursors, after: continuation}}};
     }
     const found = kind === "detailed"
       ? {

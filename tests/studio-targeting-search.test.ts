@@ -571,3 +571,82 @@ test("Explicit interest/behavior categories classify untyped children from the r
     globalThis.fetch = original;
   }
 });
+
+test("Targeting offset/next-only pagination is rebuilt on the authorized endpoint, never followed as a URL", async () => {
+  const original = globalThis.fetch;
+  let reads = 0,
+    mode = "offset";
+  globalThis.fetch = async (input, init) => {
+    reads++;
+    const u = new URL(String(input));
+    assert.equal(u.hostname, "graph.facebook.com");
+    assert.equal(u.pathname, "/v26.0/act_123/targetingsearch");
+    assert.equal(init?.method, "GET");
+    if (mode === "missing")
+      return Response.json({
+        data: [],
+        paging: { next: "https://untrusted.invalid/no-continuation" },
+      });
+    if (mode === "after") {
+      if (u.searchParams.get("after") === "last")
+        return Response.json({ data: [{ id: "3", name: "Último" }] });
+      return Response.json({
+        data: [{ id: "2", name: "Segundo" }],
+        paging: {
+          next: "https://untrusted.invalid/not-our-account?after=last&access_token=never-copy",
+        },
+      });
+    }
+    assert(!u.searchParams.has("after"));
+    if (u.searchParams.get("offset") === "20")
+      return Response.json({ data: [{ id: "2", name: "Segundo" }] });
+    return Response.json({
+      data: [{ id: "1", name: "Primero" }],
+      paging: {
+        next: "https://untrusted.invalid/not-our-account?offset=20&type=forged&access_token=never-copy",
+      },
+    });
+  };
+  try {
+    const reader = new MetaReader("fixture-token", "API", "v26.0");
+    const first = await reader.campaignDirectory("123", "interests", {
+      query: "consulta",
+      country: "PE",
+    });
+    assert.equal(first.after, "studio-offset:20");
+    const last = await reader.campaignDirectory("123", "interests", {
+      query: "consulta",
+      country: "PE",
+      after: first.after,
+    });
+    assert.equal(last.data[0].id, "2");
+    assert.equal(last.after, undefined);
+    mode = "after";
+    const next = await reader.campaignDirectory("123", "interests", {
+      query: "consulta",
+      country: "PE",
+    });
+    assert.equal(next.after, "last");
+    assert.equal(
+      (
+        await reader.campaignDirectory("123", "interests", {
+          query: "consulta",
+          country: "PE",
+          after: next.after,
+        })
+      ).data[0].id,
+      "3",
+    );
+    mode = "missing";
+    await assert.rejects(
+      reader.campaignDirectory("123", "interests", {
+        query: "consulta",
+        country: "PE",
+      }),
+      /continuación utilizable/,
+    );
+    assert.equal(reads, 5);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
