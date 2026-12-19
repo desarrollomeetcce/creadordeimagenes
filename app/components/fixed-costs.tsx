@@ -197,6 +197,9 @@ export function FixedCosts() {
   const [dirty, setDirty] = useState<Record<string, Dirty>>({}),
     [extras, setExtras] = useState<string[]>([]),
     [ghost, setGhost] = useState(0),
+    [activeCell, setActiveCell] = useState<{ key: string; col: number } | null>(
+      null,
+    ),
     [remove, setRemove] = useState(""),
     [sheetName, setSheetName] = useState(""),
     [rename, setRename] = useState(false),
@@ -206,7 +209,9 @@ export function FixedCosts() {
     [shareAccounts, setShareAccounts] = useState<ShareAccount[]>([]),
     [email, setEmail] = useState(""),
     [permission, setPermission] = useState<SharePermission>("VIEW");
-  const shareQuery = shareSheet ? "?" + new URLSearchParams({ sheet: shareSheet }) : "";
+  const shareQuery = shareSheet
+    ? "?" + new URLSearchParams({ sheet: shareSheet })
+    : "";
   useEffect(() => {
     if (!share) return;
     let active = true;
@@ -216,8 +221,12 @@ export function FixedCosts() {
         setMembers(result.members);
         setShareAccounts(result.accounts ?? []);
       })
-      .catch((cause) => { if (active) setError(cause.message); });
-    return () => { active = false; };
+      .catch((cause) => {
+        if (active) setError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
   }, [share, shareQuery]);
   function toggleSharing(sheetId: string) {
     if (share && shareSheet === sheetId) {
@@ -231,7 +240,9 @@ export function FixedCosts() {
     setShareSheet(sheetId);
     setShare(true);
   }
-  const selectedAccount = shareAccounts.find((account) => account.email === email);
+  const selectedAccount = shareAccounts.find(
+    (account) => account.email === email,
+  );
   const lock = useRef(false),
     grid = useRef<HTMLDivElement>(null),
     epoch = useRef(0),
@@ -279,6 +290,7 @@ export function FixedCosts() {
     setPage(1);
     setNotice("");
     setRemove("");
+    setActiveCell(null);
     fn();
   };
   async function mutate(
@@ -337,6 +349,7 @@ export function FixedCosts() {
     const key = crypto.randomUUID();
     setExtras((v) => [...v, key]);
     setDirty((v) => ({ ...v, [key]: { requestId: key, entry: empty() } }));
+    if (focus) setActiveCell({ key, col: 0 });
     if (focus)
       requestAnimationFrame(() =>
         grid.current
@@ -358,7 +371,10 @@ export function FixedCosts() {
       entry: dirty[key]?.entry ?? empty(),
     })),
     ...(data?.canEdit && data.sheets.length
-      ? [{ key: "ghost:" + ghost, row: undefined, entry: empty() }]
+      ? Array.from({ length: Math.max(1, 50 - data.rows.length) }, (_, i) => {
+          const key = `ghost:${ghost}:${i}`;
+          return { key, row: undefined, entry: dirty[key]?.entry ?? empty() };
+        })
       : []),
   ];
   function edit(
@@ -368,10 +384,6 @@ export function FixedCosts() {
   ) {
     const current = rows.find((r) => r.key === key);
     if (!current) return;
-    if (key === "ghost:" + ghost) {
-      setExtras((v) => (v.includes(key) ? v : [...v, key]));
-      setGhost((v) => v + 1);
-    }
     setDirty((previous) => {
       const baseline =
         previous[key] ??
@@ -418,13 +430,11 @@ export function FixedCosts() {
       });
       setDirty({});
       setExtras([]);
+      setGhost((v) => v + 1);
+      setActiveCell(null);
     }, "Cambios guardados.");
   }
-  function keyboard(
-    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-    r: number,
-    c: number,
-  ) {
+  function keyboard(e: KeyboardEvent<HTMLElement>, r: number, c: number) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       if (dirtyCount && !busy) void save();
@@ -441,9 +451,8 @@ export function FixedCosts() {
           '[data-row="' + target.key + '"][data-col="' + c + '"]',
         )
         ?.focus();
-    else if (next === rows.length) add();
   }
-  function paste(e: ClipboardEvent<HTMLInputElement>, r: number, c: number) {
+  function paste(e: ClipboardEvent<HTMLElement>, r: number, c: number) {
     const text = e.clipboardData.getData("text/plain");
     if (!text.includes("\t") && !text.includes("\n")) return;
     e.preventDefault();
@@ -487,11 +496,10 @@ export function FixedCosts() {
             field === "currency" ? value.toUpperCase() : value;
       }
       updates[key] = { ...baseline, entry: computed(entry) };
-      if (!current || key === "ghost:" + ghost) newKeys.push(key);
+      if (!current) newKeys.push(key);
     }
     setDirty((v) => ({ ...v, ...updates }));
     setExtras((v) => [...v, ...newKeys.filter((k) => !v.includes(k))]);
-    if (newKeys.includes("ghost:" + ghost)) setGhost((v) => v + 1);
     setNotice("");
   }
   const totals = new Map<
@@ -688,20 +696,39 @@ export function FixedCosts() {
       </datalist>
       {share && data?.owner && (
         <section className="fc-share">
-          <strong>{shareSheet ? data.sheets.find((s) => s.id === shareSheet)?.name : "Compartir libro de Costos fijos"}</strong>
-          <p className="hint">{shareSheet ? "Solo lectura de esta hoja." : "El permiso cubre todas las hojas de gastos e ingresos, incluidas las que se creen después."}</p>
+          <strong>
+            {shareSheet
+              ? data.sheets.find((s) => s.id === shareSheet)?.name
+              : "Compartir libro de Costos fijos"}
+          </strong>
+          <p className="hint">
+            {shareSheet
+              ? "Solo lectura de esta hoja."
+              : "El permiso cubre todas las hojas de gastos e ingresos, incluidas las que se creen después."}
+          </p>
           <form
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
-              void mutate(async () => {
-                await request("/sharing" + shareQuery, "POST", {
-                  email: email.trim(),
-                  ...(shareSheet ? {} : { permission: selectedAccount?.role === "OBSERVER" ? "VIEW" : permission }),
-                });
-                setMembers((await request("/sharing" + shareQuery)).members);
-                setEmail("");
-              }, "Acceso actualizado.", false);
+              void mutate(
+                async () => {
+                  await request("/sharing" + shareQuery, "POST", {
+                    email: email.trim(),
+                    ...(shareSheet
+                      ? {}
+                      : {
+                          permission:
+                            selectedAccount?.role === "OBSERVER"
+                              ? "VIEW"
+                              : permission,
+                        }),
+                  });
+                  setMembers((await request("/sharing" + shareQuery)).members);
+                  setEmail("");
+                },
+                "Acceso actualizado.",
+                false,
+              );
             }}
           >
             {shareSheet ? (
@@ -724,7 +751,10 @@ export function FixedCosts() {
                 }))}
                 onSelect={(accountEmail) => {
                   setEmail(accountEmail);
-                  setPermission(members.find((member) => member.user.email === accountEmail)?.permission ?? "VIEW");
+                  setPermission(
+                    members.find((member) => member.user.email === accountEmail)
+                      ?.permission ?? "VIEW",
+                  );
                 }}
                 disabled={busy}
               />
@@ -732,9 +762,13 @@ export function FixedCosts() {
             {!shareSheet && (
               <select
                 aria-label="Permiso para el libro"
-                value={selectedAccount?.role === "OBSERVER" ? "VIEW" : permission}
+                value={
+                  selectedAccount?.role === "OBSERVER" ? "VIEW" : permission
+                }
                 disabled={busy || selectedAccount?.role === "OBSERVER"}
-                onChange={(e) => setPermission(e.target.value === "EDIT" ? "EDIT" : "VIEW")}
+                onChange={(e) =>
+                  setPermission(e.target.value === "EDIT" ? "EDIT" : "VIEW")
+                }
               >
                 <option value="VIEW">Lector</option>
                 <option value="EDIT">Editor</option>
@@ -754,10 +788,17 @@ export function FixedCosts() {
               <button
                 disabled={busy}
                 onClick={() =>
-                  void mutate(async () => {
-                    await request("/sharing/" + m.userId + shareQuery, "DELETE");
-                    setMembers((v) => v.filter((x) => x.userId !== m.userId));
-                  }, "Acceso retirado.", false)
+                  void mutate(
+                    async () => {
+                      await request(
+                        "/sharing/" + m.userId + shareQuery,
+                        "DELETE",
+                      );
+                      setMembers((v) => v.filter((x) => x.userId !== m.userId));
+                    },
+                    "Acceso retirado.",
+                    false,
+                  )
                 }
               >
                 Retirar
@@ -783,6 +824,8 @@ export function FixedCosts() {
                   onClick={() => {
                     setDirty({});
                     setExtras([]);
+                    setActiveCell(null);
+                    setGhost((v) => v + 1);
                     setError("");
                   }}
                 >
@@ -1190,8 +1233,69 @@ export function FixedCosts() {
                         <td
                           key={c.key}
                           className={c.key === "amount" ? "fc-computed" : ""}
+                          onClick={() => {
+                            if (!canEdit || c.key === "amount") return;
+                            setActiveCell({ key, col: i });
+                            requestAnimationFrame(() =>
+                              grid.current
+                                ?.querySelector<HTMLElement>(
+                                  `[data-row="${key}"][data-col="${i}"]`,
+                                )
+                                ?.focus(),
+                            );
+                          }}
+                          onBlur={(event) => {
+                            if (
+                              !event.currentTarget.contains(
+                                event.relatedTarget as Node | null,
+                              )
+                            )
+                              setActiveCell((current) =>
+                                current?.key === key && current.col === i
+                                  ? null
+                                  : current,
+                              );
+                          }}
                         >
-                          {c.key === "project" || c.key === "unit" ? (
+                          {activeCell?.key !== key || activeCell.col !== i ? (
+                            <span
+                              className="fc-cell-idle"
+                              tabIndex={0}
+                              data-row={key}
+                              data-col={i}
+                              aria-label={`${c.name} fila ${r + 1}`}
+                              onKeyDown={(e) => keyboard(e, r, i)}
+                              onPaste={
+                                canEdit && c.key !== "amount"
+                                  ? (e) => paste(e, r, i)
+                                  : undefined
+                              }
+                            >
+                              {!row && !dirty[key]
+                                ? ""
+                                : c.key === "paid"
+                                  ? entry.paid
+                                    ? type === "INCOME"
+                                      ? "Cobrado"
+                                      : "Pagado"
+                                    : "Pendiente"
+                                  : c.key === "kind"
+                                    ? entry.kind === "FIXED"
+                                      ? "Fijo"
+                                      : "Variable"
+                                    : c.key === "conversionRate"
+                                      ? `${convertedCost(computed(entry).amount, entry.bonus, entry.conversionRate, entry.currency, entry.targetCurrency) ?? "—"} ${entry.targetCurrency}`
+                                      : c.key === "amount"
+                                        ? money(
+                                            minor(computed(entry).amount) ?? 0n,
+                                          )
+                                        : c.key === "unitPrice" &&
+                                            type === "EXPENSE" &&
+                                            entry.quantity !== 1
+                                          ? computed(entry).amount
+                                          : String(entry[c.key] ?? "")}
+                            </span>
+                          ) : c.key === "project" || c.key === "unit" ? (
                             <CostChoice
                               row={key}
                               col={i}
@@ -1419,39 +1523,6 @@ export function FixedCosts() {
                   </td>
                 </tr>
               )}
-              {Array.from({ length: Math.max(0, 50 - rows.length) }, (_, i) => (
-                <tr className="fc-blank-grid-row" key={"blank" + i}>
-                  <th scope="row">{(page - 1) * 50 + rows.length + i + 1}</th>
-                  {columns.map((c, j) => (
-                    <td
-                      key={c.key}
-                      onClick={() => {
-                        if (!canEdit) return;
-                        const keys = [
-                          "ghost:" + ghost,
-                          ...Array.from({ length: i + 1 }, () =>
-                            crypto.randomUUID(),
-                          ),
-                        ];
-                        setExtras((v) => [...v, ...keys]);
-                        setGhost((v) => v + 1);
-                        requestAnimationFrame(() =>
-                          grid.current
-                            ?.querySelector<HTMLInputElement>(
-                              '[data-row="' +
-                                keys.at(-1) +
-                                '"][data-col="' +
-                                j +
-                                '"]',
-                            )
-                            ?.focus(),
-                        );
-                      }}
-                    />
-                  ))}
-                  {data?.canEdit && <td />}
-                </tr>
-              ))}
               {rows.length > 0 && canEdit && (
                 <tr className="fc-append-row">
                   <th>＋</th>
