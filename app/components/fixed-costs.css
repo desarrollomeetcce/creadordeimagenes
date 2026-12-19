@@ -770,3 +770,8 @@ body:has(.fc-workbook) {
 .fc-grid input,.fc-grid select,.fc-grid textarea{box-sizing:border-box;min-width:0;}
 .fc-grid .fc-choice{width:100%;min-width:0;}
 .fc-grid .fc-choice>input{width:100%;min-width:0;}
+
+.fc-choice>input,.fc-grid .fc-choice>input{padding-right:30px;box-sizing:border-box;}
+.fc-choice>.fc-choice-toggle{position:absolute;right:0;top:0;bottom:0;width:26px;min-width:26px;padding:0;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;color:var(--muted);font:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.fc-choice>.fc-choice-toggle:hover{background:var(--soft);color:var(--ink);}
+.fc-choice>.fc-choice-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
