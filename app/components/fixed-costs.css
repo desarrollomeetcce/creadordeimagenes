@@ -713,3 +713,8 @@ body:has(.fc-workbook) {
 .fc-column-menu .row{display:flex;gap:5px;flex-wrap:wrap;}
 
 .fc-column-settings>div{position:fixed;left:50%;transform:translateX(-50%);top:90px;z-index:1001;max-height:calc(100dvh - 110px);}
+
+.fc-catalog-table{border-collapse:collapse;width:100%;font-size:12px;}
+.fc-catalog-table td,.fc-catalog-table th{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left;}
+.fc-catalog-table td:first-child{width:30px;}
+.fc-catalog>div{max-width:420px;max-height:240px;overflow:auto;}

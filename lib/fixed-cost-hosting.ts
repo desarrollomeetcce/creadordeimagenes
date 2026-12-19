@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { demand } from "./errors";
-import { costKey } from "./cost-ledger";
+import { costCatalogName } from "./cost-ledger";
 import { hostingSchema, hostingAccessSchema } from "./cost-hosting";
 import { encryptKey, decryptKey } from "./crypto";
 import { recordActivity } from "./activity";
@@ -132,13 +132,22 @@ export async function hostingRoute(
         "Un acceso pertenece a un proyecto no incluido.",
       );
     const options = await tx.fixedCostOption.findMany({
-      where: { kind: "PROJECT" },
+      where: { kind: "PROJECT", archivedAt: null },
       take: 5000,
     });
     for (const project of entry.projects) {
-      const option = options.find((o) => o.key === costKey(project.name));
-      demand(option, "Registra primero la tipo de negocio en el catálogo.");
-      project.name = option.name;
+      const previous = current?.projects as
+        { id: string; name: string }[] | undefined;
+      const name = costCatalogName(
+        project.name,
+        options,
+        previous?.find((p) => p.id === project.id)?.name,
+      );
+      demand(
+        name !== null,
+        "Registra primero el tipo de negocio en el catálogo.",
+      );
+      project.name = name!;
     }
     // Removing a project also removes its credentials; absent access otherwise preserves existing secrets.
     let access = input.access;

@@ -74,11 +74,10 @@ try {
     if (method === "POST") {
       const body = route.request().postDataJSON();
       writes.push(body);
-      saved = body.rows.map((r, i) => ({
-        ...r.entry,
-        id: "new" + i,
-        version: 1,
-      }));
+      for (const [i, r] of body.rows.entries()) {
+        if (r.id === row.id) Object.assign(row, r.entry);
+        else saved.push({ ...r.entry, id: "new" + i, version: 1 });
+      }
       await route.fulfill({ json: {} });
       return;
     }
@@ -111,7 +110,7 @@ try {
     "Convertir a fila 21",
     "Pago fila 19",
     "Fecha fila 18",
-    "Conversión fila 15",
+    "Tasa de conversión fila 15",
   ]) {
     await cell(label).click();
     await page
@@ -164,7 +163,49 @@ try {
   assert.equal(writes[0].rows[0].entry.project, "Proyecto Uno");
   assert.equal(writes[0].rows[0].entry.amount, "25.00");
   assert.equal(writes[0].rows[0].id, undefined);
+  assert.equal("convertedAmount" in writes[0].rows[0].entry, false);
   await cell("Concepto fila 2").filter({ hasText: "Nuevo gasto" }).waitFor();
+  // Country does not choose currency; rate and converted amount are separate cells.
+  await cell("País fila 1").click();
+  await grid.locator('input[aria-label="País fila 1"]').fill("Colombia");
+  await cell("Monto fila 1").click();
+  await grid.locator('input[aria-label="Monto fila 1"]').fill("100000");
+  assert.equal(await cell("Moneda fila 1").innerText(), "PEN");
+  await cell("Moneda fila 1").click();
+  await grid.locator('select[aria-label="Moneda fila 1"]').selectOption("COP");
+  await cell("Comisión / bono fila 1").click();
+  await grid
+    .locator('input[aria-label="Comisión / bono fila 1"]')
+    .fill("10000");
+  await cell("Tasa de conversión fila 1").click();
+  await grid
+    .locator('input[aria-label="Tasa de conversión fila 1"]')
+    .fill("0.001");
+  await cell("País fila 1").click();
+  await grid.locator('input[aria-label="País fila 1"]').fill("Perú");
+  assert.equal(await cell("Moneda fila 1").innerText(), "COP");
+  assert.equal(await cell("Tasa de conversión fila 1").innerText(), "0.001");
+  assert.equal(await cell("Monto convertido fila 1").innerText(), "110.00 PEN");
+  await cell("Convertir a fila 1").click();
+  await grid
+    .locator('select[aria-label="Convertir a fila 1"]')
+    .selectOption("USD");
+  assert.equal(await cell("Monto convertido fila 1").innerText(), "— USD");
+  await cell("Tasa de conversión fila 1").click();
+  await grid
+    .locator('input[aria-label="Tasa de conversión fila 1"]')
+    .fill("0.00025");
+  assert.equal(await cell("Monto convertido fila 1").innerText(), "27.50 USD");
+  await page
+    .getByRole("button", { name: "Guardar cambios (1)", exact: true })
+    .click();
+  await cell("País fila 1").filter({ hasText: "Perú" }).waitFor();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].rows[0].entry.currency, "COP");
+  assert.equal(writes[1].rows[0].entry.targetCurrency, "USD");
+  assert.equal(writes[1].rows[0].entry.country, "Perú");
+  assert.equal(writes[1].rows[0].entry.amount, "100000.00");
+  assert.equal("convertedAmount" in writes[1].rows[0].entry, false);
   // Pasting a block retains row positions without creating intervening records.
   await cell("Concepto fila 8").evaluate((el) => {
     const clipboardData = new DataTransfer();
@@ -188,7 +229,7 @@ try {
   assert.equal(await cell("Tipo de costo fila 7").innerText(), "");
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
   assert.equal(await cell("Concepto fila 8").innerText(), "");
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
   console.log(
     "PASS: blank clicks never add rows or dirty values; navigation stays read-only; explicit cell editing and canonical catalog save only the touched row",
   );

@@ -45,17 +45,20 @@ test("hosting has exact monthly equivalents, bounded real dates and safe URLs", 
 test("hosting route keeps secrets out of lists, preserves them on metadata edits, checks revision and credentials ownership", async () => {
   const old = process.env.AI_MASTER_KEY;
   process.env.AI_MASTER_KEY = Buffer.alloc(32, 17).toString("base64");
-  let stored: any;
+  let stored: any,
+    retired = false;
   const events: any[] = [];
   const tx: any = {
     user: { findUnique: async () => ({ name: "Fixture Owner" }) },
     auditEvent: { create: async ({ data }: any) => events.push(data) },
     fixedCostSheet: { findUnique: async () => ({ id: "sheet" }) },
     fixedCostOption: {
-      findMany: async () => [{ key: "negocio", name: "Negocio" }],
+      findMany: async () =>
+        retired ? [] : [{ key: "negocio", name: "Negocio" }],
     },
     fixedCostHosting: {
-      findUnique: async () => stored,
+      findUnique: async ({ where }: any) =>
+        stored?.id === where.id ? stored : null,
       findMany: async () => (stored ? [stored] : []),
       create: async ({ data }: any) => (stored = { ...data, version: 1 }),
       update: async ({ data }: any) =>
@@ -143,6 +146,11 @@ test("hosting route keeps secrets out of lists, preserves them on metadata edits
         new URLSearchParams({ sheet: "sheet" }),
       ),
       /acceso/,
+    );
+    retired = true;
+    await assert.rejects(
+      call("POST", ["servers"], { hosting: entry() }),
+      /Registra primero/,
     );
     await call("POST", ["servers"], {
       hosting: { ...hosting, version: 2 },

@@ -1746,6 +1746,7 @@ model FixedCostCategory {
 
 
 model FixedCostOption {
+ archivedAt DateTime?
  id String @id @default(cuid())
  kind String
  name String

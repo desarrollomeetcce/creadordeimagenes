@@ -76,17 +76,22 @@ type Data = {
     _sum: { amount: string | null; bonus?: string | null };
   }[];
 };
-type Column = { key: keyof Entry; name: string; width: number };
+type Column = {
+  key: keyof Entry | "convertedAmount";
+  name: string;
+  width: number;
+};
 const expenseColumns: Column[] = [
   { key: "concept", name: "Concepto", width: 230 },
   { key: "project", name: "Tipo de negocio", width: 170 },
   { key: "unit", name: "Tipo de costo", width: 160 },
   { key: "country", name: "País", width: 110 },
   { key: "unitPrice", name: "Monto", width: 110 },
+  { key: "currency", name: "Moneda", width: 120 },
   { key: "bonus", name: "Comisión / bono", width: 120 },
-  { key: "conversionRate", name: "Conversión", width: 135 },
-  { key: "currency", name: "Moneda", width: 80 },
-  { key: "targetCurrency", name: "Convertir a", width: 90 },
+  { key: "conversionRate", name: "Tasa de conversión", width: 145 },
+  { key: "targetCurrency", name: "Convertir a", width: 120 },
+  { key: "convertedAmount", name: "Monto convertido", width: 150 },
   { key: "paid", name: "Pago", width: 110 },
   { key: "date", name: "Fecha", width: 115 },
   { key: "kind", name: "Tipo", width: 100 },
@@ -105,6 +110,14 @@ const incomeColumns: Column[] = [
   { key: "date", name: "Fecha", width: 115 },
   { key: "notes", name: "Nota", width: 200 },
 ];
+const costCurrencies = (() => {
+  try {
+    return Intl.supportedValuesOf("currency");
+  } catch {
+    return ["PEN", "USD", "COP", "EUR", "MXN", "CLP", "ARS", "BOB", "BRL"];
+  }
+})();
+const currencyNames = new Intl.DisplayNames(["es"], { type: "currency" });
 const minor = (v: string) =>
   /^\d+(\.\d{0,2})?$/.test(v)
     ? BigInt(v.split(".")[0]) * 100n +
@@ -433,9 +446,10 @@ export function FixedCosts() {
   ];
   function edit(
     key: string,
-    col: keyof Entry,
+    col: Column["key"],
     value: string | number | boolean | null,
   ) {
+    if (col === "convertedAmount") return;
     const current = rows.find((r) => r.key === key);
     if (!current) return;
     setDirty((previous) => {
@@ -537,7 +551,7 @@ export function FixedCosts() {
       for (let j = 0; j < cells.length && c + j < columns.length; j++) {
         const field = columns[c + j].key,
           value = cells[j].trim();
-        if (field === "amount") continue;
+        if (field === "amount" || field === "convertedAmount") continue;
         if (field === "quantity") entry.quantity = Number(value);
         else if (field === "paid")
           entry.paid = /^(sí|si|true|1|pagado|cobrado)$/i.test(value);
@@ -1061,11 +1075,53 @@ export function FixedCosts() {
                 ? "Tus tipos de negocio"
                 : "Tus tipos de costo"}
             </strong>
-            <span>
-              {(catalog === "PROJECT" ? data?.projects : data?.units)?.join(
-                " · ",
-              ) || "Aún no hay nombres"}
-            </span>
+            <small>
+              Catálogo común a todas las hojas. Retirar una opción conserva los
+              registros que ya la usan.
+            </small>
+            <table
+              className="fc-catalog-table"
+              aria-label={
+                catalog === "PROJECT"
+                  ? "Catálogo de tipos de negocio"
+                  : "Catálogo de tipos de costo"
+              }
+            >
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Nombre</th>
+                  <th>Eliminar</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(catalog === "PROJECT" ? data?.projects : data?.units)?.map(
+                  (name, i) => (
+                    <tr key={name}>
+                      <td>{i + 1}</td>
+                      <td>{name}</td>
+                      <td>
+                        <button
+                          type="button"
+                          aria-label={`Eliminar del catálogo ${name}`}
+                          disabled={busy || !canEdit}
+                          onClick={() =>
+                            void mutate(async () => {
+                              await request("/options", "DELETE", {
+                                kind: catalog,
+                                name,
+                              });
+                            }, "Opción retirada del catálogo.")
+                          }
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
           </div>
           <textarea
             aria-label={
@@ -1326,9 +1382,18 @@ export function FixedCosts() {
                         <td
                           key={c.key}
                           style={pinnedColumn(c.key)}
-                          className={c.key === "amount" ? "fc-computed" : ""}
+                          className={
+                            c.key === "amount" || c.key === "convertedAmount"
+                              ? "fc-computed"
+                              : ""
+                          }
                           onClick={() => {
-                            if (!canEdit || c.key === "amount") return;
+                            if (
+                              !canEdit ||
+                              c.key === "amount" ||
+                              c.key === "convertedAmount"
+                            )
+                              return;
                             setActiveCell({ key, col: i });
                             requestAnimationFrame(() =>
                               grid.current
@@ -1351,7 +1416,22 @@ export function FixedCosts() {
                               );
                           }}
                         >
-                          {activeCell?.key !== key || activeCell.col !== i ? (
+                          {c.key === "convertedAmount" ? (
+                            <span
+                              className="fc-cell-idle"
+                              tabIndex={0}
+                              data-row={key}
+                              data-col={i}
+                              aria-label={`Monto convertido fila ${r + 1}`}
+                              onKeyDown={(e) => keyboard(e, r, i)}
+                              title="Monto más comisión/bono, convertido con la tasa manual"
+                            >
+                              {!row && !dirty[key]
+                                ? ""
+                                : `${convertedCost(computed(entry).amount, entry.bonus, entry.conversionRate, entry.currency, entry.targetCurrency) ?? "—"} ${entry.targetCurrency}`}
+                            </span>
+                          ) : activeCell?.key !== key ||
+                            activeCell.col !== i ? (
                             <span
                               className="fc-cell-idle"
                               tabIndex={0}
@@ -1378,7 +1458,9 @@ export function FixedCosts() {
                                       ? "Fijo"
                                       : "Variable"
                                     : c.key === "conversionRate"
-                                      ? `${convertedCost(computed(entry).amount, entry.bonus, entry.conversionRate, entry.currency, entry.targetCurrency) ?? "—"} ${entry.targetCurrency}`
+                                      ? entry.currency === entry.targetCurrency
+                                        ? "1"
+                                        : (entry.conversionRate ?? "—")
                                       : c.key === "amount"
                                         ? money(
                                             minor(computed(entry).amount) ?? 0n,
@@ -1411,7 +1493,7 @@ export function FixedCosts() {
                               onKeyDown={(e) => keyboard(e, r, i)}
                             />
                           ) : c.key === "conversionRate" ? (
-                            <div className="fc-conversion">
+                            <div className="fc-rate">
                               <input
                                 aria-label={`Tasa de conversión fila ${r + 1}`}
                                 data-row={key}
@@ -1437,20 +1519,29 @@ export function FixedCosts() {
                                 onKeyDown={(e) => keyboard(e, r, i)}
                                 title={`1 ${entry.currency} equivale a esta cantidad de ${entry.targetCurrency}`}
                               />
-                              <output
-                                aria-label={`Conversión fila ${r + 1}`}
-                                title="Monto más bono, convertido con tu tasa"
-                              >
-                                {convertedCost(
-                                  computed(entry).amount,
-                                  entry.bonus,
-                                  entry.conversionRate,
-                                  entry.currency,
-                                  entry.targetCurrency,
-                                ) ?? "—"}{" "}
-                                {entry.targetCurrency}
-                              </output>
                             </div>
+                          ) : c.key === "currency" ||
+                            c.key === "targetCurrency" ? (
+                            <select
+                              aria-label={`${c.name} fila ${r + 1}`}
+                              data-row={key}
+                              data-col={i}
+                              value={entry[c.key]}
+                              disabled={!canEdit}
+                              onChange={(e) => edit(key, c.key, e.target.value)}
+                              onKeyDown={(e) => keyboard(e, r, i)}
+                            >
+                              {!costCurrencies.includes(entry[c.key]) && (
+                                <option value={entry[c.key]}>
+                                  {entry[c.key]}
+                                </option>
+                              )}
+                              {costCurrencies.map((code) => (
+                                <option key={code} value={code}>
+                                  {code} · {currencyNames.of(code)}
+                                </option>
+                              ))}
+                            </select>
                           ) : c.key === "paid" ? (
                             <select
                               data-row={key}
