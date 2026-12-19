@@ -43,6 +43,25 @@ export function CostColumnSettings({
           tabla conserva sus datos. Los nombres y el orden se guardan en este
           navegador.
         </p>
+        {columns.some((c) => c.key === "notes") && (
+          <button
+            type="button"
+            onClick={(e) => {
+              onChange({
+                ...value,
+                hidden: value.hidden.filter((k) => k !== "notes"),
+              });
+              e.currentTarget.closest("details")?.removeAttribute("open");
+              requestAnimationFrame(() =>
+                document
+                  .querySelector('[data-cost-column="notes"]')
+                  ?.scrollIntoView({ block: "nearest", inline: "center" }),
+              );
+            }}
+          >
+            Insertar columna de descripción
+          </button>
+        )}
         {ordered.map((c, i) => (
           <div className="fc-column-setting" key={c.key}>
             <label>

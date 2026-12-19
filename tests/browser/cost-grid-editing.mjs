@@ -106,11 +106,11 @@ try {
     "Tipo de negocio fila 12",
     "Comisión / bono fila 20",
     "Concepto fila 5",
-    "Moneda fila 30",
-    "Convertir a fila 21",
+    "Monto fila 30",
+    "Comisión / bono fila 21",
     "Pago fila 19",
     "Fecha fila 18",
-    "Tasa de conversión fila 15",
+    "Subtotal fila 15",
   ]) {
     await cell(label).click();
     await page
@@ -170,37 +170,69 @@ try {
   await grid.locator('input[aria-label="País fila 1"]').fill("Colombia");
   await cell("Monto fila 1").click();
   await grid.locator('input[aria-label="Monto fila 1"]').fill("100000");
-  assert.equal(await cell("Moneda fila 1").innerText(), "PEN");
-  await cell("Moneda fila 1").click();
-  await grid.locator('select[aria-label="Moneda fila 1"]').selectOption("COP");
+  assert.equal(
+    await grid
+      .getByLabel("Moneda de monto fila 1", { exact: true })
+      .inputValue(),
+    "PEN",
+  );
+  await grid
+    .getByLabel("Moneda de monto fila 1", { exact: true })
+    .selectOption("COP");
   await cell("Comisión / bono fila 1").click();
+  assert.equal(
+    await grid
+      .getByLabel("Moneda de comisión / bono fila 1", { exact: true })
+      .inputValue(),
+    "COP",
+  );
   await grid
     .locator('input[aria-label="Comisión / bono fila 1"]')
     .fill("10000");
-  await cell("Tasa de conversión fila 1").click();
+  await cell("Subtotal fila 1").click();
   await grid
-    .locator('input[aria-label="Tasa de conversión fila 1"]')
+    .getByLabel("Tasa de conversión fila 1", { exact: true })
     .fill("0.001");
   await cell("País fila 1").click();
   await grid.locator('input[aria-label="País fila 1"]').fill("Perú");
-  assert.equal(await cell("Moneda fila 1").innerText(), "COP");
-  assert.equal(await cell("Tasa de conversión fila 1").innerText(), "0.001");
-  assert.equal(await cell("Monto convertido fila 1").innerText(), "110.00 PEN");
-  await cell("Convertir a fila 1").click();
+  assert.equal(await cell("Monto fila 1").innerText(), "COP 100000");
+  assert.equal(await cell("Comisión / bono fila 1").innerText(), "COP 10000");
+  assert.equal(await cell("Subtotal fila 1").innerText(), "PEN 110.00");
+  await cell("Subtotal fila 1").click();
+  assert.equal(
+    await grid
+      .getByLabel("Tasa de conversión fila 1", { exact: true })
+      .inputValue(),
+    "0.001",
+  );
   await grid
-    .locator('select[aria-label="Convertir a fila 1"]')
+    .getByLabel("Moneda del subtotal fila 1", { exact: true })
     .selectOption("USD");
-  assert.equal(await cell("Monto convertido fila 1").innerText(), "— USD");
-  await cell("Tasa de conversión fila 1").click();
+  assert.equal(
+    await grid
+      .getByLabel("Resultado del subtotal fila 1", { exact: true })
+      .innerText(),
+    "—",
+  );
   await grid
-    .locator('input[aria-label="Tasa de conversión fila 1"]')
+    .getByLabel("Tasa de conversión fila 1", { exact: true })
     .fill("0.00025");
-  assert.equal(await cell("Monto convertido fila 1").innerText(), "27.50 USD");
+  assert.equal(
+    await grid
+      .getByLabel("Resultado del subtotal fila 1", { exact: true })
+      .innerText(),
+    "27.50",
+  );
+  await cell("Descripción fila 1").click();
+  await grid
+    .locator('input[aria-label="Descripción fila 1"]')
+    .fill("Actividad de servidores");
   await page
     .getByRole("button", { name: "Guardar cambios (1)", exact: true })
     .click();
   await cell("País fila 1").filter({ hasText: "Perú" }).waitFor();
   assert.equal(writes.length, 2);
+  assert.equal(writes[1].rows[0].entry.notes, "Actividad de servidores");
   assert.equal(writes[1].rows[0].entry.currency, "COP");
   assert.equal(writes[1].rows[0].entry.targetCurrency, "USD");
   assert.equal(writes[1].rows[0].entry.country, "Perú");
@@ -231,7 +263,7 @@ try {
   assert.equal(await cell("Concepto fila 8").innerText(), "");
   assert.equal(writes.length, 2);
   console.log(
-    "PASS: blank clicks never add rows or dirty values; navigation stays read-only; explicit cell editing and canonical catalog save only the touched row",
+    "PASS: inline amount/bonus currencies and subtotal target/rate, country independence and original save amount; blank clicks never add rows or dirty values; navigation stays read-only; explicit cell editing and canonical catalog save only the touched row",
   );
 } finally {
   await browser.close();
