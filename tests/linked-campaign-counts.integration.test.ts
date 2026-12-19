@@ -145,8 +145,8 @@ test("Country counters include only real active linked campaigns, across scoped 
     );
     assert.equal(single.items.length, 1);
     assert.deepEqual(single.linkedCampaignCountries, [
-      { country: "PE", active: 2 },
-      { country: "UY", active: 1 },
+      { country: "PE", active: 2, delivered:0 },
+      { country: "UY", active: 1, delivered:0 },
     ]);
     const empty = await dashboard(
       owner,

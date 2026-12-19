@@ -306,6 +306,7 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
   );
   const linkedCampaignCountries = await linkedCampaignCountryCounts(
     scoped.map((a) => a.id),
+    {accounts:scoped,period:analysisPeriod,since:customSince,until:customUntil},
   );
   const limited = objects.length > 10000;
   const visible = objects.slice(0, 10000);

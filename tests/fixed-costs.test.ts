@@ -125,6 +125,7 @@ test("cost routes share catalogs across sheets, include newly created sheets and
       groupBy: async () => [],
     },
     fixedCostCategory: { findMany: async () => [] },
+    fixedCostDraft: { findMany: async () => [], count: async () => 0 },
     fixedCostOption: {
       upsert: async ({ where, create, update }: any) => {
         const key = where.kind_key;

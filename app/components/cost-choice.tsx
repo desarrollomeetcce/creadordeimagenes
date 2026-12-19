@@ -1,5 +1,12 @@
 "use client";
-import { useId, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+  type KeyboardEvent,
+} from "react";
 import { costKey } from "../../lib/cost-ledger";
 export function CostChoice({
   value,
@@ -9,6 +16,8 @@ export function CostChoice({
   onChange,
   onKeyDown,
   onManage,
+  allowCustom = false,
+  limit = 30,
   row,
   col,
 }: {
@@ -19,6 +28,8 @@ export function CostChoice({
   onChange: (v: string) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
   onManage?: () => void;
+  allowCustom?: boolean;
+  limit?: number;
   row?: string;
   col?: number;
 }) {
@@ -26,23 +37,75 @@ export function CostChoice({
     [open, setOpen] = useState(false),
     [text, setText] = useState<string | null>(null),
     [active, setActive] = useState(0);
+  const wrapper = useRef<HTMLDivElement>(null),
+    input = useRef<HTMLInputElement>(null),
+    insidePointer = useRef(false),
+    commitRef = useRef(() => {});
+  function commit() {
+    const exact = options.find((v) => costKey(v) === costKey(text ?? value));
+    if (allowCustom && text !== null) {
+      const next = exact ?? text.trim();
+      if (next !== value) onChange(next);
+    } else if (text !== null && exact && exact !== value) onChange(exact);
+    else if (text === "" && value) onChange("");
+    setText(null);
+    setOpen(false);
+  }
+  commitRef.current = commit;
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (!wrapper.current?.contains(e.target as Node)) {
+        insidePointer.current = false;
+        commitRef.current();
+      }
+    };
+    const release = () => {
+      if (insidePointer.current) {
+        insidePointer.current = false;
+        input.current?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", release);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", release);
+    };
+  }, []);
   const matches = useMemo(() => {
     const needle = costKey(text ?? ""),
       found: string[] = [];
     for (const option of options) {
       if (costKey(option).includes(needle)) found.push(option);
-      if (found.length === 30) break;
+      if (found.length === limit) break;
     }
     return found;
-  }, [options, text]);
+  }, [options, text, limit]);
   function select(v: string) {
     if (v !== value) onChange(v);
     setText(null);
     setOpen(false);
   }
   return (
-    <div className="fc-choice">
+    <div
+      ref={wrapper}
+      className="fc-choice"
+      onPointerDownCapture={(e) => {
+        if ((e.target as Element).closest(".fc-choice-options"))
+          insidePointer.current = true;
+      }}
+      onBlur={(e) => {
+        if (insidePointer.current) {
+          e.stopPropagation();
+          return;
+        }
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commit();
+      }}
+    >
       <input
+        ref={input}
         role="combobox"
         aria-label={label}
         aria-expanded={open}
@@ -63,15 +126,6 @@ export function CostChoice({
           setText(e.target.value);
           setOpen(true);
           setActive(0);
-        }}
-        onBlur={() => {
-          const exact = options.find(
-            (v) => costKey(v) === costKey(text ?? value),
-          );
-          if (text !== null && exact && exact !== value) onChange(exact);
-          else if (text === "" && value) onChange("");
-          setText(null);
-          setOpen(false);
         }}
         onKeyDown={(e) => {
           if (open && ["ArrowDown", "ArrowUp"].includes(e.key)) {
