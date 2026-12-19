@@ -13,6 +13,7 @@ import {
   readCostLayout,
   type CostLayout,
 } from "./cost-column-settings";
+import { CostCurrencySelect } from "./cost-currency-select";
 import { CostColumnHeader } from "./cost-column-header";
 import { limaToday } from "./date-range";
 const columns = [
@@ -23,7 +24,6 @@ const columns = [
   { key: "price", name: "Costo contratado", width: 130 },
   { key: "cadence", name: "Periodicidad", width: 120 },
   { key: "monthly", name: "Equivalente mensual", width: 145 },
-  { key: "currency", name: "Moneda", width: 85 },
   { key: "projects", name: "Tipos de negocio y URLs", width: 290 },
   { key: "access", name: "Accesos", width: 160 },
 ] as const;
@@ -313,18 +313,25 @@ export function CostHosting({
                 ["createdOn", "Fecha de creación"],
                 ["expiresOn", "Caducidad"],
                 ["price", "Costo contratado"],
-                ["currency", "Moneda"],
               ] as const
             ).map(([key, label]) => (
               <label key={key}>
                 {label}
+                {key === "price" && (
+                  <CostCurrencySelect
+                    label="Moneda del costo contratado"
+                    value={draft.currency}
+                    disabled={!canEdit || busy}
+                    onChange={(currency) => setDraft({ ...draft, currency })}
+                  />
+                )}
                 <input
                   required
                   readOnly={!canEdit || busy}
                   aria-label={label}
                   type={key.endsWith("On") ? "date" : "text"}
                   inputMode={key === "price" ? "decimal" : undefined}
-                  maxLength={key === "currency" ? 3 : 160}
+                  maxLength={160}
                   value={draft[key]}
                   onChange={(e) =>
                     setDraft({
@@ -332,9 +339,7 @@ export function CostHosting({
                       [key]:
                         key === "price"
                           ? e.target.value.replace(",", ".")
-                          : key === "currency"
-                            ? e.target.value.toUpperCase()
-                            : e.target.value,
+                          : e.target.value,
                     })
                   }
                 />
@@ -609,7 +614,11 @@ export function CostHosting({
                 #
               </th>
               {visible.map((c) => (
-                <th key={c.key} style={pinnedStyle(c.key)}>
+                <th
+                  data-cost-column={c.key}
+                  key={c.key}
+                  style={pinnedStyle(c.key)}
+                >
                   <CostColumnHeader
                     columnKey={c.key}
                     label={c.name}
@@ -629,22 +638,24 @@ export function CostHosting({
                 {visible.map((c) => (
                   <td key={c.key} style={pinnedStyle(c.key)}>
                     {c.key === "monthly"
-                      ? monthlyHostingCost(row.price, row.cadence)
-                      : c.key === "cadence"
-                        ? hostingCadences[row.cadence]
-                        : c.key === "projects"
-                          ? row.projects.map((p) => (
-                              <div key={p.id}>
-                                <strong>{p.name}</strong>
-                                <div>{safeLink(p.url)}</div>
-                                <div>{safeLink(p.accessUrl)}</div>
-                              </div>
-                            ))
-                          : c.key === "access"
-                            ? row.hasAccess
-                              ? "Protegidos"
-                              : "Sin credenciales"
-                            : row[c.key]}
+                      ? `${row.currency} ${monthlyHostingCost(row.price, row.cadence)}`
+                      : c.key === "price"
+                        ? `${row.currency} ${row.price}`
+                        : c.key === "cadence"
+                          ? hostingCadences[row.cadence]
+                          : c.key === "projects"
+                            ? row.projects.map((p) => (
+                                <div key={p.id}>
+                                  <strong>{p.name}</strong>
+                                  <div>{safeLink(p.url)}</div>
+                                  <div>{safeLink(p.accessUrl)}</div>
+                                </div>
+                              ))
+                            : c.key === "access"
+                              ? row.hasAccess
+                                ? "Protegidos"
+                                : "Sin credenciales"
+                              : row[c.key]}
                   </td>
                 ))}
                 <td>

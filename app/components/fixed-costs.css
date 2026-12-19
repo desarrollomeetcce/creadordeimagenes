@@ -718,3 +718,25 @@ body:has(.fc-workbook) {
 .fc-catalog-table td,.fc-catalog-table th{padding:3px 6px;border-bottom:1px solid var(--line);text-align:left;}
 .fc-catalog-table td:first-child{width:30px;}
 .fc-catalog>div{max-width:420px;max-height:240px;overflow:auto;}
+
+.fc-money{display:flex;align-items:center;min-width:0;}
+.fc-grid .fc-money .fc-money-currency{width:73px;min-width:73px;padding:4px 2px;font-size:11px;}
+.fc-grid .fc-money input{flex:1;min-width:0;width:0;text-align:right;}
+.fc-money output{flex:1;min-width:0;padding:4px 6px;text-align:right;font-weight:600;}
+.fc-subtotal-rate{display:flex;align-items:center;gap:3px;padding:0 4px;font-size:10px;white-space:nowrap;}
+.fc-grid .fc-subtotal-rate input{height:23px;min-height:23px;width:80px;padding:2px 4px;}
+
+.fc-catalog-backdrop{position:fixed;inset:0;background:#0005;z-index:1100;display:flex;align-items:center;justify-content:center;padding:12px;}
+.fc-catalog-dialog{width:680px;height:440px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);min-width:min(320px,calc(100vw - 24px));min-height:240px;resize:both;overflow:auto;display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 35px #0005;padding:12px;font-size:12px;}
+.fc-catalog-dialog.fc-catalog-expanded{width:calc(100vw - 24px);height:calc(100dvh - 24px);resize:none;}
+.fc-catalog-dialog header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.fc-catalog-dialog header strong{margin-right:auto;}
+.fc-catalog-dialog button{padding:5px 8px;font-size:12px;}
+.fc-catalog-dialog form{display:flex;flex:1;min-height:0;flex-direction:column;}
+.fc-catalog-table-scroll{flex:1;min-height:70px;overflow:auto;margin:8px 0;}
+.fc-catalog-dialog thead{position:sticky;top:0;background:var(--surface);}
+.fc-catalog-dialog .fc-catalog-table input{width:100%;padding:6px;min-width:160px;}
+.fc-catalog-dialog footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+.fc-catalog-dialog{box-sizing:border-box;}
+.fc-column-menu select{width:100%;padding:5px;max-width:100%;}

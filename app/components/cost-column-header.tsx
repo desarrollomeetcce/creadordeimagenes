@@ -19,7 +19,8 @@ export function CostColumnHeader({
       left: number;
       top: number;
     } | null>(null),
-    [name, setName] = useState(label);
+    [name, setName] = useState(label),
+    [replacement, setReplacement] = useState("");
   const trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   const ordered = [...value.order, ...columns.map((c) => c.key)].filter(
@@ -88,6 +89,7 @@ export function CostColumnHeader({
           }
           const r = trigger.current!.getBoundingClientRect();
           setName(label);
+          setReplacement("");
           setPosition({
             left: Math.max(8, Math.min(r.left, window.innerWidth - 296)),
             top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 300)),
@@ -132,6 +134,72 @@ export function CostColumnHeader({
                 Guardar nombre
               </button>
             </form>
+            {columns.some((c) => c.key === "notes") &&
+              columnKey !== "notes" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order = ordered.filter((k) => k !== "notes");
+                    order.splice(order.indexOf(columnKey) + 1, 0, "notes");
+                    onChange({
+                      ...value,
+                      order,
+                      hidden: value.hidden.filter((k) => k !== "notes"),
+                    });
+                    close(true);
+                  }}
+                >
+                  Insertar descripción a continuación
+                </button>
+              )}
+            <label>
+              Reemplazar columna por
+              <select
+                aria-label="Reemplazar columna por"
+                value={replacement}
+                onChange={(e) => setReplacement(e.target.value)}
+              >
+                <option value="">Elegir otro campo</option>
+                {columns
+                  .filter((c) => c.key !== columnKey)
+                  .map((c) => (
+                    <option value={c.key} key={c.key}>
+                      {value.names[c.key]?.trim() || c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={!replacement}
+              onClick={() => {
+                const table = trigger.current?.closest("table"),
+                  order = ordered.filter((k) => k !== replacement);
+                order[order.indexOf(columnKey)] = replacement;
+                order.push(columnKey);
+                onChange({
+                  ...value,
+                  order,
+                  hidden: [
+                    ...value.hidden.filter(
+                      (k) => k !== replacement && k !== columnKey,
+                    ),
+                    columnKey,
+                  ],
+                  pins: value.pins.filter((k) => k !== columnKey),
+                });
+                close();
+                requestAnimationFrame(() =>
+                  table
+                    ?.querySelector<HTMLButtonElement>(
+                      `[data-cost-column="${replacement}"] button`,
+                    )
+                    ?.focus(),
+                );
+              }}
+            >
+              Reemplazar columna
+            </button>
             <div className="row">
               <button
                 type="button"

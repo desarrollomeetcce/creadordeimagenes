@@ -15,9 +15,11 @@ import {
   type CostLayout,
 } from "./cost-column-settings";
 import { CostColumnHeader } from "./cost-column-header";
+import { CostCatalog } from "./cost-catalog";
 import { CostHosting } from "./cost-hosting";
 import { CostChoice } from "./cost-choice";
 import { SheetSearchSelect } from "./sheet-search-select";
+import { CostCurrencySelect } from "./cost-currency-select";
 import { convertedCost } from "../../lib/cost-ledger";
 import { MetaDateRange } from "./meta-date-range";
 import { limaToday } from "./date-range";
@@ -86,16 +88,13 @@ const expenseColumns: Column[] = [
   { key: "project", name: "Tipo de negocio", width: 170 },
   { key: "unit", name: "Tipo de costo", width: 160 },
   { key: "country", name: "País", width: 110 },
-  { key: "unitPrice", name: "Monto", width: 110 },
-  { key: "currency", name: "Moneda", width: 120 },
-  { key: "bonus", name: "Comisión / bono", width: 120 },
-  { key: "conversionRate", name: "Tasa de conversión", width: 145 },
-  { key: "targetCurrency", name: "Convertir a", width: 120 },
-  { key: "convertedAmount", name: "Monto convertido", width: 150 },
+  { key: "unitPrice", name: "Monto", width: 180 },
+  { key: "bonus", name: "Comisión / bono", width: 180 },
+  { key: "convertedAmount", name: "Subtotal", width: 205 },
   { key: "paid", name: "Pago", width: 110 },
   { key: "date", name: "Fecha", width: 115 },
   { key: "kind", name: "Tipo", width: 100 },
-  { key: "notes", name: "Nota", width: 200 },
+  { key: "notes", name: "Descripción", width: 200 },
 ];
 const incomeColumns: Column[] = [
   { key: "concept", name: "Producto / concepto", width: 230 },
@@ -103,21 +102,12 @@ const incomeColumns: Column[] = [
   { key: "unit", name: "Tipo de costo", width: 160 },
   { key: "country", name: "País", width: 110 },
   { key: "quantity", name: "Unidades vendidas", width: 125 },
-  { key: "unitPrice", name: "Precio unitario", width: 110 },
+  { key: "unitPrice", name: "Precio unitario", width: 180 },
   { key: "amount", name: "Total", width: 110 },
-  { key: "currency", name: "Moneda", width: 80 },
   { key: "paid", name: "Cobro", width: 110 },
   { key: "date", name: "Fecha", width: 115 },
-  { key: "notes", name: "Nota", width: 200 },
+  { key: "notes", name: "Descripción", width: 200 },
 ];
-const costCurrencies = (() => {
-  try {
-    return Intl.supportedValuesOf("currency");
-  } catch {
-    return ["PEN", "USD", "COP", "EUR", "MXN", "CLP", "ARS", "BOB", "BRL"];
-  }
-})();
-const currencyNames = new Intl.DisplayNames(["es"], { type: "currency" });
 const minor = (v: string) =>
   /^\d+(\.\d{0,2})?$/.test(v)
     ? BigInt(v.split(".")[0]) * 100n +
@@ -200,7 +190,6 @@ export function FixedCosts() {
     [project, setProject] = useState(""),
     [unit, setUnit] = useState(""),
     [catalog, setCatalog] = useState<"PROJECT" | "UNIT" | null>(null),
-    [catalogText, setCatalogText] = useState(""),
     [hosting, setHosting] = useState(false),
     [hostingDirty, setHostingDirty] = useState(false),
     [selected, setSelected] = useState<Set<string>>(new Set()),
@@ -915,7 +904,6 @@ export function FixedCosts() {
           disabled={!canEdit}
           onClick={() => {
             setCatalog(catalog === "PROJECT" ? null : "PROJECT");
-            setCatalogText("");
           }}
         >
           Catálogo de tipos de negocio
@@ -925,7 +913,6 @@ export function FixedCosts() {
           disabled={!canEdit}
           onClick={() => {
             setCatalog(catalog === "UNIT" ? null : "UNIT");
-            setCatalogText("");
           }}
         >
           Catálogo de tipos de costo
@@ -1054,94 +1041,21 @@ export function FixedCosts() {
         </details>
       </div>
       {catalog && (
-        <form
-          className="fc-catalog"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void mutate(async () => {
-              const names = catalogText
-                .split(/[\n\t]+/)
-                .map((v) => v.trim())
-                .filter(Boolean);
-              if (!names.length) throw Error("Escribe al menos un nombre.");
-              await request("/options", "POST", { kind: catalog, names });
-              setCatalogText("");
-            }, "Catálogo guardado.");
+        <CostCatalog
+          key={catalog}
+          kind={catalog}
+          names={(catalog === "PROJECT" ? data?.projects : data?.units) ?? []}
+          canEdit={!!data?.canEdit}
+          onClose={() => setCatalog(null)}
+          onSave={async (names) => {
+            await request("/options", "POST", { kind: catalog, names });
+            setRevision((v) => v + 1);
           }}
-        >
-          <div>
-            <strong>
-              {catalog === "PROJECT"
-                ? "Tus tipos de negocio"
-                : "Tus tipos de costo"}
-            </strong>
-            <small>
-              Catálogo común a todas las hojas. Retirar una opción conserva los
-              registros que ya la usan.
-            </small>
-            <table
-              className="fc-catalog-table"
-              aria-label={
-                catalog === "PROJECT"
-                  ? "Catálogo de tipos de negocio"
-                  : "Catálogo de tipos de costo"
-              }
-            >
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Nombre</th>
-                  <th>Eliminar</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(catalog === "PROJECT" ? data?.projects : data?.units)?.map(
-                  (name, i) => (
-                    <tr key={name}>
-                      <td>{i + 1}</td>
-                      <td>{name}</td>
-                      <td>
-                        <button
-                          type="button"
-                          aria-label={`Eliminar del catálogo ${name}`}
-                          disabled={busy || !canEdit}
-                          onClick={() =>
-                            void mutate(async () => {
-                              await request("/options", "DELETE", {
-                                kind: catalog,
-                                name,
-                              });
-                            }, "Opción retirada del catálogo.")
-                          }
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  ),
-                )}
-              </tbody>
-            </table>
-          </div>
-          <textarea
-            aria-label={
-              catalog === "PROJECT"
-                ? "Nombres de tipos de negocio"
-                : "Nombres de tipos de costo"
-            }
-            placeholder="Escribe o pega un nombre por línea"
-            rows={2}
-            value={catalogText}
-            onChange={(e) => setCatalogText(e.target.value)}
-            maxLength={32000}
-          />
-          <button disabled={busy || !catalogText.trim()}>
-            Guardar nombres
-          </button>
-          <button type="button" onClick={() => setCatalog(null)}>
-            Cerrar
-          </button>
-        </form>
+          onRemove={async (name) => {
+            await request("/options", "DELETE", { kind: catalog, name });
+            setRevision((v) => v + 1);
+          }}
+        />
       )}
       {hosting && data && (
         <CostHosting
@@ -1154,7 +1068,6 @@ export function FixedCosts() {
           onClose={() => setHosting(false)}
           onCatalog={() => {
             setCatalog("PROJECT");
-            setCatalogText("");
           }}
         />
       )}
@@ -1293,7 +1206,12 @@ export function FixedCosts() {
                   />
                 </th>
                 {columns.map((c) => (
-                  <th scope="col" key={c.key} style={pinnedColumn(c.key, true)}>
+                  <th
+                    data-cost-column={c.key}
+                    scope="col"
+                    key={c.key}
+                    style={pinnedColumn(c.key, true)}
+                  >
                     <CostColumnHeader
                       columnKey={c.key}
                       label={c.name}
@@ -1388,11 +1306,8 @@ export function FixedCosts() {
                               : ""
                           }
                           onClick={() => {
-                            if (
-                              !canEdit ||
-                              c.key === "amount" ||
-                              c.key === "convertedAmount"
-                            )
+                            if (!canEdit || c.key === "amount") return;
+                            if (activeCell?.key === key && activeCell.col === i)
                               return;
                             setActiveCell({ key, col: i });
                             requestAnimationFrame(() =>
@@ -1417,19 +1332,69 @@ export function FixedCosts() {
                           }}
                         >
                           {c.key === "convertedAmount" ? (
-                            <span
-                              className="fc-cell-idle"
-                              tabIndex={0}
-                              data-row={key}
-                              data-col={i}
-                              aria-label={`Monto convertido fila ${r + 1}`}
-                              onKeyDown={(e) => keyboard(e, r, i)}
-                              title="Monto más comisión/bono, convertido con la tasa manual"
-                            >
-                              {!row && !dirty[key]
-                                ? ""
-                                : `${convertedCost(computed(entry).amount, entry.bonus, entry.conversionRate, entry.currency, entry.targetCurrency) ?? "—"} ${entry.targetCurrency}`}
-                            </span>
+                            activeCell?.key === key && activeCell.col === i ? (
+                              <div className="fc-subtotal-editor">
+                                <div className="fc-money">
+                                  <CostCurrencySelect
+                                    row={key}
+                                    col={i}
+                                    label={`Moneda del subtotal fila ${r + 1}`}
+                                    value={entry.targetCurrency}
+                                    disabled={!canEdit}
+                                    onChange={(value) =>
+                                      edit(key, "targetCurrency", value)
+                                    }
+                                  />
+                                  <output
+                                    aria-label={`Resultado del subtotal fila ${r + 1}`}
+                                  >
+                                    {!row && !dirty[key]
+                                      ? "—"
+                                      : (convertedCost(
+                                          computed(entry).amount,
+                                          entry.bonus,
+                                          entry.conversionRate,
+                                          entry.currency,
+                                          entry.targetCurrency,
+                                        ) ?? "—")}
+                                  </output>
+                                </div>
+                                {entry.currency !== entry.targetCurrency && (
+                                  <label className="fc-subtotal-rate">
+                                    1 {entry.currency} ={" "}
+                                    <input
+                                      aria-label={`Tasa de conversión fila ${r + 1}`}
+                                      inputMode="decimal"
+                                      value={entry.conversionRate ?? ""}
+                                      placeholder="Tasa"
+                                      readOnly={!canEdit}
+                                      onChange={(e) =>
+                                        edit(
+                                          key,
+                                          "conversionRate",
+                                          e.target.value.replace(",", "."),
+                                        )
+                                      }
+                                    />{" "}
+                                    {entry.targetCurrency}
+                                  </label>
+                                )}
+                              </div>
+                            ) : (
+                              <span
+                                className="fc-cell-idle"
+                                tabIndex={0}
+                                data-row={key}
+                                data-col={i}
+                                aria-label={`Subtotal fila ${r + 1}`}
+                                onKeyDown={(e) => keyboard(e, r, i)}
+                                title="Monto más comisión/bono; pulsa para elegir la moneda del subtotal"
+                              >
+                                {!row && !dirty[key]
+                                  ? ""
+                                  : `${entry.targetCurrency} ${convertedCost(computed(entry).amount, entry.bonus, entry.conversionRate, entry.currency, entry.targetCurrency) ?? "—"}`}
+                              </span>
+                            )
                           ) : activeCell?.key !== key ||
                             activeCell.col !== i ? (
                             <span
@@ -1453,24 +1418,57 @@ export function FixedCosts() {
                                       ? "Cobrado"
                                       : "Pagado"
                                     : "Pendiente"
-                                  : c.key === "kind"
-                                    ? entry.kind === "FIXED"
-                                      ? "Fijo"
-                                      : "Variable"
-                                    : c.key === "conversionRate"
-                                      ? entry.currency === entry.targetCurrency
-                                        ? "1"
-                                        : (entry.conversionRate ?? "—")
-                                      : c.key === "amount"
-                                        ? money(
-                                            minor(computed(entry).amount) ?? 0n,
-                                          )
-                                        : c.key === "unitPrice" &&
-                                            type === "EXPENSE" &&
-                                            entry.quantity !== 1
-                                          ? computed(entry).amount
+                                  : c.key === "unitPrice" || c.key === "bonus"
+                                    ? `${entry.currency} ${c.key === "unitPrice" && type === "EXPENSE" && entry.quantity !== 1 ? computed(entry).amount : entry[c.key]}`
+                                    : c.key === "kind"
+                                      ? entry.kind === "FIXED"
+                                        ? "Fijo"
+                                        : "Variable"
+                                      : c.key === "conversionRate"
+                                        ? entry.currency ===
+                                          entry.targetCurrency
+                                          ? "1"
+                                          : (entry.conversionRate ?? "—")
+                                        : c.key === "amount"
+                                          ? `${entry.currency} ${money(minor(computed(entry).amount) ?? 0n)}`
                                           : String(entry[c.key] ?? "")}
                             </span>
+                          ) : c.key === "unitPrice" || c.key === "bonus" ? (
+                            <div className="fc-money">
+                              <CostCurrencySelect
+                                label={`Moneda de ${c.name.toLowerCase()} fila ${r + 1}`}
+                                value={entry.currency}
+                                disabled={!canEdit}
+                                onChange={(value) =>
+                                  edit(key, "currency", value)
+                                }
+                              />
+                              <input
+                                data-row={key}
+                                data-col={i}
+                                aria-label={`${c.name} fila ${r + 1}`}
+                                value={
+                                  c.key === "unitPrice" &&
+                                  type === "EXPENSE" &&
+                                  entry.quantity !== 1
+                                    ? computed(entry).amount
+                                    : entry[c.key]
+                                }
+                                inputMode="decimal"
+                                readOnly={!canEdit}
+                                onChange={(e) =>
+                                  edit(
+                                    key,
+                                    c.key,
+                                    e.target.value.replace(",", "."),
+                                  )
+                                }
+                                onPaste={
+                                  canEdit ? (e) => paste(e, r, i) : undefined
+                                }
+                                onKeyDown={(e) => keyboard(e, r, i)}
+                              />
+                            </div>
                           ) : c.key === "project" || c.key === "unit" ? (
                             <CostChoice
                               row={key}
@@ -1487,61 +1485,10 @@ export function FixedCosts() {
                                 setCatalog(
                                   c.key === "project" ? "PROJECT" : "UNIT",
                                 );
-                                setCatalogText("");
                               }}
                               onChange={(v) => edit(key, c.key, v)}
                               onKeyDown={(e) => keyboard(e, r, i)}
                             />
-                          ) : c.key === "conversionRate" ? (
-                            <div className="fc-rate">
-                              <input
-                                aria-label={`Tasa de conversión fila ${r + 1}`}
-                                data-row={key}
-                                data-col={i}
-                                placeholder={
-                                  entry.currency === entry.targetCurrency
-                                    ? "1"
-                                    : "Tasa"
-                                }
-                                value={entry.conversionRate ?? ""}
-                                inputMode="decimal"
-                                readOnly={
-                                  !canEdit ||
-                                  entry.currency === entry.targetCurrency
-                                }
-                                onChange={(e) =>
-                                  edit(
-                                    key,
-                                    "conversionRate",
-                                    e.target.value.replace(",", "."),
-                                  )
-                                }
-                                onKeyDown={(e) => keyboard(e, r, i)}
-                                title={`1 ${entry.currency} equivale a esta cantidad de ${entry.targetCurrency}`}
-                              />
-                            </div>
-                          ) : c.key === "currency" ||
-                            c.key === "targetCurrency" ? (
-                            <select
-                              aria-label={`${c.name} fila ${r + 1}`}
-                              data-row={key}
-                              data-col={i}
-                              value={entry[c.key]}
-                              disabled={!canEdit}
-                              onChange={(e) => edit(key, c.key, e.target.value)}
-                              onKeyDown={(e) => keyboard(e, r, i)}
-                            >
-                              {!costCurrencies.includes(entry[c.key]) && (
-                                <option value={entry[c.key]}>
-                                  {entry[c.key]}
-                                </option>
-                              )}
-                              {costCurrencies.map((code) => (
-                                <option key={code} value={code}>
-                                  {code} · {currencyNames.of(code)}
-                                </option>
-                              ))}
-                            </select>
                           ) : c.key === "paid" ? (
                             <select
                               data-row={key}
@@ -1600,22 +1547,13 @@ export function FixedCosts() {
                               value={
                                 c.key === "amount"
                                   ? money(minor(computed(entry).amount) ?? 0n)
-                                  : c.key === "unitPrice" &&
-                                      type === "EXPENSE" &&
-                                      entry.quantity !== 1
-                                    ? computed(entry).amount
-                                    : String(entry[c.key] ?? "")
+                                  : String(entry[c.key] ?? "")
                               }
                               readOnly={!canEdit || c.key === "amount"}
                               tabIndex={c.key === "amount" ? -1 : undefined}
                               maxLength={c.key === "notes" ? 2000 : 160}
                               min={c.key === "quantity" ? 0 : undefined}
                               step={c.key === "quantity" ? 1 : undefined}
-                              title={
-                                c.key === "unitPrice"
-                                  ? "Precio sin separadores de miles"
-                                  : undefined
-                              }
                               onChange={(e) =>
                                 edit(
                                   key,

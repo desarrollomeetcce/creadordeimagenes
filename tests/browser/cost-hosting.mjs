@@ -94,13 +94,9 @@ try {
   await grid.getByRole("columnheader", { name: /^Tipo de negocio/ }).waitFor();
   await grid.getByRole("columnheader", { name: /^Tipo de costo/ }).waitFor();
   await page.locator(".fc-column-settings summary").click();
-  await page
-    .getByLabel("Mostrar columna Tasa de conversión", { exact: true })
-    .uncheck();
+  await page.getByLabel("Mostrar columna Subtotal", { exact: true }).uncheck();
   assert.equal(
-    await grid
-      .getByRole("columnheader", { name: /^Tasa de conversión/ })
-      .count(),
+    await grid.getByRole("columnheader", { name: /^Subtotal/ }).count(),
     0,
   );
   await page
@@ -170,6 +166,43 @@ try {
   await page
     .getByRole("button", { name: "Cerrar parámetros", exact: true })
     .click();
+  await grid.getByRole("button", { name: "País", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Reemplazar columna por", { exact: true })
+    .selectOption("notes");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Reemplazar columna", exact: true })
+    .click();
+  assert.equal(
+    await grid.getByRole("button", { name: "País", exact: true }).count(),
+    0,
+  );
+  await grid.getByLabel("Descripción fila 1", { exact: true }).click();
+  await grid
+    .locator('input[aria-label="Descripción fila 1"]')
+    .fill("Actividad del proyecto");
+  assert.equal(
+    await grid.locator('input[aria-label="Descripción fila 1"]').inputValue(),
+    "Actividad del proyecto",
+  );
+  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  await grid.getByRole("button", { name: "Descripción", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Eliminar columna", exact: true })
+    .click();
+  await page.locator(".fc-column-settings summary").click();
+  await page
+    .getByRole("button", {
+      name: "Insertar columna de descripción",
+      exact: true,
+    })
+    .click();
+  await grid
+    .getByRole("button", { name: "Descripción", exact: true })
+    .waitFor();
   await page
     .getByRole("button", { name: "Servidores y hosting", exact: true })
     .click();
@@ -203,7 +236,9 @@ try {
     .fill("2020-01-01");
   await hosting.getByLabel("Caducidad", { exact: true }).fill("2099-12-31");
   await hosting.getByLabel("Costo contratado", { exact: true }).fill("1200");
-  await hosting.getByLabel("Moneda", { exact: true }).fill("USD");
+  await hosting
+    .getByLabel("Moneda del costo contratado", { exact: true })
+    .selectOption("USD");
   for (const name of ["Negocio A", "Negocio B"]) {
     await hosting
       .getByRole("button", {
@@ -244,6 +279,15 @@ try {
   await hosting
     .getByRole("button", { name: "Catálogo de tipos de negocio", exact: true })
     .click();
+  const catalogWindow = page.getByRole("dialog", {
+    name: "Catálogo de tipos de negocio",
+    exact: true,
+  });
+  const initialWidth = (await catalogWindow.boundingBox()).width;
+  await catalogWindow
+    .getByRole("button", { name: "Ampliar catálogo", exact: true })
+    .click();
+  assert((await catalogWindow.boundingBox()).width > initialWidth);
   await page
     .getByLabel("Nombres de tipos de negocio", { exact: true })
     .fill("Negocio C");
@@ -254,6 +298,9 @@ try {
     .getByRole("option", { name: "Negocio C", exact: true })
     .first()
     .waitFor({ state: "attached" });
+  await page
+    .getByRole("button", { name: "Cerrar catálogo", exact: true })
+    .click();
   assert.equal(
     await hosting.getByLabel("Servidor", { exact: true }).inputValue(),
     "Servidor A",
@@ -261,7 +308,9 @@ try {
   await hosting
     .getByRole("button", { name: "Guardar servidor", exact: true })
     .click();
-  await hosting.getByRole("cell", { name: "100.00", exact: true }).waitFor();
+  await hosting
+    .getByRole("cell", { name: "USD 100.00", exact: true })
+    .waitFor();
   assert.equal(serverRows.length, 1);
   assert.equal(submitted.hosting.projects.length, 2);
   assert.equal(submitted.access.server.password, "fixture-password");
@@ -321,6 +370,9 @@ try {
   );
   assert.equal(serverRows[0].projects[0].name, "Negocio A");
   await page
+    .getByRole("button", { name: "Cerrar catálogo", exact: true })
+    .click();
+  await page
     .getByRole("button", { name: "Catálogo de tipos de costo", exact: true })
     .click();
   catalog = page.getByRole("table", {
@@ -336,11 +388,18 @@ try {
   await page
     .getByRole("button", { name: "Actualizar tabla", exact: true })
     .waitFor();
-  await page.waitForFunction(
-    () =>
-      document.querySelector(
-        'table[aria-label="Catálogo de tipos de costo"] tbody',
-      )?.children.length === 0,
+  await catalog
+    .getByRole("button", {
+      name: "Eliminar del catálogo Tecnología",
+      exact: true,
+    })
+    .waitFor({ state: "detached" });
+  assert.equal(
+    await page
+      .getByRole("dialog", { name: "Catálogo de tipos de costo", exact: true })
+      .getByRole("textbox")
+      .count(),
+    1,
   );
   assert.equal(fixture.sheets.length, 1);
   console.log(
