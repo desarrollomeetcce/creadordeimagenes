@@ -1,3 +1,5 @@
+import {costDetailRoute,publicCostDetail,cleanCostDetail} from "./cost-details";
+import {costLiveRoute,loadCostDrafts,withCostDraft} from "./cost-live";
 import { hostingRoute } from "./fixed-cost-hosting";
 import { costKey, costCatalogName } from "./cost-ledger";
 import { randomUUID } from "node:crypto";
@@ -22,7 +24,7 @@ export const costDate = z
       !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s,
     "Fecha inválida.",
   );
-export const costEntrySchema = z
+export const costEntryFields = z
   .object({
     project: text.default(""),
     unit: text.default(""),
@@ -67,8 +69,8 @@ export const costEntrySchema = z
     paid: z.boolean(),
     notes: z.string().trim().max(2000).default(""),
   })
-  .strict()
-  .transform((b, ctx) => {
+  .strict();
+export const costEntrySchema = costEntryFields.transform((b, ctx) => {
     if (b.unitPrice === undefined) return { ...b, unitPrice: b.amount };
     const cents =
       BigInt(b.unitPrice.split(".")[0]) * 100n +
@@ -116,7 +118,7 @@ function sameCost(
       : row[key] === value,
   );
 }
-async function canonicalCostOptions(
+export async function canonicalCostOptions(
   tx: Client,
   entry: z.output<typeof costEntrySchema>,
   options?: { kind: string; key: string; name: string; archivedAt?:Date|null }[],
@@ -199,6 +201,8 @@ export async function fixedCostRoutes(
         user,
         p[0] === "sharing" ? "OWNER" : method === "GET" ? "VIEW" : "EDIT",
       );
+      if(p[0]==="details") return send(await costDetailRoute(tx,user,rights,method,p,body));
+      if(p[0]==="live" || p[0]==="drafts") return send(await costLiveRoute(tx,user,method,p,body));
       if (p[0] === "servers")
         return send(await hostingRoute(tx, rights, user, method, p, req.nextUrl.searchParams, body));
       if (p[0] === "sharing") {
@@ -404,6 +408,12 @@ export async function fixedCostRoutes(
               take: 5000,
             }),
           ]);
+        const drafts=await loadCostDrafts(tx,{sheetId:sheetScope,date:{gte:from,lte:to},entryType},q);
+        const parentIds=[...new Set([...rows.map(r=>r.id),...drafts.filter(d=>d.baseEntryVersion===null).map(d=>d.id)])];
+        const expanded=z.array(z.string().max(100)).max(30).parse((q.get("details")??"").split(",").filter(Boolean)).filter(id=>parentIds.includes(id));
+        const detailCounts=parentIds.length?await tx.fixedCostDetail.groupBy({by:["parentId"],where:{parentId:{in:parentIds}},_count:{_all:true}}):[];
+        const details=expanded.length?await tx.fixedCostDetail.findMany({where:{parentId:{in:expanded}},select:{...publicCostDetail,passwordCiphertext:true},orderBy:[{parentId:"asc"},{position:"asc"},{id:"asc"}],take:6001}):[];
+        demand(details.length<=6000,"Reduce la cantidad de costos desplegados.");
         const order = ["Asesores", "Servicios", "Tecnología", "Impuestos"];
         sheets.sort(
           (a, b) =>
@@ -416,7 +426,11 @@ export async function fixedCostRoutes(
             .map((o) => o.name),
           units: rights.sheetIds ? [...new Set(facets.map((row) => row.unit).filter(Boolean))].sort() : options.filter((o) => o.kind === "UNIT").map((o) => o.name),
           sheets,
-          rows,
+          rows:rows.map(row=>withCostDraft(row,drafts.find(d=>d.id===row.id))),
+          drafts:page===1?drafts.filter(d=>!rows.some(r=>r.id===d.id)&&d.baseEntryVersion===null).map(d=>withCostDraft(null,d)):[],
+          autoSave:true,
+          detailCounts:detailCounts.map(d=>({parentId:d.parentId,count:d._count._all})),
+          details:details.map(cleanCostDetail),detailParents:expanded,
           total,
           page,
           groups,
@@ -535,6 +549,7 @@ export async function fixedCostRoutes(
               where: { id: input.id },
             });
             demand(current, "Una fila ya no existe.", 409);
+            demand(!(await tx.fixedCostDraft.findUnique({where:{id:input.id}})), "Hay un borrador compartido pendiente; continúa desde la tabla actualizada.",409);
             if (current.version !== input.version) {
               demand(
                 sameCost(current, entry),
@@ -599,6 +614,36 @@ export async function fixedCostRoutes(
         }
         return send({ rows: result });
       }
+      if(p[0]==="sheets" && p[1] && p[2]==="summary" && method==="GET") {
+        demand(!rights.sheetIds||rights.sheetIds.includes(p[1]),"No tienes acceso a esta hoja.",403);
+        demand(await tx.fixedCostSheet.findUnique({where:{id:p[1]},select:{id:true}}),"La hoja ya no existe.",404);
+        const from=costDate.parse(req.nextUrl.searchParams.get("from")),to=costDate.parse(req.nextUrl.searchParams.get("to"));
+        demand(from<=to&&(Date.parse(to)-Date.parse(from))/86400000<=365,"Elige hasta 366 días.");
+        const [entries,totalEntries,hosting]=await Promise.all([tx.fixedCostEntry.count({where:{sheetId:p[1],date:{gte:from,lte:to}}}),tx.fixedCostEntry.count({where:{sheetId:p[1]}}),tx.fixedCostHosting.count({where:{sheetId:p[1]}})]);
+        const draftCount=await tx.fixedCostDraft.count({where:{sheetId:p[1]}});
+        const detailCount=await tx.fixedCostDetail.count({where:{sheetId:p[1]}});
+        return send({entries,totalEntries:totalEntries+draftCount,hosting:hosting+detailCount});
+      }
+      if(p[0]==="sheets" && p[1] && p[2]==="duplicate" && method==="POST") {
+        const input=z.object({requestId:z.uuid(),name:text.min(1),from:costDate,to:costDate,includeEntries:z.boolean()}).strict().parse(await body());
+        demand(input.from<=input.to&&(Date.parse(input.to)-Date.parse(input.from))/86400000<=365,"Elige hasta 366 días.");
+        const signature=JSON.stringify({source:p[1],name:input.name,from:input.from,to:input.to,includeEntries:input.includeEntries});
+        const receipt=await tx.fixedCostSheetCopy.findUnique({where:{requestId:input.requestId}});
+        if(receipt){demand(receipt.actorId===user.id&&receipt.signature===signature,"La solicitud ya se usó con otros datos.",409);const target=await tx.fixedCostSheet.findUnique({where:{id:receipt.targetId}});demand(target,"La copia ya fue realizada y la hoja ya no está disponible.",409);return send({sheet:target,copiedCount:receipt.copiedCount,replayed:true});}
+        demand(await tx.fixedCostSheet.findUnique({where:{id:p[1]},select:{id:true}}),"La hoja ya no existe.",404);
+        demand(!(await tx.fixedCostSheet.findUnique({where:{name:input.name},select:{id:true}})),"Ya existe una hoja con ese nombre.",409);
+        const entries=input.includeEntries?await tx.fixedCostEntry.findMany({where:{sheetId:p[1],date:{gte:input.from,lte:input.to}},take:1001,orderBy:{id:"asc"}}):[];
+        demand(entries.length<=1000,"Duplica como máximo 1000 registros; reduce el periodo.");
+        const children=entries.length?await tx.fixedCostDetail.findMany({where:{parentId:{in:entries.map(r=>r.id)}},select:publicCostDetail,take:1001}):[];
+        demand(children.length<=1000,"Reduce el periodo: la copia admite hasta 1000 proyectos vinculados.");
+        const sheet=await tx.fixedCostSheet.create({data:{name:input.name}}),entryIds=new Map(entries.map(r=>[r.id,randomUUID()]));
+        if(entries.length)await tx.fixedCostEntry.createMany({data:entries.map(({id,sheetId,seriesId,version,createdAt,updatedAt,createdById,updatedById,...entry})=>({...entry,id:entryIds.get(id)!,sheetId:sheet.id,seriesId:randomUUID(),createdById:user.id,updatedById:user.id}))});
+        if(children.length)await tx.fixedCostDetail.createMany({data:children.map(({id,parentId,sheetId,version,...data})=>({...data,id:randomUUID(),parentId:entryIds.get(parentId)!,sheetId:sheet.id,updatedById:user.id}))});
+        await tx.fixedCostOption.upsert({where:{kind_key:{kind:"UNIT",key:costKey(sheet.name)}},create:{kind:"UNIT",key:costKey(sheet.name),name:sheet.name},update:{}});
+        await tx.fixedCostSheetCopy.create({data:{requestId:input.requestId,actorId:user.id,sourceId:p[1],targetId:sheet.id,signature,copiedCount:entries.length}});
+        await recordActivity(tx,{data:{actorId:user.id,action:"COSTOS_HOJA_DUPLICADA",resourceId:sheet.id,detail:{sourceId:p[1],copiedCount:entries.length}}});
+        return send({sheet,copiedCount:entries.length});
+      }
       if (p[0] === "sheets") {
         if (method === "POST" && p[1] === "initialize") {
           demand(
@@ -650,7 +695,8 @@ export async function fixedCostRoutes(
         if (method === "DELETE" && p[1]) {
           demand(
             (await tx.fixedCostEntry.count({ where: { sheetId: p[1] } })) === 0 &&
-            (await tx.fixedCostHosting.count({ where: { sheetId: p[1] } })) === 0,
+            (await tx.fixedCostHosting.count({ where: { sheetId: p[1] } })) === 0 &&
+            (await tx.fixedCostDraft.count({where:{sheetId:p[1]}}))===0 && (await tx.fixedCostDetail.count({where:{sheetId:p[1]}}))===0,
             "La hoja tiene gastos o servidores. Trasládalos antes de eliminarla.",
           );
           await tx.fixedCostSheet.delete({ where: { id: p[1] } });
@@ -752,10 +798,12 @@ export async function fixedCostRoutes(
             })
             .strict()
             .parse(await body());
+          demand(!(await tx.fixedCostDraft.findUnique({where:{id:p[1]}})), "Hay un borrador compartido pendiente; complétalo o descártalo antes de continuar.",409);
           if (method === "PATCH")
             demand(input.entry, "Falta el gasto actualizado.");
           if (method === "PATCH" && input.entry)
             await canonicalCostOptions(tx, input.entry,undefined,await tx.fixedCostEntry.findUnique({where:{id:p[1]}}));
+          if(method==="DELETE")demand((await tx.fixedCostDetail.count({where:{parentId:p[1]}}))===0,"Retira primero los proyectos vinculados a este costo.",409);
           const where = { id: p[1], version: input.version };
           const result =
             method === "DELETE"

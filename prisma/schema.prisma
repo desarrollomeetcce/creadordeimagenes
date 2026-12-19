@@ -1899,3 +1899,50 @@ model FixedCostHosting {
   updatedAt DateTime @updatedAt
   @@index([sheetId,expiresOn])
 }
+
+model FixedCostSheetCopy {
+ requestId String @id
+ actorId String
+ sourceId String
+ targetId String @unique
+ signature String
+ copiedCount Int
+ createdAt DateTime @default(now())
+}
+
+model FixedCostDraft {
+ id String @id
+ sheetId String
+ date String
+ entryType String
+ entry Json
+ version Int @default(1)
+ baseEntryVersion Int?
+ issue String
+ updatedById String
+ updatedAt DateTime @updatedAt
+ @@index([sheetId,date,entryType])
+}
+model FixedCostDetail {
+ id String @id
+ parentId String
+ sheetId String
+ position Int
+ name String @default("")
+ domain String @default("")
+ description String @default("")
+ url String @default("")
+ loginUrl String @default("")
+ username String @default("")
+ passwordCiphertext String?
+ version Int @default(1)
+ updatedById String
+ updatedAt DateTime @updatedAt
+ @@index([parentId,position])
+ @@index([sheetId])
+}
+model FixedCostLiveIdentity {
+ id String @id
+ createdById String
+ createdAt DateTime @default(now())
+}

@@ -151,3 +151,9 @@ body:has(.meta-topbar) > .theme-toggle {
 .meta-status-control .meta-sync-label{color:#008f92;background:#008f9214}.meta-status-control[data-pending-sync=true] .meta-status-switch{box-shadow:0 0 0 2px #008f92}
 
 .meta-ads .meta-catalogue-freshness{flex-basis:100%;min-width:0;overflow-wrap:anywhere;font-size:12px}
+.meta-country-campaigns{align-items:flex-start;flex-wrap:wrap;gap:10px;}
+.meta-country-counter-group{display:flex;flex-direction:column;gap:3px;min-width:150px;max-width:100%;}
+.meta-country-counter-title{font-size:11px;color:var(--ink);}
+.meta-country-counter-group>small{font-size:10px;color:var(--muted);}
+.meta-country-counter-group .meta-country-counts{min-height:34px;}
+@media(max-width:650px){.meta-country-counter-group{flex:1 1 180px;min-width:0;}}

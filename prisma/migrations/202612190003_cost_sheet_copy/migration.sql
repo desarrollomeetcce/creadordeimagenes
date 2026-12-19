@@ -1,0 +1,5 @@
+CREATE TABLE "FixedCostSheetCopy" (
+ "requestId" TEXT PRIMARY KEY, "actorId" TEXT NOT NULL, "sourceId" TEXT NOT NULL,
+ "targetId" TEXT NOT NULL UNIQUE, "signature" TEXT NOT NULL, "copiedCount" INTEGER NOT NULL,
+ "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

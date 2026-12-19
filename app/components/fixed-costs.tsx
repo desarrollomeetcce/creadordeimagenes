@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useMemo,
   type ClipboardEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -16,7 +17,14 @@ import {
 } from "./cost-column-settings";
 import { CostColumnHeader } from "./cost-column-header";
 import { CostCatalog } from "./cost-catalog";
+import {
+  CostSheetMenu,
+  CostSheetDialog,
+  type SheetAction,
+} from "./cost-sheet-menu";
+import { CostDetails, type CostDetailRow } from "./cost-details";
 import { CostHosting } from "./cost-hosting";
+import { countryCodes, countryName } from "../../lib/meta-ads/countries";
 import { CostChoice } from "./cost-choice";
 import { SheetSearchSelect } from "./sheet-search-select";
 import { CostCurrencySelect } from "./cost-currency-select";
@@ -53,12 +61,18 @@ type Entry = {
   paid: boolean;
   notes: string;
 };
-type Row = Entry & { id: string; version: number };
+type Row = Entry & {
+  id: string;
+  version: number;
+  isDraft?: boolean;
+  draftIssue?: string;
+};
 type Dirty = {
   id?: string;
   version?: number;
   requestId?: string;
   entry: Entry;
+  base?: Entry;
 };
 type Data = {
   projects: string[];
@@ -67,6 +81,11 @@ type Data = {
   canEdit: boolean;
   sheets: { id: string; name: string }[];
   rows: Row[];
+  drafts?: Row[];
+  autoSave?: boolean;
+  details?: CostDetailRow[];
+  detailParents?: string[];
+  detailCounts?: { parentId: string; count: number }[];
   total: number;
   countries: string[];
   categories: string[];
@@ -169,7 +188,7 @@ async function request(
     method,
     headers: data ? { "Content-Type": "application/json" } : {},
     body: data ? JSON.stringify(data) : undefined,
-    signal,
+    signal: signal ?? AbortSignal.timeout(20000),
     cache: "no-store",
   });
   const b = await r.json();
@@ -207,6 +226,26 @@ export function FixedCosts() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [cellRange, setCellRange] = useState<{
+    r: number;
+    c: number;
+    r2: number;
+    c2: number;
+  } | null>(null);
+  const pendingDetails = useRef(new Set<string>());
+  const [detailDirty, setDetailDirty] = useState(false);
+  const [expandedCosts, setExpandedCosts] = useState<Set<string>>(new Set());
+  const [autoSaving, setAutoSaving] = useState(false),
+    [saveError, setSaveError] = useState(""),
+    [lastSaved, setLastSaved] = useState("");
+  const autoWriter = useRef<() => void>(() => {}),
+    failedSave = useRef<Record<string, Dirty> | null>(null),
+    quietRefresh = useRef(false),
+    readFlight = useRef<AbortController | null>(null);
+  const [sheetAction, setSheetAction] = useState<{
+    action: Exclude<SheetAction, "edit">;
+    sheet: { id: string; name: string };
+  } | null>(null);
   const [dirty, setDirty] = useState<Record<string, Dirty>>({}),
     [extras, setExtras] = useState<string[]>([]),
     [ghost, setGhost] = useState(0),
@@ -309,6 +348,7 @@ export function FixedCosts() {
     to,
     page: String(page),
     entryType: type,
+    ...(expandedCosts.size ? { details: [...expandedCosts].join(",") } : {}),
     ...(sheet ? { sheet } : {}),
     ...(project ? { project } : {}),
     ...(unit ? { unit } : {}),
@@ -319,26 +359,39 @@ export function FixedCosts() {
   useEffect(() => {
     const controller = new AbortController(),
       version = ++epoch.current;
-    setLoading(true);
-    setError("");
-    void request("?" + query, "GET", undefined, controller.signal)
+    readFlight.current = controller;
+    const quiet = quietRefresh.current;
+    quietRefresh.current = false;
+    if (!quiet) {
+      setLoading(true);
+      setError("");
+    }
+    void request(
+      "?" + query,
+      "GET",
+      undefined,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+    )
       .then((b) => {
         if (version === epoch.current) setData(b);
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
-          setData(null);
+          if (!quiet) setData(null);
           setError(e.message);
         }
       })
       .finally(() => {
+        if (readFlight.current === controller) readFlight.current = null;
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [query, revision]);
   const changeView = (fn: () => void) => {
-    if (dirtyCount || hostingDirty) {
-      setError("Guarda o descarta los cambios antes de cambiar de vista.");
+    if (dirtyCount || hostingDirty || detailDirty) {
+      setError(
+        "Espera al autoguardado o revisa los cambios pendientes antes de cambiar de vista.",
+      );
       return;
     }
     setData(null);
@@ -404,7 +457,10 @@ export function FixedCosts() {
     if (!data?.sheets.length || !data.canEdit || busy) return;
     const key = crypto.randomUUID();
     setExtras((v) => [...v, key]);
-    setDirty((v) => ({ ...v, [key]: { requestId: key, entry: empty() } }));
+    setDirty((v) => ({
+      ...v,
+      [key]: { requestId: key, entry: empty(), base: empty() },
+    }));
     if (focus) setActiveCell({ key, col: 0 });
     if (focus)
       requestAnimationFrame(() =>
@@ -415,22 +471,65 @@ export function FixedCosts() {
           ?.focus(),
       );
   }
+  const editingBase = useRef<{ key: string; entry: Entry } | null>(null);
+  const countries = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...countryCodes.map(countryName),
+          ...(data?.countries ?? []),
+        ]),
+      ].sort((a, b) => a.localeCompare(b, "es")),
+    [data?.countries],
+  );
+  const blankKeys = useMemo(
+    () => Array.from({ length: 150 }, () => crypto.randomUUID()),
+    [ghost, sheet, from, to, type],
+  );
+  const storedRows = [
+    ...(data?.rows ?? []),
+    ...(data?.drafts ?? []).filter(
+      (row) => !data?.rows.some((r) => r.id === row.id),
+    ),
+  ];
   const rows: { key: string; row: Row | undefined; entry: Entry }[] = [
-    ...(data?.rows ?? []).map((row) => ({
+    ...storedRows.map((row) => ({
       key: row.id,
       row,
       entry: dirty[row.id]?.entry ?? fields(row),
     })),
-    ...extras.map((key) => ({
-      key,
-      row: undefined,
-      entry: dirty[key]?.entry ?? empty(),
-    })),
+    ...Object.entries(dirty)
+      .filter(([key, row]) => row.id && !storedRows.some((r) => r.id === key))
+      .map(([key, row]) => ({
+        key,
+        row: {
+          ...row.entry,
+          id: row.id!,
+          version: row.version ?? 1,
+          isDraft: true,
+          draftIssue: "Revisa esta edición: la fila compartida fue retirada.",
+        },
+        entry: row.entry,
+      })),
+    ...extras
+      .filter((key) => !storedRows.some((r) => r.id === key))
+      .map((key) => ({
+        key,
+        row: undefined,
+        entry: dirty[key]?.entry ?? empty(),
+      })),
     ...(data?.canEdit && data.sheets.length
-      ? Array.from({ length: Math.max(1, 50 - data.rows.length) }, (_, i) => {
-          const key = `ghost:${ghost}:${i}`;
-          return { key, row: undefined, entry: dirty[key]?.entry ?? empty() };
-        })
+      ? blankKeys
+          .filter(
+            (key) =>
+              !storedRows.some((r) => r.id === key) && !extras.includes(key),
+          )
+          .slice(0, Math.max(1, 50 - storedRows.length - extras.length))
+          .map((key) => ({
+            key,
+            row: undefined,
+            entry: dirty[key]?.entry ?? empty(),
+          }))
       : []),
   ];
   function edit(
@@ -449,10 +548,18 @@ export function FixedCosts() {
               id: key,
               version: current.row.version,
               entry: fields(current.row),
+              base:
+                editingBase.current?.key === key
+                  ? editingBase.current.entry
+                  : fields(current.row),
             }
           : {
               requestId: key.startsWith("ghost:") ? crypto.randomUUID() : key,
               entry: current.entry,
+              base:
+                editingBase.current?.key === key
+                  ? editingBase.current.entry
+                  : current.entry,
             });
       const entry = computed({
         ...baseline.entry,
@@ -467,6 +574,10 @@ export function FixedCosts() {
     setNotice("");
   }
   async function save() {
+    if (data?.autoSave) {
+      autoWriter.current();
+      return;
+    }
     await mutate(async () => {
       if (
         Object.values(dirty).some(
@@ -477,7 +588,7 @@ export function FixedCosts() {
       )
         throw Error("Completa el concepto y un precio válido en cada fila.");
       await request("/grid", "POST", {
-        rows: Object.values(dirty).map((row) => ({
+        rows: Object.values(dirty).map(({ base, ...row }) => ({
           ...row,
           entry: {
             ...computed(row.entry),
@@ -497,17 +608,58 @@ export function FixedCosts() {
       if (dirtyCount && !busy) void save();
       return;
     }
-    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return;
+    if (
+      ![
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Enter",
+        "Escape",
+      ].includes(e.key)
+    )
+      return;
+    if (e.key === "Escape") {
+      setActiveCell(null);
+      requestAnimationFrame(() =>
+        grid.current
+          ?.querySelector<HTMLElement>(
+            `[data-row="${rows[r]?.key}"][data-col="${c}"]`,
+          )
+          ?.focus(),
+      );
+      return;
+    }
     e.preventDefault();
-    const next =
-      r + (e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
-    const target = rows[next];
-    if (target)
-      grid.current
-        ?.querySelector<HTMLInputElement>(
-          '[data-row="' + target.key + '"][data-col="' + c + '"]',
-        )
-        ?.focus();
+    const nr = Math.max(
+        0,
+        Math.min(
+          rows.length - 1,
+          r +
+            (e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey)
+              ? -1
+              : e.key === "ArrowDown" || e.key === "Enter"
+                ? 1
+                : 0),
+        ),
+      ),
+      nc = Math.max(
+        0,
+        Math.min(
+          columns.length - 1,
+          c + (e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0),
+        ),
+      );
+    setCellRange((previous) =>
+      e.shiftKey
+        ? { r: previous?.r ?? r, c: previous?.c ?? c, r2: nr, c2: nc }
+        : { r: nr, c: nc, r2: nr, c2: nc },
+    );
+    grid.current
+      ?.querySelector<HTMLElement>(
+        `[data-row="${rows[nr]?.key}"][data-col="${nc}"]`,
+      )
+      ?.focus();
   }
   function paste(e: ClipboardEvent<HTMLElement>, r: number, c: number) {
     const text = e.clipboardData.getData("text/plain");
@@ -530,10 +682,12 @@ export function FixedCosts() {
                 id: key,
                 version: current.row.version,
                 entry: fields(current.row),
+                base: fields(current.row),
               }
             : {
                 requestId: key.startsWith("ghost:") ? crypto.randomUUID() : key,
                 entry: empty(),
+                base: empty(),
               });
       let entry = { ...baseline.entry };
       const cells = lines[i].split("\t");
@@ -609,6 +763,147 @@ export function FixedCosts() {
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
   }
+  autoWriter.current = () => {
+    if (!data?.autoSave || !data.canEdit || lock.current || autoSaving) return;
+    const snapshot: Record<string, Dirty> = {};
+    let bytes = 0;
+    for (const [key, row] of Object.entries(failedSave.current ?? dirty)) {
+      const size = new TextEncoder().encode(
+        JSON.stringify({ key, ...row }),
+      ).length;
+      if (Object.keys(snapshot).length >= 20 || bytes + size > 80000) break;
+      snapshot[key] = row;
+      bytes += size;
+    }
+    if (!Object.keys(snapshot).length) return;
+    lock.current = true;
+    epoch.current++;
+    setAutoSaving(true);
+    setSaveError("");
+    void request(
+      "/live",
+      "POST",
+      {
+        rows: Object.entries(snapshot).map(([key, row]) => ({
+          key,
+          id: row.id,
+          requestId: row.requestId,
+          entry: row.entry,
+          base: row.base ?? row.entry,
+        })),
+      },
+      AbortSignal.timeout(20000),
+    )
+      .then((response) => {
+        epoch.current++;
+        failedSave.current = null;
+        setLastSaved(new Date().toLocaleTimeString("es-PE"));
+        setData((previous) => {
+          if (!previous) return previous;
+          const next = {
+            ...previous,
+            rows: [...previous.rows],
+            drafts: [...(previous.drafts ?? [])],
+          };
+          for (const { row } of response.rows) {
+            const index = next.rows.findIndex((r) => r.id === row.id);
+            if (index >= 0) next.rows[index] = row;
+            else if (row.isDraft) {
+              const index = next.drafts.findIndex((r) => r.id === row.id);
+              if (index >= 0) next.drafts[index] = row;
+              else next.drafts.push(row);
+            } else {
+              next.rows.push(row);
+              next.total++;
+            }
+            if (!row.isDraft)
+              next.drafts = next.drafts.filter((r) => r.id !== row.id);
+          }
+          return next;
+        });
+        setDirty((previous) => {
+          const next = { ...previous };
+          for (const result of response.rows) {
+            const saved = snapshot[result.key],
+              latest = next[result.key];
+            if (!latest) continue;
+            if (latest === saved) {
+              delete next[result.key];
+              continue;
+            }
+            const baseline = fields(result.row),
+              entry = { ...baseline };
+            for (const key of Object.keys(latest.entry) as (keyof Entry)[])
+              if (latest.entry[key] !== saved.entry[key])
+                (entry as Record<string, unknown>)[key] = latest.entry[key];
+            next[result.key] = {
+              id: result.row.id,
+              version: result.row.version,
+              base: baseline,
+              entry: computed(entry),
+            };
+          }
+          return next;
+        });
+        setExtras((previous) =>
+          previous.filter(
+            (key) => !response.rows.some((r: { key: string }) => r.key === key),
+          ),
+        );
+      })
+      .catch((cause) => {
+        failedSave.current = snapshot;
+        setSaveError(
+          cause instanceof Error
+            ? cause.message
+            : "No se confirmó el guardado. Reintenta para comprobarlo.",
+        );
+      })
+      .finally(() => {
+        lock.current = false;
+        setAutoSaving(false);
+      });
+  };
+  useEffect(() => {
+    if (
+      !data?.autoSave ||
+      !Object.keys(dirty).length ||
+      autoSaving ||
+      saveError
+    )
+      return;
+    const timer = setTimeout(() => autoWriter.current(), 900);
+    return () => clearTimeout(timer);
+  }, [dirty, data?.autoSave, autoSaving, saveError]);
+  useEffect(() => {
+    if (!data?.autoSave) return;
+    const refresh = () => {
+      if (
+        !document.hidden &&
+        !lock.current &&
+        !readFlight.current &&
+        grid.current?.closest(".fc-workbook")?.getClientRects().length
+      ) {
+        quietRefresh.current = true;
+        setRevision((v) => v + 1);
+      }
+    };
+    const timer = setInterval(refresh, 2500);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [data?.autoSave]);
+  useEffect(() => {
+    if (!dirtyCount && !autoSaving && !saveError && !detailDirty) return;
+    const protect = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirtyCount, autoSaving, saveError, detailDirty]);
   const canEdit = data?.canEdit && !loading && !busy;
   return (
     <section
@@ -865,6 +1160,28 @@ export function FixedCosts() {
         </section>
       )}
       <div className="fc-command-bar">
+        {data?.autoSave && (
+          <span role="status">
+            {autoSaving
+              ? "Autoguardando…"
+              : dirtyCount
+                ? "Cambios pendientes"
+                : "Datos compartidos"}
+            {lastSaved ? ` · guardado ${lastSaved}` : ""}
+          </span>
+        )}
+        {saveError && (
+          <span role="alert">
+            {saveError}
+            <button
+              type="button"
+              disabled={autoSaving}
+              onClick={() => autoWriter.current()}
+            >
+              Comprobar y reintentar guardado
+            </button>
+          </span>
+        )}
         <span>
           {data?.total ?? 0} registros
           {dirtyCount ? ` · ${dirtyCount} por guardar` : ""}
@@ -874,12 +1191,16 @@ export function FixedCosts() {
             <button onClick={() => add()}>＋ Fila</button>
             {dirtyCount > 0 && (
               <>
-                <button className="primary" onClick={() => void save()}>
-                  Guardar cambios ({dirtyCount})
-                </button>
+                {!data?.autoSave && (
+                  <button className="primary" onClick={() => void save()}>
+                    Guardar cambios ({dirtyCount})
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setDirty({});
+                    failedSave.current = null;
+                    setSaveError("");
                     setExtras([]);
                     setActiveCell(null);
                     setGhost((v) => v + 1);
@@ -1143,14 +1464,48 @@ export function FixedCosts() {
               : "Tabla de gastos editable"
           }
           aria-busy={loading || busy}
+          onCopy={(e) => {
+            if (activeCell || !cellRange) return;
+            const lines = [];
+            for (
+              let r = Math.min(cellRange.r, cellRange.r2);
+              r <= Math.max(cellRange.r, cellRange.r2);
+              r++
+            ) {
+              const values = [];
+              for (
+                let c = Math.min(cellRange.c, cellRange.c2);
+                c <= Math.max(cellRange.c, cellRange.c2);
+                c++
+              )
+                values.push(
+                  grid.current?.querySelector<HTMLElement>(
+                    `[data-row="${rows[r]?.key}"][data-col="${c}"]`,
+                  )?.innerText ?? "",
+                );
+              lines.push(values.join("\t"));
+            }
+            e.preventDefault();
+            e.clipboardData.setData("text/plain", lines.join("\n"));
+          }}
         >
-          <table>
+          <table
+            style={{
+              width:
+                (widths.item ?? 60) +
+                columns.reduce(
+                  (sum, c) => sum + (widths[c.key] ?? c.width),
+                  0,
+                ) +
+                125,
+            }}
+          >
             <colgroup>
               <col style={{ width: widths.item ?? 60 }} />
               {columns.map((c) => (
                 <col key={c.key} style={{ width: widths[c.key] ?? c.width }} />
               ))}
-              {data?.canEdit && <col style={{ width: 44 }} />}
+              <col style={{ width: 125 }} />
             </colgroup>
             <thead>
               <tr className="fc-letters">
@@ -1264,7 +1619,7 @@ export function FixedCosts() {
                     />
                   </th>
                 ))}
-                {data?.canEdit && <th scope="col" aria-label="Eliminar fila" />}
+                <th scope="col" aria-label="Proyectos y acciones" />
               </tr>
             </thead>
             <tbody>
@@ -1293,7 +1648,10 @@ export function FixedCosts() {
                               })
                             }
                           />
-                          <span>{(page - 1) * 50 + r + 1}</span>
+                          <span title={row?.draftIssue}>
+                            {(page - 1) * 50 + r + 1}
+                            {row?.isDraft ? " · Borrador" : ""}
+                          </span>
                         </label>
                       </th>
                       {columns.map((c, i) => (
@@ -1301,14 +1659,44 @@ export function FixedCosts() {
                           key={c.key}
                           style={pinnedColumn(c.key)}
                           className={
-                            c.key === "amount" || c.key === "convertedAmount"
-                              ? "fc-computed"
-                              : ""
+                            (c.key === "amount" || c.key === "convertedAmount"
+                              ? "fc-computed "
+                              : "") +
+                            (cellRange &&
+                            r >= Math.min(cellRange.r, cellRange.r2) &&
+                            r <= Math.max(cellRange.r, cellRange.r2) &&
+                            i >= Math.min(cellRange.c, cellRange.c2) &&
+                            i <= Math.max(cellRange.c, cellRange.c2)
+                              ? "fc-range-selected"
+                              : "")
                           }
+                          onPointerDown={(event) => {
+                            if (
+                              event.button !== 0 ||
+                              !canEdit ||
+                              c.key === "amount" ||
+                              (activeCell?.key === key && activeCell.col === i)
+                            )
+                              return;
+                            event.preventDefault();
+                            (
+                              document.activeElement as HTMLElement | null
+                            )?.blur();
+                            editingBase.current = { key, entry: { ...entry } };
+                            setActiveCell({ key, col: i });
+                            requestAnimationFrame(() =>
+                              grid.current
+                                ?.querySelector<HTMLElement>(
+                                  `[data-row="${key}"][data-col="${i}"]`,
+                                )
+                                ?.focus(),
+                            );
+                          }}
                           onClick={() => {
                             if (!canEdit || c.key === "amount") return;
                             if (activeCell?.key === key && activeCell.col === i)
                               return;
+                            editingBase.current = { key, entry: { ...entry } };
                             setActiveCell({ key, col: i });
                             requestAnimationFrame(() =>
                               grid.current
@@ -1398,7 +1786,17 @@ export function FixedCosts() {
                           ) : activeCell?.key !== key ||
                             activeCell.col !== i ? (
                             <span
-                              className="fc-cell-idle"
+                              className={
+                                "fc-cell-idle" +
+                                ([
+                                  "concept",
+                                  "notes",
+                                  "project",
+                                  "unit",
+                                ].includes(c.key)
+                                  ? " fc-cell-wrap"
+                                  : "")
+                              }
                               tabIndex={0}
                               data-row={key}
                               data-col={i}
@@ -1455,6 +1853,8 @@ export function FixedCosts() {
                                     : entry[c.key]
                                 }
                                 inputMode="decimal"
+                                placeholder="0.00"
+                                title="Escribe el importe aquí"
                                 readOnly={!canEdit}
                                 onChange={(e) =>
                                   edit(
@@ -1469,6 +1869,48 @@ export function FixedCosts() {
                                 onKeyDown={(e) => keyboard(e, r, i)}
                               />
                             </div>
+                          ) : c.key === "concept" || c.key === "notes" ? (
+                            <textarea
+                              className="fc-text-editor"
+                              data-row={key}
+                              data-col={i}
+                              aria-label={`${c.name} fila ${r + 1}`}
+                              rows={1}
+                              maxLength={c.key === "notes" ? 2000 : 160}
+                              value={entry[c.key]}
+                              readOnly={!canEdit}
+                              ref={(el) => {
+                                if (el) {
+                                  el.style.height = "auto";
+                                  el.style.height = `${el.scrollHeight}px`;
+                                }
+                              }}
+                              onChange={(e) => {
+                                e.target.style.height = "auto";
+                                e.target.style.height = `${e.target.scrollHeight}px`;
+                                edit(key, c.key, e.target.value);
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  (e.ctrlKey || e.metaKey) &&
+                                  e.key === "Enter"
+                                )
+                                  keyboard(e, r, i);
+                              }}
+                            />
+                          ) : c.key === "country" ? (
+                            <CostChoice
+                              value={entry.country}
+                              label={`País fila ${r + 1}`}
+                              row={key}
+                              col={i}
+                              options={countries}
+                              allowCustom
+                              limit={300}
+                              disabled={!canEdit}
+                              onChange={(value) => edit(key, "country", value)}
+                              onKeyDown={(e) => keyboard(e, r, i)}
+                            />
                           ) : c.key === "project" || c.key === "unit" ? (
                             <CostChoice
                               row={key}
@@ -1540,9 +1982,7 @@ export function FixedCosts() {
                               list={
                                 c.key === "category"
                                   ? "fc-categories"
-                                  : c.key === "country"
-                                    ? "fc-countries"
-                                    : undefined
+                                  : undefined
                               }
                               value={
                                 c.key === "amount"
@@ -1551,7 +1991,7 @@ export function FixedCosts() {
                               }
                               readOnly={!canEdit || c.key === "amount"}
                               tabIndex={c.key === "amount" ? -1 : undefined}
-                              maxLength={c.key === "notes" ? 2000 : 160}
+                              maxLength={160}
                               min={c.key === "quantity" ? 0 : undefined}
                               step={c.key === "quantity" ? 1 : undefined}
                               onChange={(e) =>
@@ -1577,9 +2017,38 @@ export function FixedCosts() {
                           )}
                         </td>
                       ))}
-                      {data?.canEdit && (
-                        <td className="fc-remove">
-                          {remove === key ? (
+                      <td className="fc-remove">
+                        {row && (
+                          <button
+                            type="button"
+                            title="Proyectos vinculados: dominio, descripción, URL y acceso"
+                            aria-label={`Proyectos de fila ${r + 1}`}
+                            aria-expanded={expandedCosts.has(row.id)}
+                            disabled={pendingDetails.current.has(row.id)}
+                            onClick={() => {
+                              if (expandedCosts.has(row.id))
+                                setExpandedCosts((old) => {
+                                  const next = new Set(old);
+                                  next.delete(row.id);
+                                  return next;
+                                });
+                              else if (expandedCosts.size < 30) {
+                                quietRefresh.current = true;
+                                setExpandedCosts(
+                                  (old) => new Set([...old, row.id]),
+                                );
+                              }
+                            }}
+                          >
+                            {expandedCosts.has(row.id) ? "▾" : "▸"} Proyectos (
+                            {data?.detailCounts?.find(
+                              (c) => c.parentId === row.id,
+                            )?.count ?? 0}
+                            )
+                          </button>
+                        )}
+                        {data?.canEdit &&
+                          (remove === key ? (
                             <span>
                               <button
                                 title="Confirmar eliminación"
@@ -1598,7 +2067,9 @@ export function FixedCosts() {
                                   } else
                                     void mutate(async () => {
                                       await request(
-                                        "/entries/" + row.id,
+                                        (row.isDraft
+                                          ? "/drafts/"
+                                          : "/entries/") + row.id,
                                         "DELETE",
                                         { version: row.version },
                                       );
@@ -1628,17 +2099,45 @@ export function FixedCosts() {
                             >
                               ×
                             </button>
-                          )}
-                        </td>
-                      )}
+                          ))}
+                      </td>
                     </tr>
+                    {row && expandedCosts.has(row.id) && (
+                      <tr>
+                        <td colSpan={columns.length + 2}>
+                          <CostDetails
+                            parentId={row.id}
+                            title={entry.concept || "este costo"}
+                            rows={
+                              data?.details?.filter(
+                                (d) => d.parentId === row.id,
+                              ) ?? []
+                            }
+                            canEdit={!!canEdit}
+                            loading={!data?.detailParents?.includes(row.id)}
+                            owner={!!data?.owner}
+                            request={request}
+                            onPendingChange={(pending) => {
+                              if (pending) pendingDetails.current.add(row.id);
+                              else pendingDetails.current.delete(row.id);
+                              setDetailDirty(pendingDetails.current.size > 0);
+                            }}
+                            onRefresh={() => {
+                              epoch.current++;
+                              quietRefresh.current = true;
+                              setRevision((v) => v + 1);
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 );
               })}
               {!rows.length && (
                 <tr className="fc-empty-row">
                   <th>1</th>
-                  <td colSpan={columns.length + (data?.canEdit ? 1 : 0)}>
+                  <td colSpan={columns.length + 1}>
                     {loading ? (
                       "Cargando…"
                     ) : data?.canEdit ? (
@@ -1664,6 +2163,22 @@ export function FixedCosts() {
           </table>
         </div>
       )}
+      {sheetAction && (
+        <CostSheetDialog
+          key={sheetAction.action + sheetAction.sheet.id}
+          action={sheetAction.action}
+          sheet={sheetAction.sheet}
+          from={from}
+          to={to}
+          request={request}
+          onClose={() => setSheetAction(null)}
+          onDone={(removed) => {
+            if (removed && sheet === sheetAction.sheet.id) setSheet("");
+            setSheetAction(null);
+            setRevision((v) => v + 1);
+          }}
+        />
+      )}
       <footer className="fc-workbook-footer">
         <nav className="fc-sheet-tabs" aria-label="Hojas de costos">
           <button
@@ -1674,14 +2189,37 @@ export function FixedCosts() {
             Totales
           </button>
           {data?.sheets.map((s) => (
-            <button
-              key={s.id}
-              aria-pressed={sheet === s.id}
-              disabled={busy || !!dirtyCount}
-              onClick={() => changeView(() => setSheet(s.id))}
-            >
-              {s.name}
-            </button>
+            <span className="fc-sheet-tab" key={s.id}>
+              <button
+                aria-pressed={sheet === s.id}
+                disabled={busy || !!dirtyCount}
+                onClick={() => changeView(() => setSheet(s.id))}
+              >
+                {s.name}
+              </button>
+              {data.canEdit && (
+                <CostSheetMenu
+                  name={s.name}
+                  disabled={
+                    busy ||
+                    autoSaving ||
+                    !!dirtyCount ||
+                    hostingDirty ||
+                    detailDirty
+                  }
+                  onAction={(action) => {
+                    if (action === "edit") {
+                      changeView(() => setSheet(s.id));
+                      requestAnimationFrame(() =>
+                        grid.current
+                          ?.querySelector<HTMLElement>('[data-col="0"]')
+                          ?.focus(),
+                      );
+                    } else setSheetAction({ action, sheet: s });
+                  }}
+                />
+              )}
+            </span>
           ))}
           {canEdit && (
             <button

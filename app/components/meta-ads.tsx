@@ -1069,7 +1069,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
       setMessage(result.campaignTask==="FLOW"?"Marcado Por hacer flujo. El estado de Meta no cambia.":"Pendiente de flujo retirado.");notifyAdvisorSalesChanged();invalidateGroupDirectories();
     }catch(e){setMessage((e as Error).message);}finally{statusWritePending.current=false;setBusy(false);}})();
   };
-  useEffect(()=>setCountryCounts(null),[JSON.stringify([...accountIds].sort()),business,userId]);
+  useEffect(()=>setCountryCounts(null),[JSON.stringify([...accountIds].sort()),business,userId,calendar,analysisPeriod,since,until]);
   const preferencesKey = `meta-ads:preferences:v1:${userId}`;
   useEffect(() => {
     if (!moduleReady) return;
@@ -3938,7 +3938,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
                         onUpdated={visibleUpdated}
                         onReconnect={() => setTab("connections")}
                       />
-                      <MetaCountryCampaigns countries={countryCounts} canCreate={canCreateCampaign} loading={loading}/>
+                      <MetaCountryCampaigns countries={countryCounts} canCreate={canCreateCampaign} loading={loading} periodLabel={calendar?`${since} → ${until}`:(periods.find(([id])=>id===analysisPeriod)?.[1]??analysisPeriod)}/>
                       {bulkAliasControl()}
                     </div>
                   </div>

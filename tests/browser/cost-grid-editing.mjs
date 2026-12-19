@@ -43,6 +43,8 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
   });
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));
   const writes = [];
   const row = {
     id: "existing",
@@ -134,7 +136,7 @@ try {
     "Concepto fila 2",
   );
   assert.equal(
-    await grid.locator('input[aria-label="Concepto fila 2"]').count(),
+    await grid.locator('textarea[aria-label="Concepto fila 2"]').count(),
     0,
   );
   await page.keyboard.press("Tab");
@@ -147,8 +149,8 @@ try {
   // A direct click permits input; only that touched row enters the save payload.
   await cell("Concepto fila 12").click();
   await grid
-    .locator('input[aria-label="Concepto fila 12"]')
-    .fill("Nuevo gasto");
+    .locator('textarea[aria-label="Concepto fila 12"]')
+    .fill("Nuevo gasto\nDetalle completo");
   await cell("Monto fila 12").click();
   await grid.locator('input[aria-label="Monto fila 12"]').fill("25.00");
   await cell("Tipo de negocio fila 12").click();
@@ -159,16 +161,22 @@ try {
   await page.getByText("Cambios guardados.", { exact: true }).waitFor();
   assert.equal(writes.length, 1);
   assert.equal(writes[0].rows.length, 1);
-  assert.equal(writes[0].rows[0].entry.concept, "Nuevo gasto");
+  assert.equal(
+    writes[0].rows[0].entry.concept,
+    "Nuevo gasto\nDetalle completo",
+  );
   assert.equal(writes[0].rows[0].entry.project, "Proyecto Uno");
   assert.equal(writes[0].rows[0].entry.amount, "25.00");
   assert.equal(writes[0].rows[0].id, undefined);
   assert.equal("convertedAmount" in writes[0].rows[0].entry, false);
-  await cell("Concepto fila 2").filter({ hasText: "Nuevo gasto" }).waitFor();
+  await cell("Concepto fila 2")
+    .filter({ hasText: "Nuevo gasto\nDetalle completo" })
+    .waitFor();
   // Country does not choose currency; rate and converted amount are separate cells.
   await cell("País fila 1").click();
   await grid.locator('input[aria-label="País fila 1"]').fill("Colombia");
   await cell("Monto fila 1").click();
+  await grid.locator('input[aria-label="Monto fila 1"]').waitFor();
   await grid.locator('input[aria-label="Monto fila 1"]').fill("100000");
   assert.equal(
     await grid
@@ -225,14 +233,17 @@ try {
   );
   await cell("Descripción fila 1").click();
   await grid
-    .locator('input[aria-label="Descripción fila 1"]')
-    .fill("Actividad de servidores");
+    .locator('textarea[aria-label="Descripción fila 1"]')
+    .fill("Actividad de servidores\nDominio principal");
   await page
     .getByRole("button", { name: "Guardar cambios (1)", exact: true })
     .click();
   await cell("País fila 1").filter({ hasText: "Perú" }).waitFor();
   assert.equal(writes.length, 2);
-  assert.equal(writes[1].rows[0].entry.notes, "Actividad de servidores");
+  assert.equal(
+    writes[1].rows[0].entry.notes,
+    "Actividad de servidores\nDominio principal",
+  );
   assert.equal(writes[1].rows[0].entry.currency, "COP");
   assert.equal(writes[1].rows[0].entry.targetCurrency, "USD");
   assert.equal(writes[1].rows[0].entry.country, "Perú");

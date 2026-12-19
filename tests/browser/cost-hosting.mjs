@@ -181,10 +181,10 @@ try {
   );
   await grid.getByLabel("Descripción fila 1", { exact: true }).click();
   await grid
-    .locator('input[aria-label="Descripción fila 1"]')
+    .locator('textarea[aria-label="Descripción fila 1"]')
     .fill("Actividad del proyecto");
   assert.equal(
-    await grid.locator('input[aria-label="Descripción fila 1"]').inputValue(),
+    await grid.locator('textarea[aria-label="Descripción fila 1"]').inputValue(),
     "Actividad del proyecto",
   );
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
