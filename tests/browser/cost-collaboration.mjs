@@ -251,6 +251,10 @@ try {
   assert.equal(rows.length, 2);
   // Open and scroll the country chooser without closing it, then commit a typed country.
   await grid1.getByLabel("País fila 1", { exact: true }).click();
+  assert.equal(await grid1.getByRole("listbox").count(), 0);
+  await grid1
+    .getByRole("button", { name: "Opciones de País fila 1", exact: true })
+    .click();
   const picker = grid1.getByRole("listbox");
   await picker.waitFor();
   await picker.evaluate((el) => {

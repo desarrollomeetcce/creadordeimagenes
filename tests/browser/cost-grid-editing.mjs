@@ -154,7 +154,28 @@ try {
   await cell("Monto fila 12").click();
   await grid.locator('input[aria-label="Monto fila 12"]').fill("25.00");
   await cell("Tipo de negocio fila 12").click();
+  assert.equal(await grid.getByRole("listbox").count(), 0);
+  await grid
+    .getByRole("combobox", { name: "Tipo de negocio fila 12", exact: true })
+    .fill("Proy");
+  assert.equal(await grid.getByRole("listbox").count(), 0);
+  // Lower rows remain visible and clickable while editing the catalog cell.
+  await cell("Tipo de negocio fila 13").click();
+  assert.equal(await grid.getByRole("listbox").count(), 0);
+  await cell("Tipo de negocio fila 12").click();
+  const toggle = grid.getByRole("button", {
+    name: "Opciones de Tipo de negocio fila 12",
+    exact: true,
+  });
+  await toggle.click();
+  await grid.getByRole("listbox").waitFor();
+  await toggle.click();
+  assert.equal(await grid.getByRole("listbox").count(), 0);
+  await grid
+    .getByRole("combobox", { name: "Tipo de negocio fila 12", exact: true })
+    .press("Alt+ArrowDown");
   await grid.getByRole("option", { name: "Proyecto Uno", exact: true }).click();
+  assert.equal(await grid.getByRole("listbox").count(), 0);
   await page
     .getByRole("button", { name: "Guardar cambios (1)", exact: true })
     .click();

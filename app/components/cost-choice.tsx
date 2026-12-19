@@ -118,16 +118,17 @@ export function CostChoice({
         disabled={disabled}
         data-row={row}
         data-col={col}
-        onFocus={() => {
-          setOpen(true);
-          setActive(0);
-        }}
         onChange={(e) => {
           setText(e.target.value);
-          setOpen(true);
           setActive(0);
         }}
         onKeyDown={(e) => {
+          if (e.altKey && e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+            setActive(0);
+            return;
+          }
           if (open && ["ArrowDown", "ArrowUp"].includes(e.key)) {
             e.preventDefault();
             setActive((a) =>
@@ -154,6 +155,23 @@ export function CostChoice({
           onKeyDown?.(e);
         }}
       />
+      <button
+        type="button"
+        className="fc-choice-toggle"
+        aria-label={`Opciones de ${label}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={id}
+        disabled={disabled}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => {
+          input.current?.focus({ preventScroll: true });
+          setActive(0);
+          setOpen((value) => !value);
+        }}
+      >
+        <span aria-hidden="true">▾</span>
+      </button>
       {open && !disabled && (
         <div id={id} role="listbox" className="fc-choice-options">
           {matches.map((v, i) => (
