@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { db } from "./db";
-import { demand } from "./errors";
+import { demand, AppError } from "./errors";
 export const tokenHash = (s: string) =>
   createHash("sha256").update(s).digest("hex");
 export function equalSecret(a: string, b: string) {
@@ -52,21 +52,30 @@ export async function session(userId: string, expectedPasswordHash: string) {
     expires,
   });
 }
-export async function rateLimit(key: string, max = 10) {
+export async function rateLimit(key: string, max = 10, windowMs = 900000) {
+  demand(
+    Number.isSafeInteger(windowMs) && windowMs >= 1000 && windowMs <= 900000,
+    "Ventana de consultas no válida.",
+  );
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(179231)`;
     const previous = await tx.rateLimit.findUnique({ where: { key } });
     const fresh = !previous || previous.expiresAt < new Date();
-    demand(
-      fresh || previous.count < max,
-      "Demasiados intentos. Espera quince minutos.",
-      429,
-    );
+    if (!fresh && previous.count >= max)
+      throw Object.assign(
+        new AppError(
+          windowMs === 900000
+            ? "Demasiados intentos. Espera quince minutos."
+            : "Demasiadas búsquedas. Espera un minuto y vuelve a consultar.",
+          429,
+        ),
+        { retryAt: previous.expiresAt },
+      );
     await tx.rateLimit.upsert({
       where: { key },
-      create: { key, count: 1, expiresAt: new Date(Date.now() + 900000) },
+      create: { key, count: 1, expiresAt: new Date(Date.now() + windowMs) },
       update: fresh
-        ? { count: 1, expiresAt: new Date(Date.now() + 900000) }
+        ? { count: 1, expiresAt: new Date(Date.now() + windowMs) }
         : { count: { increment: 1 } },
     });
   });

@@ -1,4 +1,8 @@
 import {
+  readAudienceLookupIssue,
+  type AudienceLookupIssue,
+} from "./audience-lookup-issue";
+import {
   campaignConfigSchema,
   validateCampaignText,
   validateRenderedConversation,
@@ -12,9 +16,11 @@ export type CampaignFieldProblem = {
 };
 export class StudioRequestError extends Error {
   readonly fields: CampaignFieldProblem[];
-  constructor(message: string, fields?: unknown) {
+  readonly lookupIssue: AudienceLookupIssue | null;
+  constructor(message: string, fields?: unknown, lookupIssue?: unknown) {
     super(message);
     this.name = "StudioRequestError";
+    this.lookupIssue = readAudienceLookupIssue(lookupIssue);
     this.fields = Array.isArray(fields)
       ? fields
           .filter(

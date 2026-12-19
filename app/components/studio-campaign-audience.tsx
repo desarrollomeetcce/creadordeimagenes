@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { StudioRequestError } from "../../lib/creative-studio/campaign-validation";
+import type { AudienceLookupIssue } from "../../lib/creative-studio/audience-lookup-issue";
 import { studioRequest } from "./inventory-meta-picker";
 import {
   browseCategories,
@@ -8,7 +10,10 @@ import {
   audienceSearchCacheMs,
   type BrowseCategory,
 } from "../../lib/creative-studio/detailed-targeting";
-import { hasAudienceSegmentation, openAudience } from "../../lib/creative-studio/open-audience";
+import {
+  hasAudienceSegmentation,
+  openAudience,
+} from "../../lib/creative-studio/open-audience";
 import type { CampaignConfig } from "../../lib/creative-studio/campaign-policy";
 type Audience = CampaignConfig["audiences"][number];
 type Kind =
@@ -57,6 +62,8 @@ export function StudioCampaignAudience({
     [saving, setSaving] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
+    [lookupIssue, setLookupIssue] = useState<AudienceLookupIssue | null>(null),
+    [now, setNow] = useState(Date.now),
     [exclude, setExclude] = useState(false),
     [savedName, setSavedName] = useState("");
   const controller = useRef<AbortController | null>(null),
@@ -80,6 +87,7 @@ export function StudioCampaignAudience({
     setSaved([]);
     setLocalSaved([]);
     setError("");
+    setLookupIssue(null);
     setLoading(false);
   }, [accountId, config.country, categoryId]);
   function invalidateSearch() {
@@ -101,6 +109,7 @@ export function StudioCampaignAudience({
   );
   useEffect(() => {
     if (
+      !!lookupIssue ||
       !searchOpen ||
       !accountId ||
       special ||
@@ -121,8 +130,15 @@ export function StudioCampaignAudience({
     savedOnly = false,
     more = false,
     category?: BrowseCategory,
+    retry = false,
   ) {
-    if (!accountId) return;
+    if (!accountId || (lookupIssue && !retry)) return;
+    if (lookupIssue?.retryAt && Date.parse(lookupIssue.retryAt) > Date.now())
+      return;
+    if (retry) {
+      setLookupIssue(null);
+      cache.current.clear();
+    }
     if (timer.current) clearTimeout(timer.current);
     const browse = category ?? browseCategory;
     if (
@@ -151,7 +167,7 @@ export function StudioCampaignAudience({
     if (activeKey.current === key) return;
     if (!savedOnly) {
       const known = cache.current.get(key);
-      if (known && Date.now() - known.at < audienceSearchCacheMs) {
+      if (!retry && known && Date.now() - known.at < audienceSearchCacheMs) {
         setResults((old) =>
           more
             ? [
@@ -227,7 +243,8 @@ export function StudioCampaignAudience({
         if (turn === generation.current) {
           const items = r.items.map((row: any) => ({ ...row, proof: r.proof }));
           // An explicit retry must reach Meta after an empty response.
-          if (items.length) cache.current.set(key, { at: Date.now(), items, after: r.after });
+          if (items.length)
+            cache.current.set(key, { at: Date.now(), items, after: r.after });
           else cache.current.delete(key);
           while (cache.current.size > 20)
             cache.current.delete(cache.current.keys().next().value!);
@@ -244,14 +261,25 @@ export function StudioCampaignAudience({
           );
           setAfter(r.after);
           if (!items.length)
-            setError(r.after
-              ? "Esta página no contiene opciones seleccionables. Pulsa «Ver más opciones» para continuar."
-              : "Meta no devolvió opciones disponibles para esta búsqueda.");
+            setError(
+              r.after
+                ? "Esta página no contiene opciones seleccionables. Pulsa «Ver más opciones» para continuar."
+                : "Meta no devolvió opciones disponibles para esta búsqueda.",
+            );
         }
       }
     } catch (e) {
-      if (turn === generation.current && !c.signal.aborted)
-        setError(e instanceof Error ? e.message : "No se pudo consultar Meta.");
+      if (turn === generation.current && !c.signal.aborted) {
+        if (e instanceof StudioRequestError && e.lookupIssue) {
+          cache.current.clear();
+          setResults([]);
+          setAfter(null);
+          setLookupIssue(e.lookupIssue);
+        } else
+          setError(
+            e instanceof Error ? e.message : "No se pudo consultar Meta.",
+          );
+      }
     } finally {
       if (turn === generation.current) {
         activeKey.current = "";
@@ -350,6 +378,54 @@ export function StudioCampaignAudience({
       setSaving(false);
     }
   }
+  useEffect(() => {
+    if (!lookupIssue?.retryAt) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [lookupIssue?.retryAt]);
+  const waiting =
+    !!lookupIssue?.retryAt && Date.parse(lookupIssue.retryAt) > now;
+  const lookupNotice = lookupIssue && (
+    <div role="alert" className="notice studio-targeting-issue">
+      <p>{lookupIssue.message}</p>
+      {lookupIssue.kind === "AUTH" && (
+        <>
+          {lookupIssue.action === "FACEBOOK_CHECK" && (
+            <a
+              href="https://www.facebook.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Revisar acceso en Facebook
+            </a>
+          )}{" "}
+          <a href="/?view=metaads" target="_blank" rel="noopener noreferrer">
+            Revisar conexión en Meta Ads
+          </a>
+        </>
+      )}
+      {lookupIssue.retryAt && (
+        <small>
+          Próximo intento:{" "}
+          {new Date(lookupIssue.retryAt).toLocaleString("es-PE")}.
+        </small>
+      )}
+      <button
+        type="button"
+        disabled={loading || waiting || !accountId}
+        onClick={() => void search(false, false, undefined, true)}
+      >
+        {lookupIssue.kind === "AUTH"
+          ? "Ya revisé la autorización, volver a consultar"
+          : "Volver a consultar segmentación"}
+      </button>
+      <small>
+        Tu selección actual se conserva. Las opciones nuevas aparecerán cuando
+        Meta confirme el acceso.
+      </small>
+    </div>
+  );
   return (
     <article
       className="studio-audience-card"
@@ -360,7 +436,13 @@ export function StudioCampaignAudience({
         <strong>
           {existing ? "Conjunto existente" : `Público ${index + 1}`}
         </strong>
-        <small>{existing ? "Sin cambios" : hasAudienceSegmentation(value) ? "Segmentado" : "Público abierto"}</small>
+        <small>
+          {existing
+            ? "Sin cambios"
+            : hasAudienceSegmentation(value)
+              ? "Segmentado"
+              : "Público abierto"}
+        </small>
       </header>
       <label>
         Nombre del conjunto
@@ -380,12 +462,26 @@ export function StudioCampaignAudience({
       ) : (
         <>
           <div className="studio-open-audience-row">
-            <small>Segmentación detallada opcional. Puedes dejarla vacía.</small>
-            <button type="button" disabled={special} aria-label={`Usar público abierto ${index + 1}`} onClick={() => {
-              invalidateSearch(); setQuery(""); onChange(openAudience(value));
-            }}>◎ Usar público abierto</button>
+            <small>
+              Segmentación detallada opcional. Puedes dejarla vacía.
+            </small>
+            <button
+              type="button"
+              disabled={special}
+              aria-label={`Usar público abierto ${index + 1}`}
+              onClick={() => {
+                invalidateSearch();
+                setQuery("");
+                onChange(openAudience(value));
+              }}
+            >
+              ◎ Usar público abierto
+            </button>
           </div>
-          <small className="hint">Se mantienen el país, las edades, el género y las ubicaciones que hayas elegido.</small>
+          <small className="hint">
+            Se mantienen el país, las edades, el género y las ubicaciones que
+            hayas elegido.
+          </small>
           <div className="studio-saved-audience-row">
             <select
               aria-label={`Público guardado ${index + 1}`}
@@ -450,7 +546,7 @@ export function StudioCampaignAudience({
             </select>
             <button
               type="button"
-              disabled={loading || special || !accountId}
+              disabled={loading || !!lookupIssue || special || !accountId}
               onClick={() => void search(true)}
             >
               {loading ? "…" : "Buscar guardados"}
@@ -706,6 +802,7 @@ export function StudioCampaignAudience({
                     type="button"
                     disabled={
                       loading ||
+                      !!lookupIssue ||
                       !accountId ||
                       (kind !== "custom_audiences" &&
                         !browseCategory &&
@@ -746,7 +843,9 @@ export function StudioCampaignAudience({
                             type="button"
                             key={id}
                             aria-pressed={browseCategory === id}
-                            disabled={loading || special || !accountId}
+                            disabled={
+                              loading || !!lookupIssue || special || !accountId
+                            }
                             onClick={() => {
                               invalidateSearch();
                               setQuery("");
@@ -764,6 +863,7 @@ export function StudioCampaignAudience({
                 {loading && (
                   <small role="status">Buscando opciones en Meta…</small>
                 )}
+                {lookupNotice}
                 {error && <small role="status">{error}</small>}
                 <div
                   className="studio-targeting-results"
@@ -815,12 +915,17 @@ export function StudioCampaignAudience({
                     );
                   })}
                 </div>
-                {results.length > 0 && <small role="status">{results.length} opciones cargadas{after ? " · Hay más opciones disponibles" : ""}</small>}
+                {results.length > 0 && (
+                  <small role="status">
+                    {results.length} opciones cargadas
+                    {after ? " · Hay más opciones disponibles" : ""}
+                  </small>
+                )}
                 {after && (
                   <button
                     type="button"
                     className="studio-targeting-more"
-                    disabled={loading}
+                    disabled={loading || !!lookupIssue}
                     onClick={() => void search(false, true)}
                   >
                     Ver más opciones
@@ -853,6 +958,7 @@ export function StudioCampaignAudience({
           )}
         </>
       )}
+      {!searchOpen && lookupNotice}
       {error && !searchOpen && <small role="status">{error}</small>}
     </article>
   );
