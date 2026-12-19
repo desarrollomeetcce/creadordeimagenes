@@ -1,3 +1,4 @@
+import { AudienceLookupError } from "./audience-lookup";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { demand, AppError } from "../errors";
@@ -54,14 +55,17 @@ export async function creativeStudioRoutes(
         Object.fromEntries(req.nextUrl.searchParams),
       ),
     );
-  if (p[0] === "audience-options" && p[1] && p.length === 2 && method === "GET")
-    return send(
-      await campaignAudienceOptions(
-        actor,
-        p[1],
-        Object.fromEntries(req.nextUrl.searchParams),
-      ),
-    );
+  if (p[0] === "audience-options" && p[1] && p.length === 2 && method === "GET") {
+    try {
+      return send(await campaignAudienceOptions(
+        actor, p[1], Object.fromEntries(req.nextUrl.searchParams),
+      ));
+    } catch (error) {
+      if (error instanceof AudienceLookupError)
+        return send({ error: error.message, lookupIssue: error.issue }, error.status);
+      throw error;
+    }
+  }
   if (p[0] === "audience-save" && p[1] && p.length === 2 && method === "POST")
     return send(await savePlatformAudience(actor, p[1], await body()));
   if (p[0] === "audience-presets" && p[1] && p.length === 2 && method === "GET")

@@ -56,6 +56,12 @@ try {
     assert.equal(route.request().method(), "GET");
     requests++;
     const q = u.searchParams.get("q");
+    if(mode==="auth") {
+      await route.fulfill({status:409,json:{error:"Revisa Facebook",lookupIssue:{kind:"AUTH",action:"FACEBOOK_CHECK",retryAt:null,message:"Facebook requiere revisar el acceso de la cuenta (190/452)."}}}); return;
+    }
+    if(mode==="quota") {
+      await route.fulfill({status:429,json:{error:"En espera",lookupIssue:{kind:"RATE_LIMIT",action:"WAIT",retryAt:new Date(Date.now()+1200).toISOString(),message:"La búsqueda está temporalmente en espera."}}});return;
+    }
     if (q === "página vacía") {
       await route.fulfill({
         json: {
@@ -266,9 +272,38 @@ try {
   await input.fill("Agua");
   await page.getByText("Permiso de prueba denegado", { exact: true }).waitFor();
   assert.equal(await results.getByRole("button").count(), 0);
+  // Authorization is independent of incognito browser state. No repeated requests
+  // while blocked; explicit recovery preserves selected canonical values.
+  mode="auth";
+  await input.fill("Comercio exterior");
+  await page.getByText("Facebook requiere revisar el acceso de la cuenta (190/452).",{exact:true}).waitFor();
+  const beforeBlocked=requests;
+  await input.fill("Comercio internacional");
+  await page.waitForTimeout(800);
+  assert.equal(requests,beforeBlocked);
+  assert.equal(await search.isDisabled(),true);
+  assert.equal(await page.getByRole("link",{name:"Revisar acceso en Facebook",exact:true}).getAttribute("href"),"https://www.facebook.com/");
+  assert.equal(await page.getByRole("link",{name:"Revisar conexión en Meta Ads",exact:true}).getAttribute("target"),"_blank");
+  const retained=JSON.parse(await page.locator("#selection").innerText());
+  assert.deepEqual(retained,allSelected);
+  mode="result";
+  await page.getByRole("button",{name:"Ya revisé la autorización, volver a consultar",exact:true}).click();
+  await results.getByText("Comercio internacional",{exact:true}).waitFor();
+  assert.equal(requests,beforeBlocked+1);
+  await page.waitForTimeout(800);assert.equal(requests,beforeBlocked+1);
+  mode="quota";await input.fill("Otra búsqueda");
+  await page.getByText("La búsqueda está temporalmente en espera.",{exact:true}).waitFor();
+  const waited=requests;
+  const retry=page.getByRole("button",{name:"Volver a consultar segmentación",exact:true});
+  assert.equal(await retry.isDisabled(),true);
+  await input.fill("No repetir");
+  await page.waitForTimeout(1600);assert.equal(requests,waited);
+  mode="result";await retry.click();
+  await results.getByText("No repetir",{exact:true}).waitFor();
+  assert.equal(requests,waited+1);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: mobile empty retry, all 21 fields across 5 pages, canonical selection/proof, stale results and scope cancellation, permission error",
+    "PASS: mobile empty retry, all 21 fields across 5 pages, canonical selection/proof, stale results and scope cancellation, permission error, Facebook authorization recovery and quota pause without repeated reads",
   );
 } finally {
   await browser.close();

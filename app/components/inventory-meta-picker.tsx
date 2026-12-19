@@ -27,6 +27,7 @@ export async function studioRequest(
     throw new StudioRequestError(
       b.error ?? "No se pudo completar la operación.",
       b.fields,
+      b.lookupIssue,
     );
   return b;
 }

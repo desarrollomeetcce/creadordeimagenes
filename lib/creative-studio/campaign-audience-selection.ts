@@ -1,4 +1,9 @@
-import { audienceResultPageSize, maxTargetingCursorLength } from "./targeting-pagination";
+import { createHash } from "node:crypto";
+import { AudienceLookupReads, audienceLookupError } from "./audience-lookup";
+import {
+  audienceResultPageSize,
+  maxTargetingCursorLength,
+} from "./targeting-pagination";
 import { z } from "zod";
 import { detailedFieldSchema } from "./detailed-targeting";
 import { encryptKey, decryptKey } from "../crypto";
@@ -37,6 +42,11 @@ const proofSchema = z.object({
     )
     .max(audienceResultPageSize),
 });
+const audienceReads = new AudienceLookupReads<
+  Awaited<
+    ReturnType<import("../meta-ads/provider").MetaReader["campaignDirectory"]>
+  >
+>();
 export async function campaignAudienceOptions(
   actor: Actor,
   accountId: string,
@@ -54,14 +64,41 @@ export async function campaignAudienceOptions(
     .parse(input);
   const { primaryAccount } = await import("./campaigns");
   const a = await primaryAccount(actor, accountId);
-  await rateLimit("studio-audience-search:" + actor.id, 60);
-  const { reader: r } = await reader(a.connectionId, false, true);
-  const result = await r.campaignDirectory(a.id, b.kind, {
-    query: b.q,
-    country: b.country,
-    after: b.after,
-    browse: b.browse,
+  const scope = createHash("sha256")
+    .update(
+      JSON.stringify([
+        actor.id,
+        a.id,
+        a.connectionId,
+        a.connection.revision,
+        a.connection.verifiedAt,
+        a.connection.encryptedToken,
+      ]),
+    )
+    .digest("hex");
+  const result = await audienceReads.run(scope, JSON.stringify(b), async () => {
+    await rateLimit("studio-audience-search:v2:" + actor.id, 60, 60000);
+    let r;
+    try {
+      r = (await reader(a.connectionId, false, true)).reader;
+    } catch (error) {
+      throw audienceLookupError(error);
+    }
+    return r.campaignDirectory(a.id, b.kind, {
+      query: b.q,
+      country: b.country,
+      after: b.after,
+      browse: b.browse,
+    });
   });
+  const current = await primaryAccount(actor, accountId);
+  demand(
+    current.connectionId === a.connectionId &&
+      current.connection.revision === a.connection.revision &&
+      current.connection.encryptedToken === a.connection.encryptedToken,
+    "La conexión cambió durante la búsqueda. Vuelve a consultar.",
+    409,
+  );
   const items = result.data.flatMap((v: any) => {
     const id = String(v.id ?? v.key ?? "");
     if (
@@ -150,7 +187,14 @@ export function verifyManualAudienceSelections(
       );
       return a;
     }
-    const hasSelections = (a.interests?.length && (a.interestSource === "MANUAL" || !config.aiSuggestionJobId)) || a.detailedTargeting?.length || a.customAudiences?.length || a.excludedCustomAudiences?.length || a.locations?.length || a.locales?.length;
+    const hasSelections =
+      (a.interests?.length &&
+        (a.interestSource === "MANUAL" || !config.aiSuggestionJobId)) ||
+      a.detailedTargeting?.length ||
+      a.customAudiences?.length ||
+      a.excludedCustomAudiences?.length ||
+      a.locations?.length ||
+      a.locales?.length;
     if (!hasSelections) return { ...a, selectionProofs: [] };
     const proofs = (a.selectionProofs ?? []).flatMap((token) => {
       let proof: z.infer<typeof proofSchema> | undefined;
@@ -159,9 +203,21 @@ export function verifyManualAudienceSelections(
           JSON.parse(decryptKey(token, "studio:audience-selection:v1")),
         );
       } catch {}
-      return proof && proof.actorId === actor.id && proof.accountId === account.id && proof.connectionId === account.connectionId && proof.revision === account.connection.revision && proof.country === config.country && proof.expiresAt > Date.now() ? [proof] : [];
+      return proof &&
+        proof.actorId === actor.id &&
+        proof.accountId === account.id &&
+        proof.connectionId === account.connectionId &&
+        proof.revision === account.connection.revision &&
+        proof.country === config.country &&
+        proof.expiresAt > Date.now()
+        ? [proof]
+        : [];
     });
-    demand(!(a.selectionProofs?.length) || proofs.length, "Actualiza la búsqueda del público: su autorización cambió o venció.", 409);
+    demand(
+      !a.selectionProofs?.length || proofs.length,
+      "Actualiza la búsqueda del público: su autorización cambió o venció.",
+      409,
+    );
     const known = (kind: z.infer<typeof kinds>, id: string, field?: string) =>
       proofs
         .flatMap((p) => (p.kind === kind ? p.items : []))
