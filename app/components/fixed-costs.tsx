@@ -14,6 +14,7 @@ import {
   readCostLayout,
   type CostLayout,
 } from "./cost-column-settings";
+import { CostColumnHeader } from "./cost-column-header";
 import { CostHosting } from "./cost-hosting";
 import { CostChoice } from "./cost-choice";
 import { SheetSearchSelect } from "./sheet-search-select";
@@ -1237,7 +1238,13 @@ export function FixedCosts() {
                 </th>
                 {columns.map((c) => (
                   <th scope="col" key={c.key} style={pinnedColumn(c.key, true)}>
-                    {c.name}
+                    <CostColumnHeader
+                      columnKey={c.key}
+                      label={c.name}
+                      columns={baseColumns}
+                      value={columnLayout}
+                      onChange={saveColumns}
+                    />
                     <span
                       role="separator"
                       aria-label={"Ancho de " + c.name}

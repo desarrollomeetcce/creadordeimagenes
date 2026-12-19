@@ -13,6 +13,7 @@ import {
   readCostLayout,
   type CostLayout,
 } from "./cost-column-settings";
+import { CostColumnHeader } from "./cost-column-header";
 import { limaToday } from "./date-range";
 const columns = [
   { key: "provider", name: "Hosting", width: 160 },
@@ -236,6 +237,7 @@ export function CostHosting({
           </button>
         )}
         <CostColumnSettings
+          title="Parámetros de hosting"
           columns={[...columns]}
           value={layoutValue}
           onChange={saveLayout}
@@ -603,7 +605,13 @@ export function CostHosting({
               </th>
               {visible.map((c) => (
                 <th key={c.key} style={pinnedStyle(c.key)}>
-                  {c.name}
+                  <CostColumnHeader
+                    columnKey={c.key}
+                    label={c.name}
+                    columns={columns}
+                    value={layoutValue}
+                    onChange={saveLayout}
+                  />
                 </th>
               ))}
               <th>Detalle</th>

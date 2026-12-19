@@ -15,7 +15,9 @@ export function CostColumnSettings({
   columns,
   value,
   onChange,
+  title = "Parámetros de costos fijos",
 }: {
+  title?: string;
   columns: { key: string; name: string }[];
   value: CostLayout;
   onChange: (v: CostLayout) => void;
@@ -26,11 +28,20 @@ export function CostColumnSettings({
     .filter((c): c is (typeof columns)[number] => !!c);
   return (
     <details className="fc-column-settings">
-      <summary>Columnas · mostrar, ordenar y fijar</summary>
+      <summary>{title}</summary>
       <div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.closest("details")?.removeAttribute("open");
+          }}
+        >
+          Cerrar parámetros
+        </button>
         <p>
-          Ocultar una columna no borra sus datos. Los nombres y el orden se
-          guardan en este navegador.
+          Edita nombres, orden y columnas visibles. Eliminar una columna de la
+          tabla conserva sus datos. Los nombres y el orden se guardan en este
+          navegador.
         </p>
         {ordered.map((c, i) => (
           <div className="fc-column-setting" key={c.key}>
@@ -55,6 +66,18 @@ export function CostColumnSettings({
               />
               {c.name}
             </label>
+            <button
+              type="button"
+              disabled={
+                value.hidden.includes(c.key) ||
+                ordered.filter((c) => !value.hidden.includes(c.key)).length <= 1
+              }
+              onClick={() =>
+                onChange({ ...value, hidden: [...value.hidden, c.key] })
+              }
+            >
+              Eliminar columna {c.name}
+            </button>
             <input
               aria-label={`Nombre de columna ${c.name}`}
               value={value.names[c.key] ?? c.name}

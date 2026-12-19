@@ -107,6 +107,59 @@ try {
     "sticky",
   );
   await page.locator(".fc-column-settings summary").click();
+  // Column controls are directly reachable from the table headings.
+  await grid
+    .getByRole("button", { name: "Tipo de negocio", exact: true })
+    .click();
+  let menu = page.getByRole("dialog", {
+    name: "Editar columna Tipo de negocio",
+    exact: true,
+  });
+  await menu
+    .getByLabel("Nombre de la columna", { exact: true })
+    .fill("Mi negocio");
+  await menu
+    .getByRole("button", { name: "Guardar nombre", exact: true })
+    .click();
+  await grid.getByRole("button", { name: "Mi negocio", exact: true }).waitFor();
+  await page.reload();
+  await grid.getByRole("button", { name: "Mi negocio", exact: true }).waitFor();
+  await grid.getByRole("button", { name: "Monto", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Mover a la izquierda", exact: true })
+    .click();
+  const headings = await grid
+    .locator("thead tr")
+    .last()
+    .locator("th")
+    .allTextContents();
+  assert(
+    headings.findIndex((n) => n.startsWith("Monto")) <
+      headings.findIndex((n) => n.startsWith("País")),
+  );
+  await grid.getByRole("button", { name: "Mi negocio", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Eliminar columna", exact: true })
+    .click();
+  assert.equal(
+    await grid.getByRole("button", { name: "Mi negocio", exact: true }).count(),
+    0,
+  );
+  await page.locator(".fc-column-settings summary").click();
+  await page
+    .getByRole("button", { name: "Eliminar columna Monto", exact: true })
+    .click();
+  assert.equal(
+    await grid.getByRole("button", { name: "Monto", exact: true }).count(),
+    0,
+  );
+  await page.getByLabel("Mostrar columna Monto", { exact: true }).check();
+  await grid.getByRole("button", { name: "Monto", exact: true }).waitFor();
+  await page
+    .getByRole("button", { name: "Cerrar parámetros", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Servidores y hosting", exact: true })
     .click();
@@ -114,6 +167,20 @@ try {
     name: "Servidores y hosting",
     exact: true,
   });
+  await hosting
+    .getByRole("button", { name: "Costo contratado", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Nombre de la columna", { exact: true })
+    .fill("Costo del servicio");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Guardar nombre", exact: true })
+    .click();
+  await hosting
+    .getByRole("button", { name: "Costo del servicio", exact: true })
+    .waitFor();
   await hosting
     .getByRole("button", { name: "Añadir servidor", exact: true })
     .click();
@@ -201,7 +268,7 @@ try {
   );
   assert.equal(await hosting.getByRole("link").count(), 2);
   console.log(
-    "PASS: final business/cost labels; hide/rename/pin columns; server with two projects, annual monthly equivalent, protected credentials and inline catalog without losing draft",
+    "PASS: direct header rename/move/delete and reload persistence; parameters delete/restore; final business/cost labels; hide/rename/pin columns; server with two projects, annual monthly equivalent, protected credentials and inline catalog without losing draft",
   );
 } finally {
   await browser.close();
