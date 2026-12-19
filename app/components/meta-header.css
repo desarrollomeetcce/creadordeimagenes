@@ -167,3 +167,25 @@ body:has(.meta-topbar) > .theme-toggle {
 .meta-ads .meta-summary-row .meta-visible-refresh>button{min-height:36px;padding:7px 9px;}
 .meta-visible-refresh>.meta-update-options>div,.meta-visible-refresh>.meta-refresh-notice>div{box-sizing:border-box;max-width:min(100%,calc(100vw - 32px));}
 @media(max-width:650px){.meta-ads .meta-summary-row .meta-visible-refresh{flex-wrap:wrap;}}
+
+/* Align the entire summary strip, including country counts and inventory actions. */
+.meta-ads .meta-summary-row{--meta-control-height:48px;align-items:flex-end;column-gap:6px;row-gap:8px;}
+.meta-ads .meta-summary-row :is(.meta-sales-counter,.meta-counters-inline,.meta-period-trigger,.meta-create-campaign,.meta-bulk-alias),
+.meta-ads .meta-summary-row .meta-visible-refresh>button,
+.meta-ads .meta-summary-row .meta-visible-refresh>details>summary{box-sizing:border-box;height:var(--meta-control-height);min-height:var(--meta-control-height);margin-block:0;}
+.meta-ads .meta-summary-row .meta-sales-counter{padding:3px 7px;}
+.meta-ads .meta-summary-row .meta-counters-inline{margin:0;padding-block:4px;}
+.meta-ads .meta-summary-row .meta-bulk-alias{flex:0 0 auto;min-width:0;white-space:nowrap;font-size:11px;padding:7px;}
+.meta-country-campaigns{align-items:flex-end;flex-wrap:nowrap;gap:6px;min-width:0;}
+.meta-country-counter-group{display:grid;grid-template-rows:14px 12px 48px;gap:3px;flex:0 1 120px;width:120px;min-width:115px;max-width:120px;}
+.meta-country-counter-group:last-child{flex-basis:160px;width:160px;max-width:160px;}
+.meta-country-counter-title{line-height:14px;white-space:nowrap;}
+.meta-country-counter-group>small{line-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.meta-country-counter-group .meta-country-counts{height:48px;min-height:48px;max-width:100%;padding:0;box-sizing:border-box;}
+.meta-country-count{height:48px;min-height:48px;box-sizing:border-box;}
+.meta-country-campaigns .meta-create-campaign{font-size:10px;padding-inline:7px;}
+@media(max-width:650px){
+ .meta-country-campaigns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px;}
+ .meta-country-campaigns .meta-create-campaign{grid-column:1/-1;justify-self:start;}
+ .meta-country-counter-group,.meta-country-counter-group:last-child{width:auto;min-width:0;max-width:none;}
+}

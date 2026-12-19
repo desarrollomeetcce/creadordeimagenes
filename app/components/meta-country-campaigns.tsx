@@ -33,6 +33,7 @@ export function MetaCountryCampaigns({
       )}
       <div className="meta-country-counter-group">
         <strong className="meta-country-counter-title">Campañas activas</strong>
+        <small>Estado actual</small>
         <div
           className="meta-country-counts"
           role="group"
@@ -64,7 +65,9 @@ export function MetaCountryCampaigns({
         <strong className="meta-country-counter-title">
           Campañas con entrega
         </strong>
-        <small>{periodLabel} · gasto registrado</small>
+        <small title={`${periodLabel} · gasto registrado`}>
+          {periodLabel} · gasto registrado
+        </small>
         <div
           className="meta-country-counts"
           role="group"
