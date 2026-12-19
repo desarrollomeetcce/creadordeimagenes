@@ -157,3 +157,12 @@ body:has(.meta-topbar) > .theme-toggle {
 .meta-country-counter-group>small{font-size:10px;color:var(--muted);}
 .meta-country-counter-group .meta-country-counts{min-height:34px;}
 @media(max-width:650px){.meta-country-counter-group{flex:1 1 180px;min-width:0;}}
+
+/* Compact actions beside the date; expanded details stay outside the toolbar flow. */
+.meta-ads .meta-summary-row .meta-visible-refresh{flex-wrap:nowrap;gap:5px;align-items:center;}
+.meta-visible-refresh>.meta-update-options,.meta-visible-refresh>.meta-refresh-notice{margin:0;padding:0;border:0;background:transparent;flex:0 0 auto;}
+.meta-visible-refresh>.meta-update-options>summary,.meta-visible-refresh>.meta-refresh-notice>summary{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:34px;min-width:30px;padding:0 6px;list-style:none;border:1px solid var(--line);border-radius:6px;}
+.meta-visible-refresh summary::-webkit-details-marker{display:none;}
+.meta-visible-refresh>.meta-refresh-notice>summary[data-incomplete=true]{border-color:#c18a38;color:var(--ink);}
+.meta-ads .meta-summary-row .meta-visible-refresh>button{min-height:36px;padding:7px 9px;}
+@media(max-width:650px){.meta-ads .meta-summary-row .meta-visible-refresh{flex-wrap:wrap;}}

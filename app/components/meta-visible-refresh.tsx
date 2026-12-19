@@ -402,16 +402,6 @@ export function MetaVisibleRefresh({
             ? "Meta en pausa"
             : "↻ Actualizar vista"}
       </button>
-      {freshness.total > 0 && (
-        <small className="meta-catalogue-freshness" role="status">
-          Última comprobación completa (≤2 min) · Activados: {freshness.active}/
-          {freshness.total} cuentas · Desactivados: {freshness.paused}/
-          {freshness.total} cuentas.
-          {(freshness.active < freshness.total ||
-            freshness.paused < freshness.total) &&
-            " Hay cuentas pendientes, parciales o sin comprobación reciente."}
-        </small>
-      )}
       {extraActions && (
         <details className="meta-update-options">
           <summary
@@ -437,13 +427,35 @@ export function MetaVisibleRefresh({
       )}
       <details className="meta-refresh-notice">
         <summary
-          title={notice || "Consulta estados y gasto de hoy/ayer"}
+          title={[
+            notice || "Consulta estados y gasto de hoy/ayer",
+            freshness.total
+              ? `Comprobación completa (≤2 min): activados ${freshness.active}/${freshness.total}, desactivados ${freshness.paused}/${freshness.total} cuentas.`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          data-incomplete={
+            (freshness.total > 0 &&
+              (freshness.active < freshness.total ||
+                freshness.paused < freshness.total)) ||
+            undefined
+          }
           aria-label="Ver estado de actualización"
         >
           ⓘ
         </summary>
         <div>
-          {" "}
+          {freshness.total > 0 && (
+            <small className="meta-catalogue-freshness" role="status">
+              Última comprobación completa (≤2 min) · Activados:{" "}
+              {freshness.active}/{freshness.total} cuentas · Desactivados:{" "}
+              {freshness.paused}/{freshness.total} cuentas.
+              {(freshness.active < freshness.total ||
+                freshness.paused < freshness.total) &&
+                " Hay cuentas pendientes, parciales o sin comprobación reciente."}
+            </small>
+          )}
           <small role="status">
             {notice ||
               (manualOnly
