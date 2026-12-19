@@ -1,3 +1,4 @@
+import { hostingRoute } from "./fixed-cost-hosting";
 import { costKey } from "./cost-ledger";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -133,7 +134,7 @@ async function canonicalCostOptions(
         });
     demand(
       option,
-      `Registra primero ${field === "project" ? "el proyecto" : "la unidad"} en el catálogo.`,
+      `Registra primero ${field === "project" ? "el tipo de negocio" : "el tipo de costo"} en el catálogo.`,
     );
     entry[field] = option.name;
   }
@@ -196,6 +197,8 @@ export async function fixedCostRoutes(
         user,
         p[0] === "sharing" ? "OWNER" : method === "GET" ? "VIEW" : "EDIT",
       );
+      if (p[0] === "servers")
+        return send(await hostingRoute(tx, rights, user, method, p, req.nextUrl.searchParams, body));
       if (p[0] === "sharing") {
         const sheetId = req.nextUrl.searchParams.get("sheet");
         if (sheetId) {
@@ -638,8 +641,9 @@ export async function fixedCostRoutes(
         }
         if (method === "DELETE" && p[1]) {
           demand(
-            (await tx.fixedCostEntry.count({ where: { sheetId: p[1] } })) === 0,
-            "La hoja tiene gastos. Trasládalos antes de eliminarla.",
+            (await tx.fixedCostEntry.count({ where: { sheetId: p[1] } })) === 0 &&
+            (await tx.fixedCostHosting.count({ where: { sheetId: p[1] } })) === 0,
+            "La hoja tiene gastos o servidores. Trasládalos antes de eliminarla.",
           );
           await tx.fixedCostSheet.delete({ where: { id: p[1] } });
           return send({ ok: true });

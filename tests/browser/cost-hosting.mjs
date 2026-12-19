@@ -1,0 +1,210 @@
+// Synthetic regression of the real cost grid. Uses loopback fixtures; never writes financial records.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { createServer } from "node:http";
+const { build } = await import(process.env.ESBUILD_MODULE_PATH ?? "esbuild");
+const { chromium } = await import(
+  process.env.PLAYWRIGHT_MODULE_PATH ?? "playwright"
+);
+const dir = await mkdtemp(join(tmpdir(), "hosting-ui-"));
+await build({
+  stdin: {
+    contents: `import React from'react';import{createRoot}from'react-dom/client';import{FixedCosts}from'./app/components/fixed-costs';createRoot(document.getElementById('root')).render(<FixedCosts/>);`,
+    loader: "tsx",
+    resolveDir: resolve("."),
+  },
+  bundle: true,
+  jsx: "automatic",
+  outfile: join(dir, "app.js"),
+  platform: "browser",
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const server = createServer(async (req, res) => {
+  if (req.url === "/app.css") {
+    res.setHeader("content-type", "text/css");
+    res.end(await readFile(join(dir, "app.css")));
+  } else if (req.url === "/app.js") {
+    res.setHeader("content-type", "text/javascript");
+    res.end(await readFile(join(dir, "app.js")));
+  } else
+    res.end(
+      '<html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script src="/app.js"></script></body></html>',
+    );
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  headless: true,
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 850 },
+  });
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", (e) => console.log("PAGE ERROR", e.message));
+  let serverRows = [],
+    businesses = ["Negocio A", "Negocio B"],
+    submitted;
+  const fixture = {
+    projects: businesses,
+    units: ["Tecnología"],
+    owner: true,
+    canEdit: true,
+    sheets: [{ id: "sheet", name: "Tecnología" }],
+    rows: [],
+    total: 0,
+    countries: [],
+    categories: [],
+    groups: [],
+  };
+  await page.route("**/api/fixed-costs**", async (route) => {
+    const u = new URL(route.request().url()),
+      method = route.request().method();
+    if (u.pathname === "/api/fixed-costs/servers" && method === "GET")
+      return route.fulfill({ json: { rows: serverRows } });
+    if (u.pathname === "/api/fixed-costs/servers" && method === "POST") {
+      submitted = route.request().postDataJSON();
+      serverRows = [
+        { ...submitted.hosting, version: 1, hasAccess: !!submitted.access },
+      ];
+      return route.fulfill({ json: { row: serverRows[0] } });
+    }
+    if (u.pathname === "/api/fixed-costs/options") {
+      businesses.push(...route.request().postDataJSON().names);
+      fixture.projects = businesses;
+      return route.fulfill({ json: { ok: true } });
+    }
+    assert.equal(method, "GET");
+    await route.fulfill({ json: fixture });
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  const grid = page.getByLabel("Tabla de gastos editable");
+  await grid.waitFor();
+  await grid.getByRole("columnheader", { name: /^Tipo de negocio/ }).waitFor();
+  await grid.getByRole("columnheader", { name: /^Tipo de costo/ }).waitFor();
+  await page.locator(".fc-column-settings summary").click();
+  await page
+    .getByLabel("Mostrar columna Conversión", { exact: true })
+    .uncheck();
+  assert.equal(
+    await grid.getByRole("columnheader", { name: /^Conversión/ }).count(),
+    0,
+  );
+  await page
+    .getByLabel("Nombre de columna Tipo de costo", { exact: true })
+    .fill("Categoría propia");
+  await grid.getByRole("columnheader", { name: /^Categoría propia/ }).waitFor();
+  await page
+    .getByRole("button", { name: "Fijar Concepto", exact: true })
+    .click();
+  assert.equal(
+    await grid
+      .getByRole("columnheader", { name: /^Concepto/ })
+      .evaluate((el) => getComputedStyle(el).position),
+    "sticky",
+  );
+  await page.locator(".fc-column-settings summary").click();
+  await page
+    .getByRole("button", { name: "Servidores y hosting", exact: true })
+    .click();
+  const hosting = page.getByRole("region", {
+    name: "Servidores y hosting",
+    exact: true,
+  });
+  await hosting
+    .getByRole("button", { name: "Añadir servidor", exact: true })
+    .click();
+  await hosting
+    .getByLabel("Hosting", { exact: true })
+    .fill("Proveedor fixture");
+  await hosting.getByLabel("Servidor", { exact: true }).fill("Servidor A");
+  await hosting
+    .getByLabel("Fecha de creación", { exact: true })
+    .fill("2020-01-01");
+  await hosting.getByLabel("Caducidad", { exact: true }).fill("2099-12-31");
+  await hosting.getByLabel("Costo contratado", { exact: true }).fill("1200");
+  await hosting.getByLabel("Moneda", { exact: true }).fill("USD");
+  for (const name of ["Negocio A", "Negocio B"]) {
+    await hosting
+      .getByRole("button", {
+        name: "Añadir tipo de negocio al servidor",
+        exact: true,
+      })
+      .click();
+    await hosting
+      .getByLabel("Tipo de negocio", { exact: true })
+      .last()
+      .selectOption(name);
+  }
+  await hosting
+    .getByLabel("URL del proyecto 1", { exact: true })
+    .fill("https://example.test/a");
+  await hosting
+    .getByLabel("URL del proyecto 2", { exact: true })
+    .fill("https://example.test/b");
+  await hosting
+    .getByRole("button", { name: "Configurar accesos", exact: true })
+    .click();
+  await hosting
+    .getByLabel("Usuario del servidor", { exact: true })
+    .fill("fixture-user");
+  await hosting
+    .getByLabel("Contraseña del servidor", { exact: true })
+    .fill("fixture-password");
+  await hosting
+    .getByRole("button", { name: "Ocultar contraseñas", exact: true })
+    .click();
+  assert.equal(
+    await hosting
+      .getByLabel("Contraseña del servidor", { exact: true })
+      .getAttribute("type"),
+    "password",
+  );
+  // Catalog can be extended while preserving an unfinished server draft.
+  await hosting
+    .getByRole("button", { name: "Catálogo de tipos de negocio", exact: true })
+    .click();
+  await page
+    .getByLabel("Nombres de tipos de negocio", { exact: true })
+    .fill("Negocio C");
+  await page
+    .getByRole("button", { name: "Guardar nombres", exact: true })
+    .click();
+  await hosting
+    .getByRole("option", { name: "Negocio C", exact: true })
+    .first()
+    .waitFor({ state: "attached" });
+  assert.equal(
+    await hosting.getByLabel("Servidor", { exact: true }).inputValue(),
+    "Servidor A",
+  );
+  await hosting
+    .getByRole("button", { name: "Guardar servidor", exact: true })
+    .click();
+  await hosting.getByRole("cell", { name: "100.00", exact: true }).waitFor();
+  assert.equal(serverRows.length, 1);
+  assert.equal(submitted.hosting.projects.length, 2);
+  assert.equal(submitted.access.server.password, "fixture-password");
+  assert.equal(
+    await hosting
+      .getByLabel("Contraseña del servidor", { exact: true })
+      .count(),
+    0,
+  );
+  assert(
+    !(await page.evaluate(() => JSON.stringify(localStorage))).includes(
+      "fixture-password",
+    ),
+  );
+  assert.equal(await hosting.getByRole("link").count(), 2);
+  console.log(
+    "PASS: final business/cost labels; hide/rename/pin columns; server with two projects, annual monthly equivalent, protected credentials and inline catalog without losing draft",
+  );
+} finally {
+  await browser.close();
+  await new Promise((r) => server.close(r));
+  await rm(dir, { recursive: true, force: true });
+}

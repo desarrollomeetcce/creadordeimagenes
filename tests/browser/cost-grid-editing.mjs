@@ -104,9 +104,14 @@ try {
   const cell = (label) => grid.getByLabel(label, { exact: true });
   // Empty clicks remain presentation only, even deep in the sheet.
   for (const label of [
-    "Proyecto fila 12",
+    "Tipo de negocio fila 12",
     "Comisión / bono fila 20",
     "Concepto fila 5",
+    "Moneda fila 30",
+    "Convertir a fila 21",
+    "Pago fila 19",
+    "Fecha fila 18",
+    "Conversión fila 15",
   ]) {
     await cell(label).click();
     await page
@@ -118,7 +123,7 @@ try {
     );
   }
   assert.equal(await grid.locator("tbody tr").count(), 51); // 50 rows + explicit append action.
-  assert.equal(await cell("Unidad fila 12").innerText(), "");
+  assert.equal(await cell("Tipo de costo fila 12").innerText(), "");
   assert.equal(writes.length, 0);
   // Keyboard navigation selects a cell without activating input or catalog.
   await cell("Concepto fila 1").focus();
@@ -147,7 +152,7 @@ try {
     .fill("Nuevo gasto");
   await cell("Monto fila 12").click();
   await grid.locator('input[aria-label="Monto fila 12"]').fill("25.00");
-  await cell("Proyecto fila 12").click();
+  await cell("Tipo de negocio fila 12").click();
   await grid.getByRole("option", { name: "Proyecto Uno", exact: true }).click();
   await page
     .getByRole("button", { name: "Guardar cambios (1)", exact: true })
@@ -180,7 +185,7 @@ try {
     .waitFor();
   assert.equal(await cell("Concepto fila 8").innerText(), "Pegado A");
   assert.equal(await cell("Concepto fila 9").innerText(), "Pegado B");
-  assert.equal(await cell("Unidad fila 7").innerText(), "");
+  assert.equal(await cell("Tipo de costo fila 7").innerText(), "");
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
   assert.equal(await cell("Concepto fila 8").innerText(), "");
   assert.equal(writes.length, 1);

@@ -1684,6 +1684,7 @@ model FixedCostSheet {
   name String @unique
   createdAt DateTime @default(now())
   entries FixedCostEntry[]
+  hosting FixedCostHosting[]
   grants FixedCostSheetGrant[]
 }
 model FixedCostEntry {
@@ -1875,4 +1876,25 @@ model SocialPageFolder {
  updatedAt DateTime @updatedAt
  @@unique([actorId,connectionId,name])
  @@index([actorId,connectionId],map:"SocialPageFolder_scope_idx")
+}
+
+model FixedCostHosting {
+  id String @id
+  sheetId String
+  sheet FixedCostSheet @relation(fields:[sheetId],references:[id],onDelete:Restrict)
+  provider String
+  server String
+  createdOn String
+  expiresOn String
+  price Decimal @db.Decimal(14,2)
+  currency String
+  cadence String
+  projects Json
+  accessCiphertext String?
+  version Int @default(1)
+  createdById String
+  updatedById String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([sheetId,expiresOn])
 }
