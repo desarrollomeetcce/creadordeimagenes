@@ -1,5 +1,5 @@
 import { hostingRoute } from "./fixed-cost-hosting";
-import { costKey } from "./cost-ledger";
+import { costKey, costCatalogName } from "./cost-ledger";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -119,7 +119,8 @@ function sameCost(
 async function canonicalCostOptions(
   tx: Client,
   entry: z.output<typeof costEntrySchema>,
-  options?: { kind: string; key: string; name: string }[],
+  options?: { kind: string; key: string; name: string; archivedAt?:Date|null }[],
+  previous?: {project:string;unit:string}|null,
 ) {
   for (const [field, kind] of [
     ["project", "PROJECT"],
@@ -132,11 +133,12 @@ async function canonicalCostOptions(
       : await tx.fixedCostOption.findUnique({
           where: { kind_key: { kind, key } },
         });
+    const canonical=costCatalogName(entry[field],option?[option]:[],previous?.[field]);
     demand(
-      option,
+      canonical !== null,
       `Registra primero ${field === "project" ? "el tipo de negocio" : "el tipo de costo"} en el catálogo.`,
     );
-    entry[field] = option.name;
+    entry[field] = canonical!;
   }
 }
 async function access(
@@ -397,6 +399,7 @@ export async function fixedCostRoutes(
               take: 5000,
             }),
             rights.sheetIds ? [] : tx.fixedCostOption.findMany({
+              where:{archivedAt:null},
               orderBy: { name: "asc" },
               take: 5000,
             }),
@@ -445,7 +448,7 @@ export async function fixedCostRoutes(
           await tx.fixedCostOption.upsert({
             where: { kind_key: { kind: b.kind, key } },
             create: { kind: b.kind, name, key },
-            update: {},
+            update: {archivedAt:null},
           });
         }
         await recordActivity(tx, {
@@ -456,6 +459,13 @@ export async function fixedCostRoutes(
           },
         });
         return send({ ok: true });
+      }
+      if(p[0] === "options" && method === "DELETE" && !p[1]) {
+        const input=z.object({kind:z.enum(["PROJECT","UNIT"]),name:text.min(1)}).strict().parse(await body());
+        const key=costKey(input.name);
+        await tx.fixedCostOption.updateMany({where:{kind:input.kind,key,archivedAt:null},data:{archivedAt:new Date()}});
+        await recordActivity(tx,{data:{actorId:user.id,action:"COSTOS_CATALOGO_RETIRADO",detail:{kind:input.kind,key}}});
+        return send({ok:true});
       }
       if (p[0] === "categories" && method === "POST" && !p[1]) {
         const b = z
@@ -488,9 +498,10 @@ export async function fixedCostRoutes(
           })
           .strict()
           .parse(await body());
-        const options = await tx.fixedCostOption.findMany({ take: 5000 });
+        const options = await tx.fixedCostOption.findMany({where:{archivedAt:null}, take: 5000 });
+        const previousRows=await tx.fixedCostEntry.findMany({where:{OR:[{id:{in:b.rows.flatMap(r=>r.id?[r.id]:[])}},{createdById:user.id,seriesId:{in:b.rows.flatMap(r=>r.requestId?[r.requestId]:[])}}]},select:{id:true,project:true,unit:true,seriesId:true,month:true}});
         for (const input of b.rows)
-          await canonicalCostOptions(tx, input.entry, options);
+          await canonicalCostOptions(tx, input.entry, options,previousRows.find(r=>input.id?r.id===input.id:r.seriesId===input.requestId&&r.month===input.entry.date.slice(0,7)));
         const keys = b.rows.map((r) => r.id ?? r.requestId);
         demand(
           keys.every(Boolean) && new Set(keys).size === keys.length,
@@ -610,12 +621,7 @@ export async function fixedCostRoutes(
               create: { name },
               update: {},
             });
-          for (const name of [
-            "Asesores",
-            "Servicios",
-            "Tecnología",
-            "Impuestos",
-          ])
+          for (const {name} of await tx.fixedCostSheet.findMany({select:{name:true},take:5000}))
             await tx.fixedCostOption.upsert({
               where: { kind_key: { kind: "UNIT", key: costKey(name) } },
               create: { kind: "UNIT", name, key: costKey(name) },
@@ -628,16 +634,18 @@ export async function fixedCostRoutes(
             .object({ name: text.min(1) })
             .strict()
             .parse(await body());
-          return send(await tx.fixedCostSheet.create({ data: b }));
+          const sheet=await tx.fixedCostSheet.create({data:b});
+          await tx.fixedCostOption.upsert({where:{kind_key:{kind:"UNIT",key:costKey(sheet.name)}},create:{kind:"UNIT",key:costKey(sheet.name),name:sheet.name},update:{}});
+          return send(sheet);
         }
         if (method === "PATCH" && p[1]) {
           const b = z
             .object({ name: text.min(1) })
             .strict()
             .parse(await body());
-          return send(
-            await tx.fixedCostSheet.update({ where: { id: p[1] }, data: b }),
-          );
+          const sheet=await tx.fixedCostSheet.update({where:{id:p[1]},data:b});
+          await tx.fixedCostOption.upsert({where:{kind_key:{kind:"UNIT",key:costKey(sheet.name)}},create:{kind:"UNIT",key:costKey(sheet.name),name:sheet.name},update:{}});
+          return send(sheet);
         }
         if (method === "DELETE" && p[1]) {
           demand(
@@ -696,7 +704,6 @@ export async function fixedCostRoutes(
               .parse(await body()),
             b = input.entry,
             month = costMonth.parse(b.date.slice(0, 7));
-          await canonicalCostOptions(tx, b);
           demand(
             await tx.fixedCostSheet.findUnique({ where: { id: b.sheetId } }),
             "Hoja no encontrada.",
@@ -705,6 +712,7 @@ export async function fixedCostRoutes(
           const existing = await tx.fixedCostEntry.findUnique({
             where: { seriesId_month: { seriesId: input.requestId, month } },
           });
+          await canonicalCostOptions(tx,b,undefined,existing?.createdById===user.id?existing:undefined);
           if (existing) {
             demand(
               existing.createdById === user.id,
@@ -747,7 +755,7 @@ export async function fixedCostRoutes(
           if (method === "PATCH")
             demand(input.entry, "Falta el gasto actualizado.");
           if (method === "PATCH" && input.entry)
-            await canonicalCostOptions(tx, input.entry);
+            await canonicalCostOptions(tx, input.entry,undefined,await tx.fixedCostEntry.findUnique({where:{id:p[1]}}));
           const where = { id: p[1], version: input.version };
           const result =
             method === "DELETE"

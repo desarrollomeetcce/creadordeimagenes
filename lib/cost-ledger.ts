@@ -32,3 +32,14 @@ export function convertedCost(
   }
   return String(total / 100n) + "." + String(total % 100n).padStart(2, "0");
 }
+
+export function costCatalogName(
+  name: string,
+  options: { key: string; name: string; archivedAt?: Date | null }[],
+  previous?: string,
+): string | null {
+  const key = costKey(name),
+    option = options.find((o) => o.key === key && !o.archivedAt);
+  if (option) return option.name;
+  return previous !== undefined && costKey(previous) === key ? previous : null;
+}

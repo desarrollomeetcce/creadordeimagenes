@@ -73,8 +73,16 @@ try {
       return route.fulfill({ json: { row: serverRows[0] } });
     }
     if (u.pathname === "/api/fixed-costs/options") {
-      businesses.push(...route.request().postDataJSON().names);
-      fixture.projects = businesses;
+      const body = route.request().postDataJSON();
+      const list = body.kind === "PROJECT" ? fixture.projects : fixture.units;
+      const next =
+        method === "DELETE"
+          ? list.filter((name) => name !== body.name)
+          : [...list, ...body.names];
+      if (body.kind === "PROJECT") {
+        businesses = next;
+        fixture.projects = next;
+      } else fixture.units = next;
       return route.fulfill({ json: { ok: true } });
     }
     assert.equal(method, "GET");
@@ -87,10 +95,12 @@ try {
   await grid.getByRole("columnheader", { name: /^Tipo de costo/ }).waitFor();
   await page.locator(".fc-column-settings summary").click();
   await page
-    .getByLabel("Mostrar columna Conversión", { exact: true })
+    .getByLabel("Mostrar columna Tasa de conversión", { exact: true })
     .uncheck();
   assert.equal(
-    await grid.getByRole("columnheader", { name: /^Conversión/ }).count(),
+    await grid
+      .getByRole("columnheader", { name: /^Tasa de conversión/ })
+      .count(),
     0,
   );
   await page
@@ -267,6 +277,72 @@ try {
     ),
   );
   assert.equal(await hosting.getByRole("link").count(), 2);
+  if (
+    !(await page
+      .getByRole("table", { name: "Catálogo de tipos de negocio", exact: true })
+      .isVisible())
+  )
+    await page
+      .getByRole("button", {
+        name: "Catálogo de tipos de negocio",
+        exact: true,
+      })
+      .click();
+  let catalog = page.getByRole("table", {
+    name: "Catálogo de tipos de negocio",
+    exact: true,
+  });
+  await catalog
+    .getByRole("button", {
+      name: "Eliminar del catálogo Negocio A",
+      exact: true,
+    })
+    .click();
+  await catalog
+    .getByRole("button", {
+      name: "Eliminar del catálogo Negocio A",
+      exact: true,
+    })
+    .waitFor({ state: "detached" });
+  await catalog
+    .getByRole("button", {
+      name: "Eliminar del catálogo Negocio B",
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await catalog
+      .getByRole("button", {
+        name: "Eliminar del catálogo Negocio A",
+        exact: true,
+      })
+      .count(),
+    0,
+  );
+  assert.equal(serverRows[0].projects[0].name, "Negocio A");
+  await page
+    .getByRole("button", { name: "Catálogo de tipos de costo", exact: true })
+    .click();
+  catalog = page.getByRole("table", {
+    name: "Catálogo de tipos de costo",
+    exact: true,
+  });
+  await catalog
+    .getByRole("button", {
+      name: "Eliminar del catálogo Tecnología",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("button", { name: "Actualizar tabla", exact: true })
+    .waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelector(
+        'table[aria-label="Catálogo de tipos de costo"] tbody',
+      )?.children.length === 0,
+  );
+  assert.equal(fixture.sheets.length, 1);
   console.log(
     "PASS: direct header rename/move/delete and reload persistence; parameters delete/restore; final business/cost labels; hide/rename/pin columns; server with two projects, annual monthly equivalent, protected credentials and inline catalog without losing draft",
   );

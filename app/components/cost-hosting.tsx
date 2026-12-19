@@ -386,6 +386,11 @@ export function CostHosting({
                   }
                 >
                   <option value="">Seleccionar tipo de negocio</option>
+                  {p.name && !projects.includes(p.name) && (
+                    <option value={p.name}>
+                      {p.name} · retirado del catálogo
+                    </option>
+                  )}
                   {projects.map((name) => (
                     <option key={name}>{name}</option>
                   ))}
