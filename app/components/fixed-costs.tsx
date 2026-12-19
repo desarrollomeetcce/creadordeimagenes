@@ -8,6 +8,13 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import {
+  CostColumnSettings,
+  emptyCostLayout,
+  readCostLayout,
+  type CostLayout,
+} from "./cost-column-settings";
+import { CostHosting } from "./cost-hosting";
 import { CostChoice } from "./cost-choice";
 import { SheetSearchSelect } from "./sheet-search-select";
 import { convertedCost } from "../../lib/cost-ledger";
@@ -71,8 +78,8 @@ type Data = {
 type Column = { key: keyof Entry; name: string; width: number };
 const expenseColumns: Column[] = [
   { key: "concept", name: "Concepto", width: 230 },
-  { key: "project", name: "Proyecto", width: 170 },
-  { key: "unit", name: "Unidad", width: 160 },
+  { key: "project", name: "Tipo de negocio", width: 170 },
+  { key: "unit", name: "Tipo de costo", width: 160 },
   { key: "country", name: "País", width: 110 },
   { key: "unitPrice", name: "Monto", width: 110 },
   { key: "bonus", name: "Comisión / bono", width: 120 },
@@ -86,8 +93,8 @@ const expenseColumns: Column[] = [
 ];
 const incomeColumns: Column[] = [
   { key: "concept", name: "Producto / concepto", width: 230 },
-  { key: "project", name: "Proyecto", width: 170 },
-  { key: "unit", name: "Unidad", width: 160 },
+  { key: "project", name: "Tipo de negocio", width: 170 },
+  { key: "unit", name: "Tipo de costo", width: 160 },
   { key: "country", name: "País", width: 110 },
   { key: "quantity", name: "Unidades vendidas", width: 125 },
   { key: "unitPrice", name: "Precio unitario", width: 110 },
@@ -180,8 +187,11 @@ export function FixedCosts() {
     [unit, setUnit] = useState(""),
     [catalog, setCatalog] = useState<"PROJECT" | "UNIT" | null>(null),
     [catalogText, setCatalogText] = useState(""),
+    [hosting, setHosting] = useState(false),
+    [hostingDirty, setHostingDirty] = useState(false),
     [selected, setSelected] = useState<Set<string>>(new Set()),
     [widths, setWidths] = useState<Record<string, number>>({}),
+    [columnLayout, setColumnLayout] = useState<CostLayout>(emptyCostLayout),
     [maximized, setMaximized] = useState(false),
     [country, setCountry] = useState(""),
     [countryText, setCountryText] = useState(""),
@@ -247,7 +257,50 @@ export function FixedCosts() {
     grid = useRef<HTMLDivElement>(null),
     epoch = useRef(0),
     dirtyCount = Object.keys(dirty).length,
-    columns = type === "INCOME" ? incomeColumns : expenseColumns;
+    baseColumns = type === "INCOME" ? incomeColumns : expenseColumns;
+  const columnKeys = [
+    ...new Set([...expenseColumns, ...incomeColumns].map((c) => c.key)),
+  ];
+  useEffect(() => {
+    try {
+      setColumnLayout(
+        readCostLayout(localStorage.getItem("cost-grid-columns"), columnKeys),
+      );
+    } catch {}
+  }, []);
+  function saveColumns(value: CostLayout) {
+    setColumnLayout(value);
+    try {
+      localStorage.setItem("cost-grid-columns", JSON.stringify(value));
+    } catch {}
+  }
+  const selectedColumns = [
+    ...columnLayout.order,
+    ...baseColumns.map((c) => c.key),
+  ]
+    .filter((k, i, a) => a.indexOf(k) === i && !columnLayout.hidden.includes(k))
+    .map((k) => baseColumns.find((c) => c.key === k))
+    .filter((c): c is Column => !!c)
+    .map((c) => ({ ...c, name: columnLayout.names[c.key]?.trim() || c.name }));
+  const columns = selectedColumns.length ? selectedColumns : [baseColumns[0]];
+  function pinnedColumn(key: string, header = false) {
+    return columnLayout.pins.includes(key)
+      ? {
+          position: "sticky" as const,
+          left:
+            (widths.item ?? 60) +
+            columns
+              .slice(
+                0,
+                columns.findIndex((c) => c.key === key),
+              )
+              .filter((c) => columnLayout.pins.includes(c.key))
+              .reduce((n, c) => n + (widths[c.key] ?? c.width), 0),
+          zIndex: header ? 8 : 2,
+          background: "var(--surface)",
+        }
+      : undefined;
+  }
   const query = new URLSearchParams({
     from,
     to,
@@ -281,7 +334,7 @@ export function FixedCosts() {
     return () => controller.abort();
   }, [query, revision]);
   const changeView = (fn: () => void) => {
-    if (dirtyCount) {
+    if (dirtyCount || hostingDirty) {
       setError("Guarda o descarta los cambios antes de cambiar de vista.");
       return;
     }
@@ -611,9 +664,9 @@ export function FixedCosts() {
           />
         </label>
         <label className="fc-inline-label">
-          Proyecto
+          Tipo de negocio
           <CostChoice
-            label="Filtrar proyecto"
+            label="Filtrar tipo de negocio"
             value={project}
             options={data?.projects ?? []}
             disabled={busy || !!dirtyCount}
@@ -621,7 +674,7 @@ export function FixedCosts() {
           />
           {project && (
             <button
-              aria-label="Quitar filtro proyecto"
+              aria-label="Quitar filtro tipo de negocio"
               onClick={() => changeView(() => setProject(""))}
             >
               ×
@@ -629,9 +682,9 @@ export function FixedCosts() {
           )}
         </label>
         <label className="fc-inline-label">
-          Unidad
+          Tipo de costo
           <CostChoice
-            label="Filtrar unidad"
+            label="Filtrar tipo de costo"
             value={unit}
             options={data?.units ?? []}
             disabled={busy || !!dirtyCount}
@@ -639,7 +692,7 @@ export function FixedCosts() {
           />
           {unit && (
             <button
-              aria-label="Quitar filtro unidad"
+              aria-label="Quitar filtro tipo de costo"
               onClick={() => changeView(() => setUnit(""))}
             >
               ×
@@ -850,7 +903,7 @@ export function FixedCosts() {
             setCatalogText("");
           }}
         >
-          Proyectos
+          Catálogo de tipos de negocio
         </button>
         <button
           aria-expanded={catalog === "UNIT"}
@@ -860,8 +913,23 @@ export function FixedCosts() {
             setCatalogText("");
           }}
         >
-          Unidades
+          Catálogo de tipos de costo
         </button>
+        <button
+          type="button"
+          disabled={!!dirtyCount || loading || hosting}
+          aria-pressed={hosting}
+          onClick={() => setHosting(true)}
+        >
+          Servidores y hosting
+        </button>
+        {!hosting && (
+          <CostColumnSettings
+            columns={baseColumns}
+            value={columnLayout}
+            onChange={saveColumns}
+          />
+        )}
         <button
           aria-pressed={maximized}
           onClick={() => setMaximized((v) => !v)}
@@ -988,7 +1056,9 @@ export function FixedCosts() {
         >
           <div>
             <strong>
-              {catalog === "PROJECT" ? "Tus proyectos" : "Tus unidades"}
+              {catalog === "PROJECT"
+                ? "Tus tipos de negocio"
+                : "Tus tipos de costo"}
             </strong>
             <span>
               {(catalog === "PROJECT" ? data?.projects : data?.units)?.join(
@@ -999,8 +1069,8 @@ export function FixedCosts() {
           <textarea
             aria-label={
               catalog === "PROJECT"
-                ? "Nombres de proyectos"
-                : "Nombres de unidades"
+                ? "Nombres de tipos de negocio"
+                : "Nombres de tipos de costo"
             }
             placeholder="Escribe o pega un nombre por línea"
             rows={2}
@@ -1015,6 +1085,21 @@ export function FixedCosts() {
             Cerrar
           </button>
         </form>
+      )}
+      {hosting && data && (
+        <CostHosting
+          onDraftChange={setHostingDirty}
+          sheetId={sheet}
+          sheets={data.sheets}
+          projects={data.projects}
+          canEdit={!!canEdit}
+          owner={data.owner}
+          onClose={() => setHosting(false)}
+          onCatalog={() => {
+            setCatalog("PROJECT");
+            setCatalogText("");
+          }}
+        />
       )}
       {error && (
         <p role="alert" className="fc-error">
@@ -1080,6 +1165,7 @@ export function FixedCosts() {
         <div
           ref={grid}
           className="fc-grid"
+          hidden={hosting}
           tabIndex={0}
           aria-label={
             type === "INCOME"
@@ -1150,7 +1236,7 @@ export function FixedCosts() {
                   />
                 </th>
                 {columns.map((c) => (
-                  <th scope="col" key={c.key}>
+                  <th scope="col" key={c.key} style={pinnedColumn(c.key, true)}>
                     {c.name}
                     <span
                       role="separator"
@@ -1232,6 +1318,7 @@ export function FixedCosts() {
                       {columns.map((c, i) => (
                         <td
                           key={c.key}
+                          style={pinnedColumn(c.key)}
                           className={c.key === "amount" ? "fc-computed" : ""}
                           onClick={() => {
                             if (!canEdit || c.key === "amount") return;
@@ -1307,6 +1394,12 @@ export function FixedCosts() {
                                   : data?.units) ?? []
                               }
                               disabled={!canEdit}
+                              onManage={() => {
+                                setCatalog(
+                                  c.key === "project" ? "PROJECT" : "UNIT",
+                                );
+                                setCatalogText("");
+                              }}
                               onChange={(v) => edit(key, c.key, v)}
                               onKeyDown={(e) => keyboard(e, r, i)}
                             />

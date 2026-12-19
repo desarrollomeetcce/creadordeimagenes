@@ -8,6 +8,7 @@ export function CostChoice({
   disabled,
   onChange,
   onKeyDown,
+  onManage,
   row,
   col,
 }: {
@@ -17,6 +18,7 @@ export function CostChoice({
   disabled?: boolean;
   onChange: (v: string) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
+  onManage?: () => void;
   row?: string;
   col?: number;
 }) {
@@ -113,6 +115,18 @@ export function CostChoice({
               {v}
             </button>
           ))}
+          {onManage && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setOpen(false);
+                onManage();
+              }}
+            >
+              ＋ Añadir al catálogo
+            </button>
+          )}
           {!matches.length && (
             <span>Sin coincidencias · añádelo al catálogo</span>
           )}
