@@ -271,7 +271,7 @@ export function CostDetails({
               onRefresh();
             }}
           >
-            Revisar datos compartidos
+            Descartar texto local y ver datos compartidos
           </button>
         </p>
       )}
