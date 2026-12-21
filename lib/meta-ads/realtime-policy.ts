@@ -17,6 +17,7 @@ export type RealtimeState = {
   error?: string;
   authorizationRequired?: boolean;
   authorizationSource?: "META" | "EXPIRED" | null;
+  authorizationRejectedAt?: string;
 };
 export function realtimeCoverage(
   raw: unknown,
@@ -159,5 +160,25 @@ export function metaQuotaPauseMs(failures: number, retryMs: number) {
   return Math.min(
     86400000,
     Math.max(progressive, Number.isFinite(retryMs) ? Math.max(0, retryMs) : 0),
+  );
+}
+
+/** A newer successful connection check permits a fresh endpoint read, never a claim
+ * that the endpoint is authorized. Legacy holds use their later retry timestamp
+ * conservatively; existing quota/pacing and leases still apply. */
+export function authorizationWasRechecked(
+  state: RealtimeState,
+  verifiedAt: Date | string | null | undefined,
+) {
+  if (!state.authorizationRequired || !state.authorizationSource) return false;
+  const checked =
+    verifiedAt instanceof Date
+      ? verifiedAt.valueOf()
+      : Date.parse(verifiedAt ?? "");
+  const rejected = Date.parse(
+    state.authorizationRejectedAt ?? state.nextAt ?? "",
+  );
+  return (
+    Number.isFinite(checked) && Number.isFinite(rejected) && checked > rejected
   );
 }

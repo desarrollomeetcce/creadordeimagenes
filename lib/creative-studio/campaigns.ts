@@ -131,6 +131,13 @@ export async function launchResources(
         })
       : loadAudiences(),
   ]);
+  const current = await primaryAccount(actor, accountId);
+  demand(
+    current.connectionId === a.connectionId &&
+      current.connection.revision === a.connection.revision &&
+      current.connection.encryptedToken === a.connection.encryptedToken,
+    "La conexión cambió durante la consulta. Actualiza las páginas.", 409,
+  );
   return {
     ...pages,
     ...audiences,
@@ -138,6 +145,11 @@ export async function launchResources(
     pageWarning: pages.pageIssue?.message ?? "",
     currency: a.currency,
     connectionId: a.connectionId,
+    pageConnection: {
+      name:a.connection.name,appId:a.connection.appId,revision:a.connection.revision,
+      authMethod:a.connection.authMethod,tokenExpiresAt:a.connection.tokenExpiresAt,
+      verifiedAt:a.connection.verifiedAt,
+    },
     canAuthorizePages:
       !!a.connection.appId && !!a.connection.encryptedAppSecret,
     usesLoginConfiguration: !!a.connection.loginConfigId,

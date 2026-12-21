@@ -115,6 +115,7 @@ test("progress snapshots batch the live quota read, share scope across connectio
     metaUserId: "456",
     encryptedToken: "must-not-escape",
     disconnectedAt: null,
+    verifiedAt:date,
     syncState: { phase: 0 },
   }));
   let calls = 0;
@@ -126,6 +127,7 @@ test("progress snapshots batch the live quota read, share scope across connectio
   } as any);
   assert.equal(calls, 2);
   assert.equal(result.length, 2);
+  assert(result.every(r=>r.connectionVerifiedAt===date.toISOString()));
   assert(
     result.every((r) => r.connectionQuotaBlockedUntil === date.toISOString()),
   );

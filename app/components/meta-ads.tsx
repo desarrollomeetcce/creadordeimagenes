@@ -93,6 +93,7 @@ type Connection = {
   quotaBlockedUntil?: string | null;
 };
 type Account = {
+  connectionVerifiedAt?: string|null;
   lastDataAt?: string | null;
   dataUpdatedAt?: string | null;
   lastCompletedAt?: string | null;
@@ -1709,6 +1710,7 @@ export function MetaAds({ role, userId, canCreateCampaign=false }: { role: strin
           | "syncState"
           | "progress"
           | "dataUpdatedAt"
+          | "connectionVerifiedAt"
         >[] = [];
         const ids = pendingKey.split(",");
         for (let i = 0; i < ids.length; i += 100) {

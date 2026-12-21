@@ -598,7 +598,7 @@ test("Meta visible: estado actual y gasto breve independientes del histórico", 
         assert.equal(
           calls,
           n,
-          "No se reintenta el token vencido hasta renovar revisión",
+          "No se reintenta una credencial rechazada sin una comprobación posterior",
         );
         assert.equal((a.realtimeState as any).authorizationSource, "META");
         await db.metaConnection.update({
@@ -615,6 +615,10 @@ test("Meta visible: estado actual y gasto breve independientes del histórico", 
           ),
           9,
         );
+        mode = "ok";
+        const resumed = await refreshVisibleMeta(actor, root, {objects:ids, manual:true});
+        assert(!resumed.authorizationRequired);
+        assert(calls > n, "una comprobación nueva permite volver a consultar sin cambiar revisión");
       },
     );
     await t.test(

@@ -22,6 +22,7 @@ const root = [
   "updatedAt",
   "started",
   "lastReportUntil",
+  "authorizationRejectedAt",
 ];
 const run = [
   "refreshOnly",
@@ -50,7 +51,7 @@ export async function withProgressState<T extends { id: string }>(
   rows: T[],
   tx: Pick<Prisma.TransactionClient, "$queryRaw"> = db,
 ): Promise<
-  (T & { syncState: unknown; connectionQuotaBlockedUntil?: string | null })[]
+  (T & { syncState: unknown; connectionQuotaBlockedUntil?: string | null; connectionVerifiedAt?:string|null })[]
 > {
   if (!rows.length) return [];
   const states = await tx.$queryRaw<
@@ -63,9 +64,10 @@ export async function withProgressState<T extends { id: string }>(
       metaUserId: string | null;
       encryptedToken: string | null;
       disconnectedAt: Date | null;
+      verifiedAt?:Date|null;
     }[]
   >`
- SELECT a.id,a."connectionId",c.transport,c."appId",c."metaUserId",c."encryptedToken",c."disconnectedAt",jsonb_strip_nulls(jsonb_build_object(${Prisma.join(fields("p", root))},'lastRun',jsonb_build_object(${Prisma.join(fields("r", run))}),'lastAttempt',jsonb_build_object(${Prisma.join(fields("t", attempt))}))) AS "syncState"
+ SELECT a.id,a."connectionId",c.transport,c."appId",c."metaUserId",c."encryptedToken",c."disconnectedAt",c."verifiedAt",jsonb_strip_nulls(jsonb_build_object(${Prisma.join(fields("p", root))},'lastRun',jsonb_build_object(${Prisma.join(fields("r", run))}),'lastAttempt',jsonb_build_object(${Prisma.join(fields("t", attempt))}))) AS "syncState"
  FROM "MetaAdAccount" a
  JOIN "MetaConnection" c ON c.id=a."connectionId"
  CROSS JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(a."syncState")='object' THEN a."syncState" ELSE '{}'::jsonb END) AS p(${columns([...root, "lastRun", "lastAttempt"])})
@@ -111,6 +113,7 @@ export async function withProgressState<T extends { id: string }>(
         s.id,
         {
           syncState: s.syncState,
+          connectionVerifiedAt:s.verifiedAt?.toISOString()??null,
           connectionQuotaBlockedUntil: unknown.has(s.connectionId)
             ? undefined
             : until && until.valueOf() > now
