@@ -16,7 +16,7 @@ import { registeredSalesSummary } from "./registered-sales";
 import { campaignSalesPeriod } from "./campaign-performance";
 import { validSalesDate } from "./registered-sales";
 import { metaSummary } from "./summary";
-import { compareMetaItems, compareCampaignEvaluations } from "./order";
+import { compareMetaItems, compareMetaActivity, compareCampaignEvaluations } from "./order";
 import { campaignEvaluationWindow } from "./campaign-evaluation-window";
 import { cacStatusNames } from "./inventory-cac-policy";
 import { focusedReportDay } from "./focused-labels";
@@ -768,6 +768,7 @@ export async function dashboard(actor: Actor, params: URLSearchParams) {
     if (sort === "cac" || sort === "evaluation")
       items.sort(
         (a, b) =>
+          compareMetaActivity(a, b) ||
           compareCampaignEvaluations(
             evaluations.get(a.id)!,
             evaluations.get(b.id)!,

@@ -719,7 +719,7 @@ export class MetaReader {
     if (kind === "detailed" && !input.browse && !input.after && !found.after && !found.data.length) return interestPage();
     return found;
   }
-  async setStatus(objectId: string, status: "ACTIVE" | "PAUSED") {
+  async setStatus(objectId: string, status: "ACTIVE" | "PAUSED", writeQuota = this.quota) {
     demand(
       this.transport === "API" &&
         /^\d{1,40}$/.test(objectId) &&
@@ -727,7 +727,7 @@ export class MetaReader {
       "Cambio de estado no permitido.",
       400,
     );
-    await this.quota?.beforeRead();
+    await writeQuota?.beforeRead();
     const params = new URLSearchParams({ status });
     if (this.appSecret)
       params.set(
@@ -767,8 +767,9 @@ export class MetaReader {
         version: this.version,
         endpoint: objectId,
         fields: "status",
+        method: "POST",
       });
-      await this.quota?.limited(
+      await writeQuota?.limited(
         error,
         retryDelay(r.headers.get("retry-after")),
       );

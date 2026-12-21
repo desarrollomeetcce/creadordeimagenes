@@ -12,6 +12,17 @@ type SortableMetaItem = {
   firstDelivery?: string | null;
   periods: Record<string, { cost: number | null; results: number }>;
 };
+/** Configured active campaigns stay first, independently of the selected metric/direction. */
+export function compareMetaActivity(
+  a: { status: string | null; effectiveStatus: string | null },
+  b: { status: string | null; effectiveStatus: string | null },
+) {
+  const rank = (o: typeof a) => o.status === "ACTIVE"
+    ? o.effectiveStatus === "ACTIVE" ? 0 : 1
+    : !o.status && o.effectiveStatus === "ACTIVE" ? 1
+      : o.status === "PAUSED" ? 2 : 3;
+  return rank(a) - rank(b);
+}
 // Apply before pagination, so all active objects precede inactive objects even
 // across pages. Costs from different currencies/objectives stay incomparable.
 export function compareMetaItems(
@@ -20,17 +31,7 @@ export function compareMetaItems(
   sort: string,
   direction: number,
 ) {
-  const rank = (o: SortableMetaItem) =>
-    o.status === "ACTIVE"
-      ? o.effectiveStatus === "ACTIVE"
-        ? 0
-        : 1
-      : !o.status && o.effectiveStatus === "ACTIVE"
-        ? 1
-        : o.status === "PAUSED"
-          ? 2
-          : 3;
-  const priority = rank(a) - rank(b);
+  const priority = compareMetaActivity(a, b);
   if (priority) return priority;
   if (sort === "start") {
     const av =
