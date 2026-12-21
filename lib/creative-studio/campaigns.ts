@@ -30,6 +30,7 @@ import { metaEditorOnly, workspaceAccess } from "../meta-ads/workspace-access";
 import { access, reader } from "../meta-ads/service";
 import { load } from "../storage";
 import { recordActivity } from "../activity";
+import { campaignAuditRows } from "../campaign-audit-summary";
 import { studioAccess, object, json, type Actor } from "./service";
 import {
   campaignConfigSchema,
@@ -868,6 +869,7 @@ async function receiptStep(
               new URLSearchParams(),
               { listId, tableId: alias.tableId },
               "TAB:" + listId,
+              tx,
             );
           } catch {
             /* Publishing permission never grants financial editing. */
@@ -930,7 +932,7 @@ async function receiptStep(
           },
         },
       });
-  });
+  }, { timeout: 45000, maxWait: 10000 });
 }
 export async function tickLaunch(actor: Actor, id: string) {
   const { d, a } = await launchAccess(actor, id);
@@ -1454,8 +1456,10 @@ export async function launchHistory(actor: Actor, categoryId: string) {
       accountId: string;
       error: string | null;
       config: unknown;
+      steps: unknown;
+      campaigns: unknown;
     }[]
-  >`SELECT "id","status","createdAt","updatedAt","accountId","error",("config" - ARRAY['variationRevisions','savedTargeting']) AS "config" FROM "CreativeMetaLaunch" WHERE "categoryId"=${categoryId} AND (${actor.role}='OWNER' OR "actorId"=${actor.id}) ORDER BY "createdAt" DESC LIMIT 20`;
+  >`SELECT "id","status","createdAt","updatedAt","accountId","error","steps","campaigns",("config" - ARRAY['variationRevisions','savedTargeting']) AS "config" FROM "CreativeMetaLaunch" WHERE "categoryId"=${categoryId} AND (${actor.role}='OWNER' OR "actorId"=${actor.id}) ORDER BY "createdAt" DESC LIMIT 20`;
   const accessCache = new Map<string, Promise<boolean>>();
   for (const row of rows)
     if (!accessCache.has(row.accountId))
@@ -1474,6 +1478,8 @@ export async function launchHistory(actor: Actor, categoryId: string) {
       .filter((r) => ids.has(r.accountId))
       .map((r) => {
         const c = campaignConfigSchema.strip().safeParse(r.config);
+        const steps = Array.isArray(r.steps) ? r.steps as LaunchStep[] : [];
+        const current = steps.find(s => s.state !== "DONE");
         return {
           id: r.id,
           status: r.status,
@@ -1481,6 +1487,11 @@ export async function launchHistory(actor: Actor, categoryId: string) {
           updatedAt: r.updatedAt,
           error: r.error,
           config: c.success ? c.data : null,
+          current: current ? { kind: current.kind, state: current.state } : null,
+          createdCampaigns: campaignAuditRows({
+            ...r, config: object(r.config), items: r.campaigns,
+            steps: steps.map(s => ({ kind:s.kind, state:s.state, campaign:s.campaign, existing:s.existing, id:s.receipt?.id })),
+          }),
         };
       }),
   };

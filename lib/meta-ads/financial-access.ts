@@ -112,7 +112,7 @@ export const scopeSchema = z
   .string()
   .max(120)
   .regex(/^(ALL|TAB:[A-Za-z0-9_-]+|TABLE:[A-Za-z0-9_-]+)$/);
-export async function financialScope(scope: string) {
+export async function financialScope(scope: string, client: Client = db) {
   scopeSchema.parse(scope);
   if (scope === "ALL")
     return {
@@ -122,7 +122,7 @@ export async function financialScope(scope: string) {
     };
   const [type, id] = scope.split(":");
   if (type === "TAB") {
-    const row = await db.metaEffectivenessSheet.findFirst({
+    const row = await client.metaEffectivenessSheet.findFirst({
       where: { id, archivedAt: null },
     });
     demand(row, "Documento no disponible.", 404);
@@ -132,7 +132,7 @@ export async function financialScope(scope: string) {
       config: row.config as Record<string, unknown>,
     };
   }
-  const row = await db.metaAliasTable.findUnique({ where: { id } });
+  const row = await client.metaAliasTable.findUnique({ where: { id } });
   demand(row, "Hoja no disponible.", 404);
   return { name: row.name, kind: "TABLE", config: {} };
 }
@@ -289,13 +289,14 @@ export async function authorizeFinancialRequest(
   query: URLSearchParams,
   body: unknown,
   requestedScope: string | null,
+  client: Client = db,
 ): Promise<FinancialActor> {
   demand(
     permitted.test(path),
     "Esta operación no pertenece a Efectividad.",
     403,
   );
-  const a = await financialAccess(actor),
+  const a = await financialAccess(actor, client),
     write = method !== "GET";
   if (a.isOwner)
     return {
@@ -335,7 +336,7 @@ export async function authorizeFinancialRequest(
     scope = "";
     for (const grant of a.grants) {
       try {
-        await financialScope(grant.scope);
+        await financialScope(grant.scope, client);
         scope = grant.scope;
         break;
       } catch {}
@@ -352,8 +353,8 @@ export async function authorizeFinancialRequest(
     "Este documento es de solo lectura o no está compartido contigo.",
     403,
   );
-  const doc = await financialScope(scope);
-  const allTables = await db.metaAliasTable.findMany({ select: { id: true } });
+  const doc = await financialScope(scope, client);
+  const allTables = await client.metaAliasTable.findMany({ select: { id: true } });
   let tableIds = allTables.map((t) => t.id);
   if (scope.startsWith("TABLE:")) tableIds = [scope.slice(6)];
   else if (doc.kind === "TOTALS" && Array.isArray(doc.config.selected))
@@ -377,7 +378,7 @@ export async function authorizeFinancialRequest(
         .filter((g) => g.scope.startsWith("TABLE:"))
         .map((g) => g.scope.slice(6)),
     );
-    const tabs = await db.metaEffectivenessSheet.findMany({
+    const tabs = await client.metaEffectivenessSheet.findMany({
       where: {
         id: {
           in: a.grants
@@ -411,7 +412,7 @@ export async function authorizeFinancialRequest(
     fullTableIds = [...visible];
     inventoryIds = tabs.filter((t) => t.kind === "INVENTORY").map((t) => t.id);
     if (inventoryIds.length) {
-      const links = await db.metaAlias.findMany({
+      const links = await client.metaAlias.findMany({
         where: { inventorySheetId: { in: inventoryIds } },
         select: { tableId: true },
       });
@@ -423,7 +424,7 @@ export async function authorizeFinancialRequest(
     doc.kind === "INVENTORY" &&
     path.startsWith("inventory/sheet-activation")
   ) {
-    const linked = await db.metaAlias.findMany({
+    const linked = await client.metaAlias.findMany({
       where: { inventorySheetId: scope.slice(4) },
       select: { tableId: true },
     });
@@ -552,7 +553,7 @@ export async function authorizeFinancialRequest(
       .map((v) => v.value);
     if (path.startsWith("aliases/")) aliasValues.push(path.split("/")[1]);
     if (aliasValues.length) {
-      const aliases = await db.metaAlias.findMany({
+      const aliases = await client.metaAlias.findMany({
         where: { id: { in: aliasValues } },
         select: { tableId: true, inventorySheetId: true },
       });
@@ -578,7 +579,7 @@ export async function authorizeFinancialRequest(
         doc.kind === "INVENTORY"
           ? { inventorySheetId: scope.slice(4) }
           : { tableId: { in: tableIds } };
-      const people = await db.metaAdvisor.findMany({
+      const people = await client.metaAdvisor.findMany({
         where: { id: { in: advisorIds } },
         select: {
           id: true,

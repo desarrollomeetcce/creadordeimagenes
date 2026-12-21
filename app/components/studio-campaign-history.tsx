@@ -7,10 +7,12 @@ export function StudioCampaignHistory({
   categoryId,
   onUse,
   onClose,
+  onReview,
 }: {
   categoryId: string;
   onUse: (c: CampaignConfig) => void;
   onClose: () => void;
+  onReview: (id: string) => void;
 }) {
   const [rows, setRows] = useState<any[]>([]),
     [loading, setLoading] = useState(true),
@@ -93,8 +95,15 @@ export function StudioCampaignHistory({
             <details>
               <summary>Ver motivo</summary>
               <p>{row.error}</p>
+              {row.current && <p>Paso pendiente: {({ IMAGE:"Subir imagen", VIDEO:"Subir video", VIDEO_READY:"Comprobar video", CAMPAIGN:"Crear campaña", ADSET:"Crear conjunto", CREATIVE:"Crear creativo", VERIFY_CREATIVE:"Comprobar creativo", AD:"Crear anuncio", VERIFY:"Comprobar campaña", ACTIVATE:"Activar", VERIFY_LIVE:"Comprobar activación" } as Record<string,string>)[row.current.kind] ?? "Revisar intento"}.</p>}
             </details>
           )}
+          {(row.createdCampaigns ?? []).map((campaign: any) => <p key={campaign.key}>
+            {campaign.name} · ID {campaign.campaignId}{" "}
+            {campaign.href && <a href={campaign.href} target="_blank" rel="noreferrer">Ver en Meta ↗</a>}
+          </p>)}
+          {row.status === "NEEDS_REVIEW" && !(row.createdCampaigns ?? []).length && <small>No hay un identificador de campaña confirmado en este intento. No se puede asegurar que Meta no haya creado objetos.</small>}
+          <button type="button" onClick={() => onReview(row.id)}>Revisar este intento</button>
         </article>
       ))}
     </section>
