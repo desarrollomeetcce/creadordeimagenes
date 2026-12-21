@@ -11,6 +11,8 @@ import { recordActivity } from "../activity";
 import { reader, type Actor } from "./service";
 import { MetaGraphError } from "./graph-error";
 import type { Operation } from "./provider";
+import { reserveMetaStatusWrite } from "./quota";
+import { metaStatusFailure, type StatusStage } from "./status-errors";
 
 // A separate explicit write path; never used by polling, import, filters or MCP.
 export async function setMetaStatus(
@@ -19,6 +21,22 @@ export async function setMetaStatus(
   status: "ACTIVE" | "PAUSED",
   expectedStatus: "ACTIVE" | "PAUSED",
   options?: { confirmPaused?: boolean; aliasId: string; country: string },
+) {
+  const progress: { stage: StatusStage } = { stage: "PERMISSIONS" };
+  try {
+    return await performMetaStatus(actor, objectId, status, expectedStatus, options, progress);
+  } catch (error) {
+    throw metaStatusFailure(error, progress.stage);
+  }
+}
+
+async function performMetaStatus(
+  actor: Actor,
+  objectId: string,
+  status: "ACTIVE" | "PAUSED",
+  expectedStatus: "ACTIVE" | "PAUSED",
+  options: { confirmPaused?: boolean; aliasId: string; country: string } | undefined,
+  progress: { stage: StatusStage },
 ) {
   demand(status !== expectedStatus || (status === "PAUSED" && options?.confirmPaused), "El elemento ya tiene ese estado.", 409);
   await metaEditorOnly(actor);
@@ -29,8 +47,10 @@ export async function setMetaStatus(
   });
   demand(object, "Elemento no disponible.", 404);
   if(options) demand(object.aliasId === options.aliasId && object.aliasCountry === options.country, "La vinculación cambió. Actualiza antes de continuar.", 409);
+  progress.stage = "INVENTORY";
   const inventory = await prepareCampaignInventoryStatus(actor, object, status);
-  const { connection, reader: r } = await reader(
+  progress.stage = "READ";
+  const { connection, reader: r, quotaScope } = await reader(
     object.account.connectionId,
     true,
     true,
@@ -60,7 +80,13 @@ export async function setMetaStatus(
     "El estado cambió en Meta. Sincroniza y revisa antes de modificarlo.",
     409,
   );
+  progress.stage = "QUOTA";
+  // Reserve the shared pacing slot without holding the local advertising lock.
+  const writeQuota = status !== expectedStatus
+    ? await reserveMetaStatusWrite(quotaScope!)
+    : null;
   let applied = false;
+  progress.stage = "VALIDATION";
   try {
     return await db.$transaction(
       async (tx) => {
@@ -108,7 +134,12 @@ export async function setMetaStatus(
           409,
         );
         await checkCampaignInventoryStatus(tx, inventory, objectId);
-        if(status !== expectedStatus) { await r.setStatus(objectId, status); applied = true; }
+        if (status !== expectedStatus) {
+          progress.stage = "WRITE";
+          await r.setStatus(objectId, status, writeQuota!.forTransaction(tx));
+          applied = true;
+        }
+        progress.stage = "SAVE";
         const confirmedAt = new Date();
         // Never invent effective status: parents/review can prevent delivery even when configured active.
         await tx.metaAdObject.update({
@@ -161,6 +192,9 @@ export async function setMetaStatus(
       { timeout: 45000, maxWait: 10000 },
     );
   } catch (error) {
+    // The write transaction has rolled back/released its connection. Provider
+    // deadlines must be persisted outside it, rather than undone by that rollback.
+    await writeQuota?.persistLimit();
     if (applied)
       throw new AppError(
         "Meta confirmó el cambio, pero no se pudo actualizar la copia local. Sincroniza para comprobarlo; no repitas la acción.",

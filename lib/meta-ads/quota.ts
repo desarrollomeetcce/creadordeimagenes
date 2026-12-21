@@ -43,11 +43,35 @@ export async function carryMetaQuota(tx:Prisma.TransactionClient,from:string,to:
   await tx.metaApiQuota.upsert({where:{scope:prefix+to},create:{scope:prefix+to,...data},update:data});
  }
 }
-export async function quotaUntil(scope: string) {
-  const row = await db.metaApiQuota.findUnique({ where: { scope } });
+export async function quotaUntil(scope: string, client: Pick<Prisma.TransactionClient, "metaApiQuota"> = db) {
+  const row = await client.metaApiQuota.findUnique({ where: { scope } });
   return row?.blockedUntil && row.blockedUntil.valueOf() > Date.now()
     ? row.blockedUntil
     : null;
+}
+/** Reserve pacing before taking the advertising write lock. Checking the pause
+ * inside that transaction must use its connection, never another pool slot.
+ * Provider limits survive the caller's rollback and are persisted afterwards. */
+export async function reserveMetaStatusWrite(scope: string) {
+  const shared = quotaHooks(scope, true);
+  await shared.beforeRead();
+  let limited: { error: MetaGraphError; retryMs: number } | null = null;
+  return {
+    forTransaction(tx: Prisma.TransactionClient) {
+      return {
+        async beforeRead() {
+          const until = await quotaUntil(scope, tx);
+          if (until) throw new MetaQuotaWait(until);
+        },
+        async limited(error: MetaGraphError, retryMs: number) {
+          limited = { error, retryMs };
+        },
+      };
+    },
+    async persistLimit() {
+      if (limited) await shared.limited(limited.error, limited.retryMs);
+    },
+  };
 }
 /** Explicit, bounded availability check of an app-held pause. Separate quota keys
  * retain provider deadlines and serialize recovery across all shared accounts. */
