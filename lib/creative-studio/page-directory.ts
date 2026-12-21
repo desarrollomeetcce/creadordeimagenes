@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { demand } from "../errors";
+import { requiresMetaReconnect } from "../meta-ads/graph-error";
 import { campaignPageIssue } from "./page-errors";
 export type StudioPageMetadata = {
   id: string;
@@ -152,7 +153,26 @@ async function refreshDirectory(
       pageSavedAt: pages.length ? fetchedAt.toISOString() : null,
     };
   } catch (error) {
-    if ((error as { status?: number })?.status === 409) throw error;
+    if (
+      (error as { status?: number })?.status === 409 &&
+      !requiresMetaReconnect(error)
+    )
+      throw error;
+    // A late rejection from a replaced credential must not diagnose the new connection.
+    const current = await db.metaAdAccount.findUnique({
+      where: { id: a.id },
+      select: {
+        connectionId: true,
+        connection: { select: { revision: true, disconnectedAt: true } },
+      },
+    });
+    demand(
+      current?.connectionId === a.connectionId &&
+        current.connection.revision === a.connection.revision &&
+        !current.connection.disconnectedAt,
+      "La conexión cambió. Actualiza las páginas.",
+      409,
+    );
     const issue = campaignPageIssue(error);
     if (["AUTH", "PERMISSION"].includes(issue.kind))
       await db.creativeMetaPageDirectory.deleteMany({

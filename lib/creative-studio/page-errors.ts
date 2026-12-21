@@ -1,4 +1,8 @@
-import { isGraphQuota, requiresMetaReconnect } from "../meta-ads/graph-error";
+import {
+  MetaGraphError,
+  isGraphQuota,
+  requiresMetaReconnect,
+} from "../meta-ads/graph-error";
 export function campaignPageIssue(error: unknown) {
   const e = error as {
     status?: number;
@@ -19,13 +23,35 @@ export function campaignPageIssue(error: unknown) {
       message:
         "Meta limitó las consultas de esta conexión compartida. Se conserva lo guardado; espera al próximo intento. No necesitas volver a autorizar por este aviso.",
     };
-  if (requiresMetaReconnect(error))
+  if (requiresMetaReconnect(error)) {
+    const diagnostic =
+      error instanceof MetaGraphError
+        ? {
+            httpStatus: error.diagnostic.httpStatus,
+            code: error.diagnostic.code,
+            subcode: error.diagnostic.subcode,
+            version: error.diagnostic.version,
+            endpoint: /^[a-z0-9_/-]{1,160}$/i.test(error.diagnostic.endpoint)
+              ? error.diagnostic.endpoint
+              : "no disponible",
+          }
+        : null;
+    const facebookReview =
+      diagnostic?.code === 190 && diagnostic?.subcode === 452;
     return {
       kind: "AUTH" as const,
       retryAt: null,
-      message:
-        "La credencial de Meta caducó o fue rechazada. Vuelve a autorizar esta conexión.",
+      diagnostic,
+      action: facebookReview
+        ? ("FACEBOOK_CHECK" as const)
+        : ("RECONNECT" as const),
+      message: facebookReview
+        ? "Facebook solicita que el titular de esta conexión revise su acceso (190/452). Entra a Facebook con esa cuenta y completa las indicaciones; después vuelve a consultar las páginas."
+        : diagnostic
+          ? "Meta rechazó la autorización de esta conexión para consultar páginas. Revisa el diagnóstico y vuelve a autorizar la misma conexión."
+          : "La fecha de caducidad guardada para esta conexión ya venció. Renueva su autorización y vuelve a consultar las páginas.",
     };
+  }
   if (e?.status === 403 || [10, 100, 200].includes(e?.diagnostic?.code ?? -1))
     return {
       kind: "PERMISSION" as const,

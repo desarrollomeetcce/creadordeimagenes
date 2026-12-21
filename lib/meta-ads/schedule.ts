@@ -2,6 +2,7 @@ import { automaticSyncAllowed, automaticSyncWhere } from "./automatic-sync";
 import { randomUUID } from "node:crypto";
 import { db } from "../db";
 import { requiresMetaReconnect } from "./graph-error";
+import { syncAuthorizationNeedsReconnect } from "./credential-recovery";
 export async function startMetaSchedule(id: string, manual = false) {
   let current = await db.metaAdAccount.findUnique({
     where: { id },
@@ -13,7 +14,7 @@ export async function startMetaSchedule(id: string, manual = false) {
     !current?.enabled ||
     !current.connection.verifiedAt ||
     current.connection.disconnectedAt ||
-    requiresMetaReconnect(current.syncError)
+    syncAuthorizationNeedsReconnect(current)
   )
     return { scheduled: false };
   if (!manual && !(await automaticSyncAllowed(current)))
@@ -46,7 +47,11 @@ export async function startMetaSchedule(id: string, manual = false) {
   const token = (manual ? "manual:" + Date.now() + ":" : "") + randomUUID();
   const claimed = await db.metaAdAccount.updateMany({
     where: { id, enabled: true, schedulerToken: null },
-    data: { schedulerToken: token },
+    data: {
+      schedulerToken: token,
+      ...(!current.nextSyncAt && requiresMetaReconnect(current.syncError) && !syncAuthorizationNeedsReconnect(current)
+        ? {nextSyncAt:new Date()} : {}),
+    },
   });
   if (!claimed.count) return { scheduled: !!current?.schedulerToken };
   try {
@@ -101,7 +106,7 @@ export async function continueMetaSchedule(
   });
   if (
     !current ||
-    requiresMetaReconnect(current.syncError) ||
+    syncAuthorizationNeedsReconnect(current) ||
     !current.connection.verifiedAt ||
     current.connection.disconnectedAt
   )

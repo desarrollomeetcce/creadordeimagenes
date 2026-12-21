@@ -559,7 +559,7 @@ export function StudioCampaign({
           audiences: current.audiences ?? [],
         }));
         setForm((f) => {
-          if (f.existingAdsetId || f.existingAdsetIds?.length) return f;
+          if (f.existingAdsetId || f.existingAdsetIds?.length || r.pageIssue || r.partial) return f;
           if (r.pages.some((p: any) => p.id === f.pageId)) return f;
           const page = r.pages.length === 1 ? r.pages[0] : undefined;
           return { ...f, pageId: page?.id ?? "", whatsapp: page?.whatsapp ?? "" };
@@ -568,7 +568,10 @@ export function StudioCampaign({
       .catch((e) => {
         if (!controller.signal.aborted) {
           setPageError(e.message);
-          setResources({ accountId: form.accountId, pages: [], audiences: [] });
+          const transient = !(e instanceof StudioRequestError) || !e.status || e.status >= 500 || e.status === 429;
+          setResources((current: any) => transient && current.accountId === form.accountId
+            ? {...current,pageWarning:e.message,pageIssue:{kind:e instanceof StudioRequestError && e.status===429 ? "RATE_LIMIT":"UNAVAILABLE"}}
+            : { accountId: form.accountId, pages: [], audiences: [] });
         }
       })
       .finally(() => {
@@ -616,6 +619,7 @@ export function StudioCampaign({
       clearTimeout(timer);
     };
   }, [draft?.id, draft?.status, halted]);
+  const pageAccessBlocked = resources.accountId === form.accountId && ["AUTH","PERMISSION"].includes(resources.pageIssue?.kind);
   const locked = busy || aiBusy || draft?.status === "PUBLISHING",
     publishing = retrying || (draft?.status === "PUBLISHING" && !halted),
     publishPercent = draft
@@ -1335,6 +1339,7 @@ export function StudioCampaign({
     }
   }, [form, items, fieldProblems]);
   async function prepare(open: boolean) {
+    if (pageAccessBlocked) {setPageError("Revisa el acceso a las páginas y vuelve a consultarlas antes de preparar la campaña. Tu selección se conserva.");return;}
     setValidationAttempted(true);
     if (pending.current) return;
     pending.current = true;
@@ -1685,6 +1690,27 @@ export function StudioCampaign({
                 <p>
                   {pageError || "No hay páginas disponibles en esta conexión."}
                 </p>
+                {resources.pageConnection && (
+                  <small>
+                    Conexión: {resources.pageConnection.name}
+                    {resources.pageConnection.appId ? ` · App ${resources.pageConnection.appId}` : ""}
+                    {resources.pageConnection.authMethod ? ` · ${resources.pageConnection.authMethod}` : ""}
+                  </small>
+                )}
+                {resources.pageIssue?.diagnostic && (
+                  <details>
+                    <summary>Diagnóstico de páginas</summary>
+                    <small>
+                      HTTP {resources.pageIssue.diagnostic.httpStatus}
+                      {resources.pageIssue.diagnostic.code !== null ? ` · Código ${resources.pageIssue.diagnostic.code}` : ""}
+                      {resources.pageIssue.diagnostic.subcode !== null ? ` · Subcódigo ${resources.pageIssue.diagnostic.subcode}` : ""}
+                      {" · "}{resources.pageIssue.diagnostic.version} · {resources.pageIssue.diagnostic.endpoint}
+                    </small>
+                  </details>
+                )}
+                {resources.pageIssue?.action === "FACEBOOK_CHECK" && (
+                  <a href="https://www.facebook.com/" target="_blank" rel="noopener noreferrer">Revisar acceso en Facebook con el titular de la conexión</a>
+                )}
                 {pageRetryAt && (
                   <p>
                     Próximo intento disponible:{" "}
@@ -1753,7 +1779,7 @@ export function StudioCampaign({
                       Meta.
                     </p>
                   )}
-                <a href="?view=metaads">Revisar conexión Meta</a>
+                <a href="?view=metaads" target="_blank" rel="noopener noreferrer">Revisar conexión Meta</a>
               </div>
             )}
           <div className="studio-parent-destinations" data-campaign-field="destination">
@@ -2632,7 +2658,7 @@ export function StudioCampaign({
       <footer className="studio-campaign-footer">
         <button
           type="button"
-          disabled={locked || !items.length || !form.accountId || !country}
+          disabled={locked || pageAccessBlocked || !items.length || !form.accountId || !country}
           onClick={() => void prepare(false)}
         >
           Guardar borrador
@@ -2641,7 +2667,7 @@ export function StudioCampaign({
           type="button"
           className="studio-publish-button"
           aria-busy={publishing}
-          disabled={locked || !items.length || !form.accountId || !country}
+          disabled={locked || pageAccessBlocked || !items.length || !form.accountId || !country}
           onClick={() => void prepare(true)}
         >
           {publishing && (

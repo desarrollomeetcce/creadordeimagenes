@@ -17,9 +17,16 @@ export type CampaignFieldProblem = {
 export class StudioRequestError extends Error {
   readonly fields: CampaignFieldProblem[];
   readonly lookupIssue: AudienceLookupIssue | null;
-  constructor(message: string, fields?: unknown, lookupIssue?: unknown) {
+  readonly status?: number;
+  constructor(
+    message: string,
+    fields?: unknown,
+    lookupIssue?: unknown,
+    status?: number,
+  ) {
     super(message);
     this.name = "StudioRequestError";
+    this.status = status;
     this.lookupIssue = readAudienceLookupIssue(lookupIssue);
     this.fields = Array.isArray(fields)
       ? fields

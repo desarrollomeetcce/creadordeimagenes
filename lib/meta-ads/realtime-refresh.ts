@@ -17,6 +17,7 @@ import { writeSyncPage } from "./bulk-sync";
 import { MetaGraphError, requiresMetaReconnect } from "./graph-error";
 import { MetaQuotaWait, metaQuotaScope, recoverMetaQuota } from "./quota";
 import {
+  authorizationWasRechecked,
   realtimeCoverage,
   mergeRealtimeCoverage,
   realtimeSelectionCheckedAt,
@@ -134,9 +135,10 @@ export async function refreshVisibleMeta(
     if (s.revision === a.connection.revision) {
       // Legacy pending-verification errors were incorrectly labelled as expired.
       // Permit one bounded provider check; a genuine rejection below records its source.
-      if (s.authorizationRequired && s.authorizationSource) return false;
+      const rechecked = authorizationWasRechecked(s, a.connection.verifiedAt);
+      if (s.authorizationRequired && s.authorizationSource && !rechecked) return false;
       if (s.leaseUntil && Date.parse(s.leaseUntil) > Date.now()) return false;
-      if (s.nextAt && Date.parse(s.nextAt) > Date.now()) {
+      if (s.nextAt && Date.parse(s.nextAt) > Date.now() && !rechecked) {
         const heldByQuota =
           !!s.error &&
           /Meta limitó las consultas|código (?:4|17|32|613|80000|80004)\b|HTTP 429/.test(
@@ -198,6 +200,8 @@ export async function refreshVisibleMeta(
       select: { realtimeState: true },
     });
     const s = latest.realtimeState as RealtimeState;
+    const authorizationRequired = !!s.authorizationRequired && !!s.authorizationSource &&
+      !authorizationWasRechecked(s, a.connection.verifiedAt);
     return {
       updated: false,
       catalogue: catalogueReceipt(s.catalogue),
@@ -212,13 +216,14 @@ export async function refreshVisibleMeta(
       covered:
         b.objects.length > 0 &&
         b.objects.every((id) => realtimeCoverage(s, id, since, today)),
-      authorizationRequired:
-        !!s.authorizationRequired && !!s.authorizationSource,
+      authorizationRequired,
       error: recovery.wait
         ? "La comprobación está en espera. Se respeta el plazo de Meta y una comprobación por conexión cada 15 minutos."
-        : s.authorizationRequired && !s.authorizationSource
-          ? "Conexión pendiente de comprobar con el informe de Meta."
-          : (s.error ?? null),
+        : s.authorizationRequired && s.authorizationSource && !authorizationRequired
+          ? "Conexión comprobada; esperando una nueva lectura de Meta."
+          : s.authorizationRequired && !s.authorizationSource
+            ? "Conexión pendiente de comprobar con el informe de Meta."
+            : (s.error ?? null),
     };
   }
   let statusUpdated = false;
@@ -574,6 +579,7 @@ export async function refreshVisibleMeta(
             ...rest,
             error: message,
             authorizationRequired: auth,
+            ...(auth ? {authorizationRejectedAt:new Date().toISOString()} : {}),
             authorizationSource: auth
               ? error instanceof MetaGraphError
                 ? "META"

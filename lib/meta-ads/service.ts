@@ -1,3 +1,4 @@
+import {syncAuthorizationNeedsReconnect} from "./credential-recovery";
 import { creativeThumbnailURL } from "./thumbnail-source";
 import { automaticSyncWhere, automaticSyncAllowed } from "./automatic-sync";
 import {
@@ -683,6 +684,7 @@ type State = {
   };
   started?: string;
   lastAttempt?: { at: string; revision: number };
+  authorizationRejectedAt?: string;
 };
 export async function queueSync(
   actor: Actor,
@@ -896,9 +898,9 @@ export async function syncStep(
   }
   const diagnostic = await db.metaAdAccount.findUnique({
     where: { id },
-    select: { syncError: true, syncState: true, realtimeState: true },
+    select: { syncError: true, syncState: true, realtimeState: true, connection:{select:{verifiedAt:true}} },
   });
-  if (requiresMetaReconnect(diagnostic?.syncError)) return false;
+  if (diagnostic && syncAuthorizationNeedsReconnect(diagnostic)) return false;
   const liveUntil = historicalReadDeferral(
     diagnostic?.syncState,
     diagnostic?.realtimeState,
@@ -1362,6 +1364,7 @@ export async function syncStep(
       e instanceof MetaQuotaWait || e instanceof MetaGraphError
         ? e.retryAt
         : undefined;
+    const rejectedAuthorization = requiresMetaReconnect(e);
     await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(884411)`;
       const where = {
@@ -1383,12 +1386,12 @@ export async function syncStep(
           nextSyncAt: requiresMetaReconnect(e)
             ? null
             : (retryAt ?? new Date(Date.now() + 30 * 60000)),
-          ...(retryAt
+          ...(retryAt || rejectedAuthorization
             ? {
                 syncState: {
                   ...(current.syncState as Prisma.InputJsonObject),
-                  quotaUntil: retryAt.toISOString(),
-                  waitReason: e instanceof MetaQuotaWait ? e.reason : "quota",
+                  ...(rejectedAuthorization ? {authorizationRejectedAt:new Date().toISOString()} : {}),
+                  ...(retryAt ? {quotaUntil:retryAt.toISOString(),waitReason:e instanceof MetaQuotaWait ? e.reason : "quota"} : {}),
                 },
               }
             : {}),

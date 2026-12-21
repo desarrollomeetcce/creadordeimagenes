@@ -2442,6 +2442,7 @@ export async function metaRoutes(
       rows.map((a) => ({
         id: a.id,
         syncedAt: a.syncedAt,
+        connectionVerifiedAt:a.connectionVerifiedAt,
         ...(withData ? {dataUpdatedAt:revisionByAccount.get(a.id)??null}:{}),
         syncError: a.syncError,
         syncState: { phase: (a.syncState as { phase?: number }).phase ?? null },

@@ -1,3 +1,4 @@
+import {syncAuthorizationNeedsReconnect} from "./credential-recovery";
 import { focusedLabels } from "./focused-labels";
 import { requiresMetaReconnect } from "./graph-error";
 const labels = [
@@ -46,6 +47,8 @@ export function syncProgress(
     syncError: string | null;
     syncState: unknown;
     connectionQuotaBlockedUntil?: string | null;
+    connection?:{verifiedAt?:Date|string|null};
+    connectionVerifiedAt?:Date|string|null;
   },
   now = Date.now(),
 ): SyncProgress {
@@ -123,8 +126,10 @@ export function syncProgress(
             : waiting
               ? "queued"
               : "complete";
+  const authorizationRequired = syncAuthorizationNeedsReconnect(a);
+  const awaitingAuthorizationRead = requiresMetaReconnect(a.syncError) && !authorizationRequired;
   return {
-    authorizationRequired: requiresMetaReconnect(a.syncError),
+    authorizationRequired,
     focused,
     inventory:
       (phase === null ? s.lastRun?.inventory : s.inventory) === "all"
@@ -156,8 +161,9 @@ export function syncProgress(
     status,
     phase: status === "complete" ? totalPhases : (phase ?? 0),
     totalPhases,
-    label: requiresMetaReconnect(a.syncError)
+    label: authorizationRequired
       ? "Reconectar Meta para continuar"
+      : awaitingAuthorizationRead ? "Conexión comprobada; pendiente de una nueva lectura"
       : status === "waiting"
         ? !a.connectionQuotaBlockedUntil && s.waitReason === "pacing"
           ? "Esperando el turno de consulta"

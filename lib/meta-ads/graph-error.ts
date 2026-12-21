@@ -52,10 +52,16 @@ export function requiresMetaReconnect(error: unknown): boolean {
       error.diagnostic.httpStatus === 401 ||
       [102, 190].includes(error.diagnostic.code ?? -1)
     );
+  const text =
+    typeof error === "string"
+      ? error
+      : error instanceof AppError && error.status === 409
+        ? error.message
+        : null;
   return (
-    typeof error === "string" &&
-    /(?:c[oó]digo|code)\s*(?:190|102)\b|HTTP\s*401\b|(?:access token|token de acceso).*(?:expired|caduc|expir)/i.test(
-      error,
+    !!text &&
+    /(?:c[oó]digo|code)\s*(?:190|102)\b|HTTP\s*401\b|(?:access token|token de acceso|token de Facebook).*(?:expired|caduc|expir)/i.test(
+      text,
     )
   );
 }

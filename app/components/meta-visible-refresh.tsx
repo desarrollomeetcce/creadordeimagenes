@@ -58,7 +58,8 @@ export function MetaVisibleRefresh({
     canSync: boolean;
     autoSync?: boolean;
     connectionId?: string;
-    connection?: { revision?: number };
+    connectionVerifiedAt?: string | null;
+    connection?: { revision?: number; verifiedAt?: string | null };
   }[];
   onUpdated: () => void;
   onReconnect: () => void;
@@ -98,6 +99,9 @@ export function MetaVisibleRefresh({
         a.id,
         a.connectionId ?? a.id,
         a.connection?.revision ?? 0,
+        (a.connectionVerifiedAt !== undefined
+          ? a.connectionVerifiedAt
+          : a.connection?.verifiedAt) ?? null,
         a.autoSync !== false,
       ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
@@ -167,7 +171,13 @@ export function MetaVisibleRefresh({
               account?.connectionId ?? accountId,
               account?.connection?.revision ?? 0,
             ]);
-          const authError = authHolds.current.get(scope);
+          const authScope = JSON.stringify([
+            scope,
+            (account?.connectionVerifiedAt !== undefined
+              ? account.connectionVerifiedAt
+              : account?.connection?.verifiedAt) ?? null,
+          ]);
+          const authError = authHolds.current.get(authScope);
           if (authError) {
             needsAuth = true;
             errors.push(authError);
@@ -255,11 +265,11 @@ export function MetaVisibleRefresh({
             if (r.authorizationRequired) {
               if (
                 authHolds.current.size >= 1000 &&
-                !authHolds.current.has(scope)
+                !authHolds.current.has(authScope)
               )
                 authHolds.current.clear();
               authHolds.current.set(
-                scope,
+                authScope,
                 r.error ?? "Reconecta Meta para renovar la autorización.",
               );
             } else retryable ||= !r.automaticDisabled;
