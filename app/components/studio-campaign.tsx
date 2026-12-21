@@ -1576,6 +1576,27 @@ export function StudioCampaign({
         <StudioCampaignHistory
           categoryId={categoryId}
           onUse={(c) => newCampaign(c)}
+          onReview={async (id) => {
+            if (pending.current || locked) return;
+            pending.current = true;
+            setBusy(true); setError("");
+            const context = aiContext.current;
+            try {
+              const attempt = await studioRequest("/launches/" + id);
+              if (aiContext.current !== context) return;
+              if (attempt.config.country !== country || (scopeIds.length && (!attempt.items?.length || !attempt.items.every((item: CampaignItem) => scopeIds.includes(item.subproductId)))))
+                throw new Error("Abre el país y los diplomados originales para revisar este intento.");
+              // Opening history is read-only. An existing in-flight plan must not
+              // restart its poller merely because the user inspected its receipts.
+              setHalted(attempt.status === "PUBLISHING");
+              setDraft(attempt);
+              setForm(onlyConfig(attempt.config));
+              setSpend(false);
+              setHistoryOpen(false);
+            } catch (error) {
+              if (aiContext.current === context) setError(error instanceof Error ? error.message : "No se pudo consultar el intento.");
+            } finally { pending.current = false; setBusy(false); }
+          }}
           onClose={() => setHistoryOpen(false)}
         />
       )}
