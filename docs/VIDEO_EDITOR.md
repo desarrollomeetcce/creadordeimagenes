@@ -59,7 +59,30 @@ Documentación oficial consultada el28/11/2026:
 
 ## Grabador compacto y revisión de grabaciones · 28/11/2026
 
-Al comenzar, se cierra el cuadro grande de selección y aparecen controles compactos con indicador rojo, tiempo, Pausar/Reanudar y Detener y guardar. En Chrome/Edge de escritorio con Document Picture-in-Picture se solicita, desde ese clic explícito, una ventana siempre visible sobre otras aplicaciones. Se mueve por la barra del sistema. Si no existe o es rechazada, la barra queda dentro de Pulpo Studio y se mueve por el tirador con ratón/tacto o Alt+flechas, limitada al viewport. Esa alternativa no puede mantenerse sobre otras aplicaciones. No es un overlay nativo universal de Windows/Mac.
+Actualización de preparación: se puede elegir **Seleccionar un área** antes del
+selector de pantalla. Después de compartir y marcar el recuadro, **Preparar
+grabación** abre los controles flotantes en navegadores compatibles sin crear
+MediaRecorder ni guardar fotogramas/audio. El estado es **Listo para grabar** y
+el reloj permanece en cero. Se puede ir a otra página o aplicación y pulsar
+**Grabar** desde esa ventana; solo entonces empieza el archivo. Pausar/Reanudar
+y Detener y guardar permanecen en los mismos controles. Cambiar área vuelve a
+la selección; Cancelar captura libera la fuente sin generar un archivo.
+
+Si la ventana flotante no está disponible o es rechazada, los controles preparados
+quedan dentro de Pulpo con una explicación visible; esa barra no es un overlay
+del sistema. Cerrar PiP antes de grabar conserva el estado listo y permite abrir
+otra vez la ventana sin empezar una grabación. Cerrar PiP durante la grabación
+mantiene la pausa y retorno de controles existentes. El permiso de pantalla y la
+selección de área no inician una grabación por sí mismos.
+
+QA: `tests/browser/studio-capture-ready.mjs` usa captura de canvas sintética,
+MediaRecorder y Document PiP reales en Chromium. Comprueba cero inicios durante
+la preparación, inicio con otra pestaña al frente, recorte320×360 y primeros/
+últimos fotogramas correctos con FFmpeg/FFprobe, exclusión del tiempo pausado,
+cierre PiP antes del inicio, retorno a selección, cancelación y fin de la fuente.
+No acredita compatibilidad universal de ventanas flotantes con todos los SO.
+
+Al preparar, se cierra el cuadro grande de selección y aparecen controles compactos listos para iniciar. Al pulsar Grabar muestran indicador rojo, tiempo, Pausar/Reanudar y Detener y guardar. En Chrome/Edge de escritorio con Document Picture-in-Picture se solicita, desde el clic explícito de preparación, una ventana siempre visible sobre otras aplicaciones. Se mueve por la barra del sistema. Si no existe o es rechazada, la barra queda dentro de Pulpo Studio y se mueve por el tirador con ratón/tacto o Alt+flechas, limitada al viewport. Esa alternativa no puede mantenerse sobre otras aplicaciones. No es un overlay nativo universal de Windows/Mac.
 
 Cerrar la ventana PiP pausa una grabación activa y devuelve la barra al editor; no descarta el video. La pausa excluye tiempo del archivo y permite detener estando pausado. La finalización normal guarda, detiene fuente/audio/clones/timers/dibujo y cierra PiP; abandonar el editor cancela y libera todo. Hay aviso de salida mientras la captura está abierta y el editor queda inerte durante ella para evitar operaciones concurrentes. El límite de cinco minutos es tiempo grabado, sin pausas, con el límite de100MB existente. No se conserva el permiso de captura ni se inicia al cargar la página. Las restricciones de captura/background de cada SO/navegador siguen vigentes. Si se comparte toda la pantalla los controles visibles pueden quedar incluidos: moverlos fuera del área o compartir una ventana distinta.
 

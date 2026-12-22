@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { StudioIcon } from "./icons";
 
 export function RecordingControls({
+  started = true,
   paused,
   finishing,
   elapsed,
@@ -12,7 +13,10 @@ export function RecordingControls({
   onPause,
   onStop,
   onFloat,
+  onStart,
+  onSelect,
 }: {
+  started?: boolean;
   paused: boolean;
   finishing: boolean;
   elapsed: number;
@@ -22,6 +26,8 @@ export function RecordingControls({
   onPause: () => void;
   onStop: () => void;
   onFloat: () => void;
+  onStart: () => void;
+  onSelect: () => void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const pauseButton = useRef<HTMLButtonElement>(null);
@@ -64,6 +70,7 @@ export function RecordingControls({
       className="ve-recorder-bar"
       data-floating={floating}
       data-paused={paused}
+      data-started={started}
       style={
         position && !floating
           ? { left: position.x, top: position.y, right: "auto", bottom: "auto" }
@@ -139,7 +146,7 @@ export function RecordingControls({
         )}
         <span className="ve-record-dot" aria-hidden="true" />
         <strong role="status">
-          {finishing ? "Guardando…" : paused ? "En pausa" : "Grabando"}
+          {finishing ? "Guardando…" : !started ? "Listo para grabar" : paused ? "En pausa" : "Grabando"}
         </strong>
         <span className="ve-recorder-clock" aria-label="Tiempo grabado">
           {Math.floor(seconds / 60)
@@ -154,10 +161,10 @@ export function RecordingControls({
           ref={pauseButton}
           type="button"
           disabled={finishing}
-          onClick={onPause}
+          onClick={started ? onPause : onStart}
         >
-          <StudioIcon name={paused ? "play" : "pause"} size={16} />
-          {paused ? "Reanudar" : "Pausar"}
+          <StudioIcon name={!started || paused ? "play" : "pause"} size={16} />
+          {!started ? "Grabar" : paused ? "Reanudar" : "Pausar"}
         </button>
         <button
           type="button"
@@ -165,8 +172,9 @@ export function RecordingControls({
           disabled={finishing}
           onClick={onStop}
         >
-          <span aria-hidden="true">■</span> Detener y guardar
+          <span aria-hidden="true">■</span> {started ? "Detener y guardar" : "Cancelar captura"}
         </button>
+        {!started && <button type="button" onClick={onSelect}>Cambiar área</button>}
         {!floating && canFloat && (
           <button
             type="button"
@@ -188,7 +196,7 @@ export function RecordingControls({
       )}
       {floating && (
         <p className="ve-recorder-note">
-          Mueve esta ventana desde su barra superior. Cerrar la pausa.
+          {started ? "Mueve esta ventana desde su barra superior. Cerrar la pausa." : "Ve a la página que quieres y pulsa Grabar. Aún no se está grabando."}
         </p>
       )}
     </div>

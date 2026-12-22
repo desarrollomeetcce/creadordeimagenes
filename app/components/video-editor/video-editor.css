@@ -2245,6 +2245,7 @@ body:has(.ve-editor) > .theme-toggle {
 /* Capture selection is explicit: no recording of the full source while an area is still unmarked. */
 .ve-capture-steps {
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   padding: 10px 0 18px;
   color: #9985ad;
@@ -2585,6 +2586,10 @@ body:has(.ve-editor) > .theme-toggle {
 .ve-recorder-bar[data-paused="true"] .ve-record-dot {
   background: #ffcc75;
   box-shadow: 0 0 0 4px #ffcc7522;
+}
+.ve-recorder-bar[data-started="false"] .ve-record-dot {
+  background: #e5c779;
+  animation: none;
 }
 .ve-recorder-clock {
   font-variant-numeric: tabular-nums;

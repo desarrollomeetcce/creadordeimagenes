@@ -358,11 +358,11 @@ try {
     .getByRole("button", { name: "Tomar captura", exact: true })
     .waitFor();
   await page
-    .getByRole("button", { name: "Seleccionar una sección", exact: false })
+    .getByRole("button", { name: "Seleccionar un área", exact: false })
     .click();
   assert.equal(
     await page
-      .getByRole("button", { name: "Comenzar a grabar", exact: false })
+      .getByRole("button", { name: "Preparar grabación", exact: true })
       .isDisabled(),
     true,
   );
@@ -380,7 +380,7 @@ try {
   await page.mouse.up();
   assert.equal(
     await page
-      .getByRole("button", { name: "Comenzar a grabar", exact: false })
+      .getByRole("button", { name: "Preparar grabación", exact: true })
       .isEnabled(),
     true,
   );
@@ -420,8 +420,9 @@ try {
     })
     .click();
   await page
-    .getByRole("button", { name: "Comenzar a grabar", exact: false })
+    .getByRole("button", { name: "Preparar grabación", exact: true })
     .click();
+  await page.getByRole("button", { name: "Grabar", exact: true }).click();
   const recordingStartedAt = Date.now();
   await page.getByRole("region", { name: "Controles de grabación" }).waitFor();
   assert.equal(
@@ -726,7 +727,7 @@ try {
     })
     .click();
   await page
-    .getByRole("button", { name: "Comenzar a grabar", exact: false })
+    .getByRole("button", { name: "Preparar grabación", exact: true })
     .click();
   await page.waitForFunction(
     () =>
@@ -734,6 +735,9 @@ try {
         ".ve-recorder-bar",
       ),
   );
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.documentPictureInPicture.window.document
+    .querySelector(".ve-recorder-actions button").click());
   await page.waitForTimeout(800);
   await page.evaluate(() =>
     window.documentPictureInPicture.window.document

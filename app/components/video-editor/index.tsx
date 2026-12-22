@@ -908,7 +908,7 @@ export function VideoEditor({
                     onClick={() => setCapture(true)}
                   >
                     <StudioIcon name="screen" size={17} />
-                    Capturar pantalla, ventana o pestaña
+                    Capturar pantalla, ventana o pestaña · elegir área
                   </button>
                   {!canCapture && (
                     <p className="ve-hint ve-mobile-capture-note">
