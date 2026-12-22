@@ -50,6 +50,9 @@ on:
       - "prisma/schema.prisma"
       - "prisma/migrations/**social_page_folders/**"
       - "app/components/studio-campaign.tsx"
+      - "app/components/video-editor/**"
+      - "tests/browser/studio-capture-ready.mjs"
+      - "tests/browser/video-editor.mjs"
       - "tests/publication-page-*.test.ts"
       - "tests/publication-graph-response.test.ts"
       - "package.json"
@@ -78,6 +81,7 @@ jobs:
         run: |
           npm test
           npm run test:social-publishing
+          npm run test:editor
       - name: TypeScript
         run: npm run typecheck
       - name: Production build

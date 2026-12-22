@@ -1,0 +1,93 @@
+// Actual capture, MediaRecorder and Document PiP; only the shared display is synthetic.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+const {build}=await import("esbuild");
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE_PATH ?? "playwright");
+const dir=await mkdtemp(join(tmpdir(),"studio-capture-ready-"));
+await build({stdin:{contents:`import React,{useState}from'react';import{createRoot}from'react-dom/client';import{ScreenCapture}from'./app/components/video-editor/capture';import'./app/components/video-editor/video-editor.css';function App(){const[show,setShow]=useState(true);return <>{show?<ScreenCapture onCapture={(file,duration)=>{window.result={file,duration};}} onClose={()=>setShow(false)}/>:<p>Captura cerrada</p>}</>};createRoot(document.getElementById('root')).render(<App/>);`,loader:"tsx",resolveDir:resolve(".")},bundle:true,jsx:"automatic",platform:"browser",outfile:join(dir,"app.js"),define:{"process.env.NODE_ENV":'"production"'}});
+const server=createServer(async(req,res)=>{
+  if(req.url==="/app.js"||req.url==="/app.css"){res.setHeader("Content-Type",req.url.endsWith("js")?"text/javascript":"text/css");res.end(await readFile(join(dir,req.url.slice(1))));}
+  else res.end('<html><head><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH??"/usr/bin/chromium",headless:true,args:["--no-sandbox","--autoplay-policy=no-user-gesture-required"]});
+try {
+  const context=await browser.newContext({viewport:{width:1250,height:950}});
+  await context.addInitScript(()=>{
+    const original=MediaRecorder.prototype.start;
+    window.starts=0;
+    MediaRecorder.prototype.start=function(...args){window.starts++;return original.apply(this,args);};
+    const canvas=document.createElement("canvas");canvas.width=640;canvas.height=360;
+    const draw=()=>{const ctx=canvas.getContext("2d");ctx.fillStyle=window.contentReady?"#0000ff":"#ff0000";ctx.fillRect(0,0,640,360);if(window.contentReady){ctx.fillStyle="#00ff00";ctx.fillRect(320,0,320,360);}};
+    draw();setInterval(draw,30);
+    Object.defineProperty(navigator.mediaDevices,"getDisplayMedia",{configurable:true,value:async()=>{const stream=canvas.captureStream(30);window.source=stream;return stream;}});
+  });
+  const page=await context.newPage();
+  const url=`http://127.0.0.1:${server.address().port}`;
+  await page.goto(url);
+  assert(await page.evaluate(()=>!!window.documentPictureInPicture),"Chromium must expose native Document PiP for this test");
+  await page.getByRole("button",{name:"Seleccionar un área",exact:false}).click();
+  await page.getByRole("button",{name:"Elegir pantalla, ventana o pestaña",exact:true}).click();
+  const prepare=page.getByRole("button",{name:"Preparar grabación",exact:true});
+  assert(await prepare.isDisabled(),"An unmarked crop must never enable recording");
+  await page.waitForFunction(()=>document.querySelector('video').videoWidth===640);
+  const box=await page.locator(".ve-capture-preview").boundingBox();
+  await page.mouse.move(box.x+box.width*.5,box.y+box.height*.1);await page.mouse.down();
+  await page.mouse.move(box.x+box.width*.95,box.y+box.height*.9,{steps:5});await page.mouse.up();
+  for(const [label,value]of [["Izquierda %","50"],["Arriba %","0"],["Ancho %","50"],["Alto %","100"]])await page.getByLabel(label,{exact:true}).fill(value);
+  await prepare.click();
+  await page.waitForFunction(()=>!!window.documentPictureInPicture.window?.document.querySelector('.ve-recorder-bar'));
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(()=>window.starts),0,"Preparing and opening floating controls cannot record setup footage");
+  assert.equal(await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('[role=status]').textContent),"Listo para grabar");
+  assert.equal(await page.locator("dialog").evaluate(d=>d.open),false);
+  await page.evaluate(()=>window.documentPictureInPicture.window.close());
+  await page.getByText("Listo para grabar",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.starts),0,"Closing the prepared window must not start recording");
+  await page.getByRole("button",{name:"Ventana flotante",exact:false}).click();
+  await page.waitForFunction(()=>!!window.documentPictureInPicture.window?.document.querySelector('.ve-recorder-bar'));
+  const other=await context.newPage();await other.goto("about:blank");await other.bringToFront();
+  await page.evaluate(()=>{window.contentReady=true;});
+  await page.waitForTimeout(150);
+  await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('.ve-recorder-actions button').click());
+  await page.waitForTimeout(1200);
+  assert.equal(await page.evaluate(()=>window.starts),1);
+  await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('.ve-recorder-actions button').click());
+  const paused=await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('[aria-label="Tiempo grabado"]').textContent);
+  await page.waitForTimeout(1100);
+  assert.equal(await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('[aria-label="Tiempo grabado"]').textContent),paused);
+  await page.evaluate(()=>window.documentPictureInPicture.window.document.querySelector('.ve-recorder-stop').click());
+  await page.waitForFunction(()=>!!window.result);
+  const output=await page.evaluate(async()=>({bytes:Array.from(new Uint8Array(await window.result.file.arrayBuffer())),duration:window.result.duration,stopped:window.source.getTracks().every(t=>t.readyState==='ended')}));
+  assert(output.stopped);assert(output.duration>=.8&&output.duration<2,"Preparation and pause must not count toward recorded duration");
+  const file=join(dir,"crop.webm");await writeFile(file,Buffer.from(output.bytes));
+  const info=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-show_format","-of","json",file],{encoding:"utf8"}));
+  const video=info.streams.find(s=>s.codec_type==="video");assert.equal(video.width,320);assert.equal(video.height,360);
+  for(const seek of [0,Math.max(0,output.duration-.2)]){
+    const pixel=execFileSync("ffmpeg",["-v","error","-ss",String(seek),"-i",file,"-frames:v","1","-vf","scale=1:1","-f","rawvideo","-pix_fmt","rgb24","pipe:1"]);
+    assert(pixel.length>=3&&pixel[1]>180&&pixel[0]<70&&pixel[2]<70,"Only the selected green area after Grabar may appear, including the first frame");
+  }
+  await page.bringToFront();await page.reload();
+  await page.evaluate(()=>Object.defineProperty(window,"documentPictureInPicture",{value:undefined,configurable:true}));
+  await page.getByRole("button",{name:"Elegir pantalla, ventana o pestaña",exact:true}).click();
+  await page.getByRole("button",{name:"Preparar grabación",exact:true}).click();
+  await page.getByText("Listo para grabar",{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.starts),0);
+  await page.getByRole("button",{name:"Cambiar área",exact:true}).click();
+  await page.getByRole("button",{name:"Preparar grabación",exact:true}).waitFor();
+  await page.getByRole("button",{name:"Preparar grabación",exact:true}).click();
+  await page.getByRole("button",{name:"Cancelar captura",exact:false}).click();
+  assert(await page.evaluate(()=>window.source.getTracks().every(t=>t.readyState==='ended')));
+  assert.equal(await page.evaluate(()=>window.starts),0);
+  await page.reload();
+  await page.evaluate(()=>Object.defineProperty(window,"documentPictureInPicture",{value:undefined,configurable:true}));
+  await page.getByRole("button",{name:"Elegir pantalla, ventana o pestaña",exact:true}).click();
+  await page.getByRole("button",{name:"Preparar grabación",exact:true}).click();
+  await page.evaluate(()=>{const track=window.source.getVideoTracks()[0];track.stop();track.dispatchEvent(new Event("ended"));});
+  await page.getByRole("button",{name:"Elegir pantalla, ventana o pestaña",exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.starts),0);
+  console.log("PASS native floating controls before recording; start from another tab; selected area first/last frames; paused duration; cleanup; fallback preparation/change/cancel without recording");
+} finally {await browser.close();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}

@@ -32,6 +32,7 @@ export function ScreenCapture({
     operation = useRef(false),
     cancelRecording = useRef(false);
   const [ready, setReady] = useState(false),
+    [armed, setArmed] = useState(false),
     [recording, setRecording] = useState(false),
     [finishing, setFinishing] = useState(false),
     [region, setRegion] = useState<Region>(full),
@@ -52,6 +53,7 @@ export function ScreenCapture({
       frame.current = frameHost.current.requestAnimationFrame(drawLoop.current);
   }
   const pipRef = useRef<Window | null>(null),
+    pipSession = useRef(0),
     pipPending = useRef(false),
     clock = useRef({ elapsed: 0, since: 0 }),
     ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -92,12 +94,13 @@ export function ScreenCapture({
     const api = pipAPI();
     if (!api || pipPending.current || pipRef.current) return;
     pipPending.current = true;
+    const session = pipSession.current;
     try {
       const win = await api.requestWindow({ width: 390, height: 155 });
       if (
         !alive.current ||
-        !recorder.current ||
-        recorder.current.state === "inactive"
+        session !== pipSession.current ||
+        !stream.current?.getVideoTracks().some(t => t.readyState === "live")
       ) {
         win.close();
         return;
@@ -126,14 +129,15 @@ export function ScreenCapture({
             setControlNote(
               "Ventana flotante cerrada. Grabación en pausa; puedes reanudar aquí.",
             );
-          }
+          } else if (!recorder.current || recorder.current.state === "inactive")
+            setControlNote("Ventana flotante cerrada. Todavía no has empezado a grabar.");
         },
         { once: true },
       );
     } catch {
       if (alive.current)
         setControlNote(
-          "No se pudo abrir la ventana flotante. Puedes pausar o detener desde esta barra.",
+          "No se pudo abrir la ventana flotante. Los controles quedan dentro de Pulpo y no se mantienen sobre otras páginas o aplicaciones.",
         );
     } finally {
       pipPending.current = false;
@@ -141,7 +145,7 @@ export function ScreenCapture({
   }
   useEffect(() => {
     const modal = dialog.current;
-    if (recording) {
+    if (recording || armed) {
       modal?.close();
     } else {
       if (modal && !modal.open) modal.showModal();
@@ -149,7 +153,7 @@ export function ScreenCapture({
       pipRef.current = null;
       setPip(null);
     }
-  }, [recording]);
+  }, [recording, armed]);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const drawnRegion = useRef<Region | null>(null);
   function selectMode(next: boolean) {
@@ -209,6 +213,7 @@ export function ScreenCapture({
           else {
             cleanup();
             setReady(false);
+            setArmed(false);
           }
         },
         { once: true },
@@ -337,6 +342,7 @@ export function ScreenCapture({
         if (rec.state !== "inactive") stopRecording();
       };
       rec.onstop = async () => {
+        setArmed(false);
         operation.current = true;
         const duration = Math.min(MAX_SECONDS, clock.current.elapsed);
         output.getTracks().forEach((t) => t.stop());
@@ -409,16 +415,33 @@ export function ScreenCapture({
         if (duration >= MAX_SECONDS && rec.state !== "inactive")
           stopRecording();
       }, 250);
-      void floatControls();
+      if (!pipRef.current) void floatControls();
     } catch (e) {
+      setArmed(false);
       setError((e as Error).message);
     }
   }
+  function prepareRecording() {
+    if (operation.current || pipPending.current) return;
+    try {
+      // Validate the crop now, but create no recorder or output stream until
+      // Grabar is pressed from the controls (possibly on another page).
+      canvasSource();
+      setError("");
+      setArmed(true);
+      setElapsed(0);
+      setControlNote(pipAPI()
+        ? "Todavía no se está grabando. Pulsa Grabar cuando estés en la página que quieres."
+        : "Todavía no se está grabando. Esta barra solo está disponible dentro de Pulpo; los controles sobre otras ventanas requieren Chrome o Edge de escritorio compatible.");
+      void floatControls();
+    } catch (e) { setError((e as Error).message); }
+  }
   return (
     <>
-      {recording &&
+      {(recording || armed) &&
         createPortal(
           <RecordingControls
+            started={recording}
             paused={paused}
             finishing={finishing}
             elapsed={elapsed}
@@ -426,7 +449,9 @@ export function ScreenCapture({
             canFloat={!!pipAPI()}
             note={controlNote}
             onPause={togglePause}
-            onStop={stopRecording}
+            onStart={record}
+            onSelect={() => { pipSession.current++; setArmed(false); }}
+            onStop={recording ? stopRecording : onClose}
             onFloat={() => void floatControls()}
           />,
           pip?.document.body ?? document.body,
@@ -452,7 +477,8 @@ export function ScreenCapture({
         <p>
           Primero elige una pantalla, ventana o pestaña en el selector del
           navegador. Después decide si quieres guardar todo o dibujar una
-          sección. El audio depende de la fuente que compartas.
+          área. Después abre los controles y pulsa Grabar solo cuando estés listo.
+          El audio depende de la fuente que compartas.
         </p>
         <div className="ve-capture-steps">
           <span data-active={!ready}>
@@ -461,8 +487,9 @@ export function ScreenCapture({
           <span data-active={ready}>
             <b>2</b>Completo o una sección
           </span>
+          <span><b>3</b>Prepara los controles y graba cuando quieras</span>
         </div>
-        {ready && !recording && (
+        {!recording && (
           <div className="ve-capture-modes" aria-label="Zona que se guardará">
             <button
               type="button"
@@ -482,7 +509,7 @@ export function ScreenCapture({
             >
               <StudioIcon name="sliders" />
               <span>
-                <strong>Seleccionar una sección</strong>
+                <strong>Seleccionar un área</strong>
                 <small>Arrastra un recuadro sobre la vista previa.</small>
               </span>
             </button>
@@ -620,10 +647,11 @@ export function ScreenCapture({
                 type="button"
                 className="ve-primary"
                 disabled={area && !areaSelected}
-                onClick={record}
+                onClick={prepareRecording}
               >
-                ● Comenzar a grabar
+                Preparar grabación
               </button>
+              <small>No empieza a grabar: primero abre los controles y cambia a la página que quieres.</small>
             </>
           )}
         </footer>
