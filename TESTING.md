@@ -1,3 +1,9 @@
+## Totales · subtotal del período
+
+- tests/totals-period-subtotals.test.ts:4 casos aprobados. Ejemplo Argentina22/11–01/12=7ventas,1243base,837.38gasto; B/G Meta independientes del manual, monedas/tasas diarias, bloques filtrados, cero/N.A./sin datos/parciales/Sin tasa, modo manual y fuente inmutable.
+- tests/browser/totals-period-subtotals.mjs: componente EffectivenessTotals real, API de loopback sintética. Comprueba42fechas con páginas31, subtotal completo, alineación diaria, cabecera fija, manual/automático, filtro de país y cambio de período. Cero escrituras y sin lecturas adicionales al paginar/alternar modo/filtrar país. No se tocaron registros financieros ni se consultó Meta.
+- Suite general506/506 y TypeScript aprobados localmente; comprobaciones y compilación de producción también exigidas en CI antes de integrar. No se afirma validación de datos del servidor del usuario.
+
 ## Publicaciones · solicitud500 y tamaño de respuesta
 
 - npm run test:social-publishing:37/37; npm test:431/431. Nuevos casos: petición efectiva500 con continuación a501 sin next, tanda500 sin cursor incompleta, catálogo de más5000 rechazado por fuente y por unión, respuesta real sintética de500 filas de más500KB decodificada completa, límite2MB mantenido y500KB para lecturas/escrituras ajenas a directorios. Scope de negocio opcional y mínimo básico3 preservado, sin permisos de mensajería/marca innecesarios.
