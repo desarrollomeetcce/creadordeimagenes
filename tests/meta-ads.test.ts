@@ -3111,7 +3111,7 @@ test("Totales: bloques horizontales conservan fuente/país/moneda separados y pl
     totalSourceBlocks([{ tableId: "empty", groups: [] }])[0].country,
     "",
   );
-  assert.equal(totalSourceBlocks(sources, "PE", "PEN").length, 2);
+  assert.equal(totalSourceBlocks(sources, "PE", "PEN").length, 1);
   assert.equal(sources[0].groups.length, 3);
 });
 

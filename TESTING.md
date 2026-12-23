@@ -1,3 +1,9 @@
+## Totales · duplicados de países
+
+- tests/total-country-sources.test.ts:6casos aprobados; filtros BO/PEN, selección/snapshot repetidos, plantillas vacías, separación de fuentes reales, bindings explícitos con nombres iguales, cero/N.A./datos desconocidos/FX pendiente y entradas inmutables.
+- tests/browser/totals-duplicate-countries.mjs: componente real con preferencias/API sintéticas. BO/PEN aparece una vez y Vsubtotal7, una sola lectura por fuente seleccionada repetida, dos fuentes reales mantienen Vsubtotal9 y muestran sus nombres/IDs, un binding explícito muestra la fuente elegida; cero escrituras financieras/erroresJS.
+- Regresión de tests/browser/totals-period-subtotals.mjs comprueba subtotales, filtros, paginación y alineación. Pruebas sin acceso a registros productivos o credenciales de Meta; no acreditan corrección de datos reales del usuario.
+
 ## Totales · subtotal del período
 
 - tests/totals-period-subtotals.test.ts:4 casos aprobados. Ejemplo Argentina22/11–01/12=7ventas,1243base,837.38gasto; B/G Meta independientes del manual, monedas/tasas diarias, bloques filtrados, cero/N.A./sin datos/parciales/Sin tasa, modo manual y fuente inmutable.

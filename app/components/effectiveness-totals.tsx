@@ -169,11 +169,11 @@ export function EffectivenessTotals({
   const seq = useRef(0),
     queues = useRef(new Map<string, Promise<void>>()),
     versions = useRef(new Map<string, number>());
-  const ids = (
+  const ids = [...new Set(
     selected === null
       ? tables.map((t) => t.id)
       : selected.filter((id) => tables.some((t) => t.id === id))
-  ).join(",");
+  )].join(",");
   const bindingsRef = useRef(countryBindings);
   bindingsRef.current = countryBindings;
   const sourceCountries = (tableId: string, bindings = bindingsRef.current) => [...totalCountrySources(bindings)].filter(([,id]) => id === tableId).map(([code]) => code || "__none").join(",");
@@ -269,6 +269,15 @@ export function EffectivenessTotals({
       ),
     [blocks],
   );
+  const repeatedSources = useMemo(() => {
+    const groups = new Map<string, { country: string; currency: string; sources: Map<string, string> }>();
+    for (const block of blocks) {
+      const key = JSON.stringify([block.country,block.currency]);
+      if (!groups.has(key)) groups.set(key,{ country:block.country,currency:block.currency,sources:new Map() });
+      groups.get(key)!.sources.set(block.table.tableId, block.table.name);
+    }
+    return [...groups.values()].filter(group => group.sources.size > 1);
+  }, [blocks]);
   const effectiveMode = mode;
   const showDailyTotals = mode === "automatic" && blocks.length > 0;
   const totalCurrency = currency || "PEN";
@@ -739,6 +748,13 @@ export function EffectivenessTotals({
         </p>
       )}
       {sheetTabs}
+      {!!repeatedSources.length && <details className="sheet-help totals-source-review">
+        <summary>Revisar países en varias hojas ({repeatedSources.length})</summary>
+        {repeatedSources.map(group => <p key={JSON.stringify([group.country,group.currency])}>
+          {countryName(group.country)} · {group.currency || "Sin moneda"}: hojas de origen {Array.from(group.sources.entries()).map(([id,name]) => <span key={id} title={`Hoja de origen: ${id}`}>{name} ({id}){" "}</span>)}.
+        </p>)}
+        <p>Estos bloques pertenecen a hojas distintas. La hoja de origen también aparece bajo el nombre de cada país.</p>
+      </details>}
       {!!data.length && (
         <FinancialTableWindow
           title="Por totales de día"
