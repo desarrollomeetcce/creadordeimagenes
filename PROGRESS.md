@@ -1,3 +1,9 @@
+## Totales · subtotal superior del período filtrado
+
+- Franja Subtotal bajo los encabezados y antes de la primera fecha, fijada con la cabecera y alineada con las columnas ajustables de todos los bloques visibles y Totales V/B/G.
+- Calcula todo el período, no solo la página de fechas. Reutiliza los datos cargados; filtros de país/moneda/fuente, ocultación y modos manual/automático se conservan. B/G automáticos toman metaSums; manual usa sus importes propios. G global convierte por tasa de cada día; cero, falta de dato, N.A., parcial y Sin tasa permanecen distintos.
+- Cambio solo de presentación/derivación local, sin nuevas API, escrituras o migraciones. Pruebas unitarias y Chromium con el componente real y datos sintéticos; detalle en TESTING.md. No acredita revisión de importes productivos.
+
 ## Publicaciones · tandas500 y permiso opcional de negocio
 
 El usuario confirmó que Graph Explorer devuelve la página buscada con CREATE_CONTENT/MANAGE al pedir500 y cambiar permisos simultáneamente; no se atribuye causa única. El lector solicita500, conserva paginación/cursos y compatibilidad100, mantiene50 lecturas y máximo5000 páginas únicas explícito por fuente/unión. Solo lecturas de los dos directorios admiten JSON hasta2MB para500 credenciales; otras operaciones siguen500KB.

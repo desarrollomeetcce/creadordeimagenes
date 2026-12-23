@@ -1,5 +1,6 @@
 "use client";
 import { totalDailyStatistics } from "../../lib/meta-ads/total-daily-statistics";
+import { totalsPeriodSubtotals } from "../../lib/meta-ads/totals-period-subtotals";
 import { CacStateBadge } from "./cac-state-badge";
 import { useSheetTextFit } from "./use-sheet-text-fit";
 import { subscribeAdvisorSalesChanged } from "./advisor-sales-events";
@@ -307,6 +308,10 @@ export function EffectivenessTotals({
     totalViewColumns(effectiveMode, parameters.enabled[mode]),
   );
   const columns = columnTools.columns;
+  const periodSubtotals = useMemo(
+    () => totalsPeriodSubtotals(blocks, days, columns, mode, totalCurrency),
+    [blocks, days, columns, mode, totalCurrency],
+  );
   const statisticsColumns = [
     {
       key: "effectiveness",
@@ -944,6 +949,28 @@ export function EffectivenessTotals({
                         <small>{m.formula}</small>
                       </th>
                     )),
+                  ])}
+                </tr>
+                <tr className="totals-period-subtotal" data-total-subtotal="period" aria-label="Subtotal del período filtrado">
+                  <th scope="row" title={`Período completo: ${since} — ${until}`}>Subtotal</th>
+                  {showDailyTotals && periodSubtotals.totals.map((value, index) => (
+                    <td key={dailyTotalColumns[index].key} data-subtotal-metric={dailyTotalColumns[index].key}
+                      className="totals-daily-summary" title={`Subtotal de ${dailyTotalColumns[index].name.toLowerCase()} · ${since} — ${until}${value.partial ? " · Datos parciales" : ""}`}>
+                      {formatTotalDetail(value)}
+                    </td>
+                  ))}
+                  {blocks.flatMap(block => [
+                    <td key={block.key+":subtotal:country"} title={countryName(block.country)}>{block.country || "—"}</td>,
+                    <td key={block.key+":subtotal:currency"}>{block.currency || "—"}</td>,
+                    ...columns.map(column => {
+                      const value = periodSubtotals.byBlock.get(block.key)!.get(column.key)!;
+                      return <td key={block.key+":subtotal:"+column.key} data-subtotal-country={block.country}
+                        data-subtotal-source={block.table.tableId} data-subtotal-currency={block.currency} data-subtotal-metric={column.key}
+                        className="sheet-derived" title={`Subtotal de ${column.name.toLowerCase()} · ${since} — ${until}${value.partial ? " · Datos parciales" : ""}`}>
+                        {formatTotalDetail(value)}
+                      </td>;
+                    }),
+                    <td key={block.key+":subtotal:statistics"} colSpan={statisticsColumns.length} />,
                   ])}
                 </tr>
               </thead>
