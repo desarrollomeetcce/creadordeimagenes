@@ -1,3 +1,9 @@
+## Totales · países repetidos y fuentes
+
+- Se consulta cada ID de hoja seleccionada una sola vez; los bloques también descartan instantáneas repetidas de la misma fuente/país/moneda sin sumar duplicados. Filtrar BO/PEN no crea ese país en hojas ajenas cuando hay una fuente coincidente.
+- Plantillas confirmadas vacías no repiten un país/moneda con datos en otra fuente seleccionada. Se conservan fuentes distintas con datos, cero, N.A. manual, metadata desconocida, conversión pendiente y la elección explícita de fuente, incluso si sus nombres coinciden. País no se deduce de PEN ni del nombre de hoja.
+- Si permanecen varios bloques reales del mismo país/moneda, la vista permite revisar las hojas de origen con sus IDs. Solo derivación/presentación y preferencia de selección existente; no se borran registros ni se ejecutan escrituras financieras. Sin acceso a datos productivos de Bolivia, la causa de esa vista concreta no se afirma comprobada.
+
 ## Totales · subtotal superior del período filtrado
 
 - Franja Subtotal bajo los encabezados y antes de la primera fecha, fijada con la cabecera y alineada con las columnas ajustables de todos los bloques visibles y Totales V/B/G.
