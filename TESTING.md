@@ -1,3 +1,9 @@
+## Segmentación · requisito de cuenta visible
+
+- tests/browser/targeting-account-required.mjs aprobado con el formulario StudioCampaign real,0campañas/recursos y APIs de loopback: Auto sin cuenta deja0consultas y muestra aviso; el botón enfoca el selector; elegir cuenta conserva Auto y permite1consulta con resultados. La cuenta se identifica junto a la búsqueda; categoría especial mantiene el bloqueo explicado y0consultas. Cero escrituras, publicaciones y erroresJS.
+- 16 pruebas de studio-targeting-search/auth y tests/browser/studio-targeting-search.mjs aprobados:21campos,5páginas, cancelación de resultados tardíos, recuperación explícita de autorización y pausas de cuota. TypeScript aprobado; CI exige suite general y compilación antes de integrar.
+- Datos y errores de Meta simulados: no se afirma que la captura demuestre ausencia de cuenta ni recuperación de la autorización real. Sin datos de cuenta/error no se modifica código de credenciales ni políticas de Meta.
+
 ## Totales · duplicados de países
 
 - tests/total-country-sources.test.ts:6casos aprobados; filtros BO/PEN, selección/snapshot repetidos, plantillas vacías, separación de fuentes reales, bindings explícitos con nombres iguales, cero/N.A./datos desconocidos/FX pendiente y entradas inmutables.

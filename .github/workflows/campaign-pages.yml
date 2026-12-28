@@ -14,6 +14,7 @@ on:
       - "app/components/inventory-meta-picker.tsx"
       - "tests/studio-targeting*.test.ts"
       - "tests/browser/studio-targeting*.mjs"
+      - "tests/browser/targeting-account-required.mjs"
       - "lib/creative-studio/pages.ts"
       - "lib/creative-studio/campaigns.ts"
       - "lib/meta-ads/credential-recovery.ts"

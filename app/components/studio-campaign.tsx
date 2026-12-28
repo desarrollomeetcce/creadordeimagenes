@@ -2342,6 +2342,12 @@ export function StudioCampaign({
                     existing={
                       !!form.existingAdsetId || !!form.existingAdsetIds?.length
                     }
+                    accountLabel={account?.name}
+                    onChooseAccount={() => {
+                      const picker = validationRoot.current?.querySelector<HTMLSelectElement>('select[aria-label="Cuenta publicitaria principal"]');
+                      picker?.scrollIntoView({ block: "center", behavior: "smooth" });
+                      picker?.focus({ preventScroll: true });
+                    }}
                     onChange={(value) => {
                       setAiFields((fields: any) => ({ ...fields, audiences: false }));
                       setAiRequest(null);

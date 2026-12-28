@@ -39,6 +39,8 @@ export function StudioCampaignAudience({
   categoryId,
   config,
   existing = false,
+  accountLabel,
+  onChooseAccount,
 }: {
   index: number;
   value: Audience;
@@ -47,6 +49,8 @@ export function StudioCampaignAudience({
   categoryId: string;
   config: CampaignConfig;
   existing?: boolean;
+  accountLabel?: string;
+  onChooseAccount?: () => void;
 }) {
   const [kind, setKind] = useState<Kind>("detailed"),
     [query, setQuery] = useState(""),
@@ -740,6 +744,15 @@ export function StudioCampaignAudience({
                 }}
               >
                 <summary>Agregar segmentación · opcional</summary>
+                {!accountId ? (
+                  <div className="notice studio-targeting-account" role="status">
+                    <p>Selecciona una cuenta publicitaria principal para buscar segmentaciones. Escribir un término todavía no envía una consulta a Meta.</p>
+                    {onChooseAccount && <button type="button" onClick={onChooseAccount}>Elegir cuenta publicitaria</button>}
+                  </div>
+                ) : accountLabel ? <small className="hint">Cuenta para esta búsqueda: {accountLabel}</small> : null}
+                {special && ["detailed", "interests", "custom_audiences"].includes(kind) && (
+                  <p className="hint" role="status">La categoría publicitaria seleccionada limita esta segmentación. Revisa Configuración legal; las restricciones de Meta se mantienen.</p>
+                )}
                 <select
                   aria-label={`Tipo de segmentación ${index + 1}`}
                   value={kind}
@@ -800,6 +813,7 @@ export function StudioCampaignAudience({
                   />
                   <button
                     type="button"
+                    title={!accountId ? "Primero selecciona una cuenta publicitaria principal" : undefined}
                     disabled={
                       loading ||
                       !!lookupIssue ||
