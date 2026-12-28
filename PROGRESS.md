@@ -1,3 +1,9 @@
+## Segmentación · búsqueda desactivada sin cuenta
+
+- Se reproduce el estado de la captura Auto/Buscar desactivado cuando falta cuenta publicitaria: el buscador permitía escribir sin explicar el requisito. Ahora el aviso aparece junto al término y Elegir cuenta publicitaria desplaza/enfoca el selector real, sin elegir ni autorizar cuentas automáticamente.
+- La consulta muestra el nombre de la cuenta elegida. Una categoría publicitaria restringida explica por qué se limita la segmentación; sus reglas y los bloqueos de autorización/cuota no cambian. La búsqueda no exige tener campañas/afiches preparados.
+- QA con StudioCampaign real y API sintética: Auto no consulta sin cuenta, conserva el término al elegirla y recibe opciones; categoría especial permanece bloqueada con explicación y cero escrituras. No se confirma que falte cuenta en la captura real, que no muestra ese selector; sin acceso autenticado al servidor no se acredita recuperación de Meta productiva.
+
 ## Totales · países repetidos y fuentes
 
 - Se consulta cada ID de hoja seleccionada una sola vez; los bloques también descartan instantáneas repetidas de la misma fuente/país/moneda sin sumar duplicados. Filtrar BO/PEN no crea ese país en hojas ajenas cuando hay una fuente coincidente.
