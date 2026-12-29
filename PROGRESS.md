@@ -1,3 +1,10 @@
+## Meta Ads · pausa pendiente y recuperación del estado
+
+- El cambio de estado ya no exige que Meta conserve el estado previo si una lectura fresca y de la misma cuenta confirma el estado solicitado. En ese caso concilia la copia local y el Inventario con los permisos, revisión y CAS actuales; registra META_ESTADO_VERIFICADO y no repite el POST. Estados inesperados o respuestas de otra cuenta siguen bloqueados.
+- La lectura previa solicita únicamente id, account_id, status y effective_status, en lugar de todos los metadatos de campaña/conjunto/anuncio. Se mantienen comprobaciones de cuenta, consentimiento explícito, cuotas compartidas y protección frente a límites que lleguen durante la transacción.
+- Los errores de cuota de esta acción explican si no se envió la orden o si Meta rechazó el POST, muestran el plazo conocido en hora de Perú y aclaran que no existe reintento automático. El naranja STOP es una tarea interna y sigue vigente hasta confirmar la pausa; no se elimina ni se presenta como éxito.
+- QA sintética del pipeline real: recuperación de pausa/activación sin POST, ausencia total de llamadas durante una espera vigente, rechazo de cuenta ajena/estado inesperado, recibo perdido y límites conservados después de rollback. No se modificó ninguna campaña productiva ni se acredita que el caso remoto ya esté pausado.
+
 ## Segmentación · búsqueda desactivada sin cuenta
 
 - Se reproduce el estado de la captura Auto/Buscar desactivado cuando falta cuenta publicitaria: el buscador permitía escribir sin explicar el requisito. Ahora el aviso aparece junto al término y Elegir cuenta publicitaria desplaza/enfoca el selector real, sin elegir ni autorizar cuentas automáticamente.

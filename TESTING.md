@@ -1,3 +1,8 @@
+## Meta Ads · recuperación de pausa y cuota contextual
+
+- tests/meta-status-write.test.ts: pipeline real con DB y Graph sintéticos; GET mínimo de estado y cuenta, pausa/activación normales, conciliación del estado remoto ya aplicado sin repetir POST y auditoría de verificación, conflictos de cuenta/estado, espera previa sin GET/POST, permiso revocado, cuota entre reserva y escritura, recibo perdido y fallo de guardado. Errores de cuota informan envío/rechazo y reintento manual, sin prometer una cola automática de mutaciones.
+- La prueba conserva la pausa compartida y el deadline del proveedor tras rollback. Ninguna prueba usa credenciales o campañas reales; el estado naranja se mantiene como intención pendiente mientras no exista confirmación remota. Suite general, TypeScript y compilación exigidos por CI antes de main.
+
 ## Segmentación · requisito de cuenta visible
 
 - tests/browser/targeting-account-required.mjs aprobado con el formulario StudioCampaign real,0campañas/recursos y APIs de loopback: Auto sin cuenta deja0consultas y muestra aviso; el botón enfoca el selector; elegir cuenta conserva Auto y permite1consulta con resultados. La cuenta se identifica junto a la búsqueda; categoría especial mantiene el bloqueo explicado y0consultas. Cero escrituras, publicaciones y erroresJS.
