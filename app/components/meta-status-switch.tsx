@@ -48,7 +48,7 @@ export function MetaStatusSwitch({
       >
         <span aria-hidden="true" />
       </button>
-      {active && pendingStop && <small>Por desactivar</small>}
+      {active && pendingStop && <small title="Pendiente interno: Meta aún no ha confirmado la pausa. Pulsa el interruptor para comprobar el estado e intentar pausar de nuevo cuando termine cualquier espera.">Por desactivar</small>}
       {pendingSync && <small className="meta-sync-label">Por sincronizar</small>}
       {onFlowChange ? <button type="button" className="meta-flow-task" aria-pressed={pendingFlow} aria-label={`${pendingFlow ? "Quitar pendiente de flujo de" : "Marcar por hacer flujo en"} ${name}`} title={pendingFlow ? "Por hacer flujo. Solo modifica el pendiente interno." : "Marcar Por hacer flujo. No modifica Meta."} disabled={disabled} onClick={onFlowChange}>Flujo</button> : pendingFlow ? <small className="meta-flow-label">Por hacer flujo</small> : null}
     </span>

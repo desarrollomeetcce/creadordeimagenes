@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { compareMetaActivity, compareCampaignEvaluations } from "../lib/meta-ads/order";
 import { metaStatusFailure } from "../lib/meta-ads/status-errors";
 import { AppError } from "../lib/errors";
+import { MetaQuotaWait, metaQuotaScope } from "../lib/meta-ads/quota";
+import { MetaGraphError } from "../lib/meta-ads/graph-error";
 
 test("active campaigns precede paused campaigns for CAC/state in both directions before pagination", () => {
   const rows = [
@@ -39,6 +41,22 @@ test("status diagnostics preserve typed failures and never expose raw database s
   } finally { console.error = log; }
 });
 
+test("status quota messages distinguish an unsent order from a rejected write without promising an automatic retry", () => {
+  const retryAt = new Date("2030-01-02T15:00:00Z");
+  for (const stage of ["READ", "QUOTA", "WRITE"] as const) {
+    const wait = metaStatusFailure(new MetaQuotaWait(retryAt), stage);
+    assert.equal(wait.status, 429);
+    assert.match(wait.message, /No se envió la orden/);
+    assert.match(wait.message, /no se reintenta automáticamente/);
+    assert.match(wait.message, /hora de Perú/);
+    assert.doesNotMatch(wait.message, /se volverá a intentar/);
+  }
+  const quota = new MetaGraphError(400, { error: { code: 4, message: "limited" } }, "fixture", { version: "v26.0", endpoint: "11", fields: "status", method: "POST" });
+  quota.retryAt = retryAt;
+  assert.match(metaStatusFailure(quota, "WRITE").message, /Meta rechazó el cambio/);
+  assert.match(metaStatusFailure(new MetaQuotaWait(retryAt, "pacing"), "READ").message, /cola de consultas/);
+});
+
 test("actual status pipeline uses one write connection, preserves provider deadlines after rollback and never retries a POST", async (t) => {
   const { db } = await import("../lib/db"),
     { encryptKey } = await import("../lib/crypto"),
@@ -51,7 +69,8 @@ test("actual status pipeline uses one write connection, preserves provider deadl
   process.env.AI_MASTER_KEY = Buffer.alloc(32, 29).toString("base64");
   const owner = { id: "owner", role: "OWNER", status: "APPROVED", name: "QA owner" };
   const connection = { id: "conn", ownerId: owner.id, revision: 2, transport: "API", apiVersion: "v26.0", verifiedAt: new Date(), disconnectedAt: null, tokenExpiresAt: null, authMethod: "MANUAL", appId: null, metaUserId: null, encryptedToken: encryptKey("synthetic-status-token", "meta:conn") };
-  let object: any, inWrite = false, writes = 0, mode = "success", audit = 0, revoked = false;
+  let object: any, inWrite = false, writes = 0, reads = 0, mode = "success", audit = 0, revoked = false;
+  let lastAudit: any;
   const quotas = new Map<string, any>();
   const quotaModel = {
     findUnique: async ({ where }: any) => quotas.get(where.scope) ?? null,
@@ -79,7 +98,7 @@ test("actual status pipeline uses one write connection, preserves provider deadl
       update: async ({ data }: any) => { if (mode === "local-failure") throw Object.assign(new Error("private SQL"),{code:"P2028"}); Object.assign(object,data); return object; },
       updateMany: async () => ({ count: 0 }),
     },
-    auditEvent: { create: async () => { audit++; return {}; } },
+    auditEvent: { create: async ({data}: any) => { audit++; lastAudit = data; return {}; } },
   };
   stub(db.user, "findUnique", async () => owner);
   stub(db.user, "findFirst", async () => owner);
@@ -97,7 +116,7 @@ test("actual status pipeline uses one write connection, preserves provider deadl
     catch (error) { if(snapshot) object = snapshot; throw error; }
     finally { inWrite = false; }
   });
-  globalThis.fetch = async (_input, init) => {
+  globalThis.fetch = async (input, init) => {
     if (init?.method === "POST") {
       assert(inWrite); writes++;
       if (mode === "quota") return Response.json({ error: { code: 4, message: "too many calls" } }, { status: 429, headers: { "retry-after": "3600" } });
@@ -105,10 +124,14 @@ test("actual status pipeline uses one write connection, preserves provider deadl
       return Response.json({ success: true });
     }
     assert(!inWrite);
-    return Response.json({ id: "11", account_id: "1", status: object.status, effective_status: object.status });
+    reads++;
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/v26.0/11");
+    assert.equal(url.searchParams.get("fields"), "id,account_id,status,effective_status");
+    return Response.json({ id: "11", account_id: mode === "foreign" ? "999" : "1", status: mode === "already-paused" ? "PAUSED" : mode === "already-active" ? "ACTIVE" : mode === "unknown-status" ? "ARCHIVED" : object.status, effective_status: object.status });
   };
   const reset = () => {
-    quotas.clear(); writes = audit = 0; revoked = false;
+    quotas.clear(); writes = audit = reads = 0; revoked = false; lastAudit = null;
     object = { id: "11", accountId: "1", level: "campaign", status: "ACTIVE", effectiveStatus: "ACTIVE", aliasId: null, aliasCountry: null, account: { connectionId: "conn" } };
   };
   try {
@@ -128,6 +151,36 @@ test("actual status pipeline uses one write connection, preserves provider deadl
       assert([...quotas.values()].some(row => row.blockedUntil?.valueOf() > Date.now()+3500000));
       await assert.rejects(setMetaStatus(owner,"11","PAUSED","ACTIVE"),(error:any)=>error.status===429);
       assert.equal(writes,1);
+    });
+    await t.test("an already-applied remote pause reconciles the local copy without repeating its POST", async () => {
+      reset(); mode = "already-paused";
+      const ack = await setMetaStatus(owner,"11","PAUSED","ACTIVE");
+      assert.equal(ack.status,"PAUSED"); assert.equal(object.status,"PAUSED");
+      assert.equal(reads,1); assert.equal(writes,0); assert.equal(audit,1);
+      assert.equal(lastAudit.action,"META_ESTADO_VERIFICADO");
+    });
+    await t.test("an already-applied activation is verified without another billable state change", async () => {
+      reset(); mode = "already-active"; object.status = "PAUSED";
+      const ack = await setMetaStatus(owner,"11","ACTIVE","PAUSED");
+      assert.equal(ack.status,"ACTIVE"); assert.equal(object.status,"ACTIVE");
+      assert.equal(reads,1); assert.equal(writes,0); assert.equal(lastAudit.action,"META_ESTADO_VERIFICADO");
+    });
+    await t.test("an unrelated remote state is a conflict, never a write or a fabricated confirmation", async () => {
+      reset(); mode = "unknown-status";
+      await assert.rejects(setMetaStatus(owner,"11","PAUSED","ACTIVE"), (error:any) => error.status===409);
+      assert.equal(writes,0); assert.equal(audit,0); assert.equal(object.status,"ACTIVE");
+    });
+    await t.test("an existing provider hold sends no GET or POST and preserves the previous state", async () => {
+      reset(); mode = "success";
+      const scope = metaQuotaScope(connection,"synthetic-status-token");
+      quotas.set(scope,{blockedUntil:new Date(Date.now()+60000),nextReadAt:new Date(0)});
+      await assert.rejects(setMetaStatus(owner,"11","PAUSED","ACTIVE"), (error:any) => error.status===429 && /No se envió la orden/.test(error.message) && /no se reintenta automáticamente/.test(error.message));
+      assert.equal(reads,0); assert.equal(writes,0); assert.equal(object.status,"ACTIVE"); assert.equal(audit,0);
+    });
+    await t.test("a matching target from another account cannot reconcile or write", async () => {
+      reset(); mode = "foreign";
+      await assert.rejects(setMetaStatus(owner,"11","PAUSED","ACTIVE"),/otra cuenta/);
+      assert.equal(writes,0); assert.equal(audit,0); assert.equal(object.status,"ACTIVE");
     });
     await t.test("lost receipt and failed local save never retry the external mutation", async () => {
       for (mode of ["lost-receipt","local-failure"]) {

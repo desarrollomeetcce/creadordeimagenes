@@ -1178,7 +1178,7 @@ export class MetaReader {
         }
         return { data };
       }
-      if (q.statusOnly) {
+      if (q.statusOnly && !q.objectId) {
         demand(
           ["campaigns", "adsets", "ads"].includes(op) &&
             !q.objectId &&
@@ -1197,6 +1197,13 @@ export class MetaReader {
         !q.objectId || /^\d{1,40}$/.test(q.objectId),
         "Identificador de objeto inválido.",
       );
+      if (q.statusOnly)
+        demand(
+          ["campaigns", "adsets", "ads"].includes(op) && !!q.objectId &&
+            /^\d{1,40}$/.test(q.accountId ?? "") &&
+            !q.ids && !q.after && !q.campaignId && !q.insightIds,
+          "Selección de estado inválida.",
+        );
       const path = q.objectId
         ? q.objectId + (op === "insights" ? "/insights" : "")
         : op === "accounts"
@@ -1213,7 +1220,9 @@ export class MetaReader {
       };
       u.searchParams.set(
         "fields",
-        op === "accounts"
+        q.statusOnly
+          ? "id,account_id,status,effective_status"
+          : op === "accounts"
           ? accountFields[q.accountView ?? "minimal"]
           : ((q.objectId || q.activeOnly || q.inventoryAll || q.configuredStatus) && op !== "insights"
               ? "account_id,"

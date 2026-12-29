@@ -67,7 +67,7 @@ async function performMetaStatus(
     >
   )[object.level];
   demand(op, "Nivel publicitario no permitido.");
-  const remote = (await r.get(op, { accountId: object.accountId, objectId }))
+  const remote = (await r.get(op, { accountId: object.accountId, objectId, statusOnly: true }))
     .data[0];
   demand(
     String(remote?.account_id).replace(/^act_/, "") === object.accountId &&
@@ -76,13 +76,16 @@ async function performMetaStatus(
     502,
   );
   demand(
-    remote.status === expectedStatus,
+    remote.status === expectedStatus || remote.status === status,
     "El estado cambió en Meta. Sincroniza y revisa antes de modificarlo.",
     409,
   );
+  // A previous POST may have reached Meta while its receipt/local save was lost.
+  // A fresh, scoped GET is sufficient to reconcile that result; never replay it.
+  const needsWrite = remote.status !== status;
   progress.stage = "QUOTA";
   // Reserve the shared pacing slot without holding the local advertising lock.
-  const writeQuota = status !== expectedStatus
+  const writeQuota = needsWrite
     ? await reserveMetaStatusWrite(quotaScope!)
     : null;
   let applied = false;
@@ -134,7 +137,7 @@ async function performMetaStatus(
           409,
         );
         await checkCampaignInventoryStatus(tx, inventory, objectId);
-        if (status !== expectedStatus) {
+        if (needsWrite) {
           progress.stage = "WRITE";
           await r.setStatus(objectId, status, writeQuota!.forTransaction(tx));
           applied = true;
@@ -175,7 +178,7 @@ async function performMetaStatus(
         await recordActivity(tx, {
           data: {
             actorId: actor.id,
-            action: status === expectedStatus ? "META_ESTADO_VERIFICADO" : "META_ESTADO_CAMBIADO",
+            action: needsWrite ? "META_ESTADO_CAMBIADO" : "META_ESTADO_VERIFICADO",
             resourceId: objectId,
             detail: {
               accountId: object.accountId,
