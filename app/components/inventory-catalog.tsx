@@ -76,6 +76,7 @@ import { InventoryImport } from "./inventory-import";
 import { InventoryImportMenu } from "./inventory-import-menu";
 import { InventorySelectionDelete } from "./inventory-selection-delete";
 import { InventoryCategoryManager } from "./inventory-category-manager";
+import { InventoryCategoryInheritance } from "./inventory-category-inheritance";
 import type {
   InventoryCategoryState,
   InventoryCategoryAction,
@@ -161,6 +162,9 @@ function InventoryCheck({
 export function InventoryCatalog({
   tables,
   listId = "default-inventory",
+  listName,
+  inventoryLists,
+  canEdit,
   sheetTabs,
   toolbarActions,
   onChanged,
@@ -169,6 +173,9 @@ export function InventoryCatalog({
 }: {
   initialTop?: boolean;
   listId?: string;
+  listName: string;
+  inventoryLists: { id: string; name: string }[];
+  canEdit: boolean;
   tables: Table[];
   initialTableId: string;
   sheetTabs: ReactNode;
@@ -194,6 +201,7 @@ export function InventoryCatalog({
     null,
   );
   const [categories, setCategories] = useState<InventoryCategoryState | null>(null);
+  const [inheritCategoriesOpen, setInheritCategoriesOpen] = useState(false);
   const [selectionEvaluation,setSelectionEvaluation]=useState<{column:string;names:string[];ids:string[];since:string;until:string}|null>(null);
   const [replacementDraft,setReplacementDraft]=useState<{column:string;names:string[]}|null>(null);
   useEffect(()=>{setReplacementDraft(null);setSelectionEvaluation(null)},[listId]);
@@ -895,8 +903,9 @@ export function InventoryCatalog({
   const available = useMemo(()=>{const grouped=new Map<string,{name:string;links:typeof items}>();for(const item of items){const prior=grouped.get(item.name);if(prior)prior.links.push(item);else grouped.set(item.name,{name:item.name,links:[item]});}return [...grouped.values()];},[items]);
   const itemFilterTrack = useRef<HTMLDivElement>(null),
     previousItemFilterCount = useRef(0);
-  const itemGroupById = new Map(
-    available.flatMap((g) => g.links.map((a) => [a.id, g] as const)),
+  const itemGroupById = useMemo(
+    () => new Map(available.flatMap((g) => g.links.map((a) => [a.id, g] as const))),
+    [available],
   );
   const itemFilterChips = [
     ...new Map<string, { key: string; name: string; ids: readonly string[] }>(
@@ -1030,10 +1039,15 @@ export function InventoryCatalog({
     string,
     { title: string; groups: typeof visible; accent?: "blue" }
   >();
+  const categorized: typeof visible = [];
+  const uncategorized: typeof visible = [];
   for (const g of remainingVisible) {
-    const primary = groupCategories(g)
-        .filter((c) => c.kind === "PRIMARY")
-        .sort((a, b) => a.name.localeCompare(b.name, "es")),
+    const primaryCategories = groupCategories(g).filter((c) => c.kind === "PRIMARY");
+    if (grouping !== "primary") {
+      (primaryCategories.length ? categorized : uncategorized).push(g);
+      continue;
+    }
+    const primary = primaryCategories.sort((a, b) => a.name.localeCompare(b.name, "es")),
       title =
         primary.map((c) => c.name).join(" · ") || "Sin categoría principal";
     const key = primary.map((c) => c.id).join("|") || "__none";
@@ -1048,12 +1062,6 @@ export function InventoryCatalog({
         : x.title.localeCompare(y.title, "es"),
   );
   const continuousSections: typeof primarySections = [];
-  const categorized = remainingVisible.filter((g) =>
-    groupCategories(g).some((c) => c.kind === "PRIMARY"),
-  );
-  const uncategorized = remainingVisible.filter(
-    (g) => !groupCategories(g).some((c) => c.kind === "PRIMARY"),
-  );
   const scopeNames = [
     ...new Set([
       ...activeCategories.filter((name) => name !== noCategory),
@@ -1098,26 +1106,40 @@ export function InventoryCatalog({
       },
     ]);
   if (groupOrder === "groups") {
-    const buckets=new Map<string|null,typeof remainingVisible>();
-    for(const item of remainingVisible){const key=trialGroupByName.get(categoryKey(item.name))?.id??null;const bucket=buckets.get(key);if(bucket)bucket.push(item);else buckets.set(key,[item]);}
+    const buckets = new Map<string | null, typeof remainingVisible>();
+    const trialIdByName = new Map<string, string | null>();
+    for (const item of remainingVisible) {
+      const trialId = trialGroupByName.get(categoryKey(item.name))?.id ?? null;
+      trialIdByName.set(item.name, trialId);
+      const members = buckets.get(trialId) ?? [];
+      members.push(item);
+      buckets.set(trialId, members);
+    }
+    const primarySectionsByTrial = new Map<
+      string | null,
+      typeof primarySections
+    >();
+    for (const [key, section] of primarySections) {
+      const rowsByTrial = new Map<string | null, typeof section.groups>();
+      for (const item of section.groups) {
+        const trialId = trialIdByName.get(item.name) ?? null;
+        const rows = rowsByTrial.get(trialId) ?? [];
+        rows.push(item);
+        rowsByTrial.set(trialId, rows);
+      }
+      for (const [trialId, groups] of rowsByTrial) {
+        const entries = primarySectionsByTrial.get(trialId) ?? [];
+        entries.push([key, { ...section, groups }]);
+        primarySectionsByTrial.set(trialId, entries);
+      }
+    }
     for (const trial of [...trialGroups, null]) {
-      const members = buckets.get(trial?.id??null)??[];
-      const memberNames=new Set(members.map(m=>m.name));
+      const trialId = trial?.id ?? null;
+      const members = buckets.get(trialId) ?? [];
       if (!members.length) continue;
       const entries =
         grouping === "primary"
-          ? baseSections
-              .map(
-                ([key, section]) =>
-                  [
-                    key,
-                    {
-                      ...section,
-                      groups: section.groups.filter((g) => memberNames.has(g.name)),
-                    },
-                  ] as const,
-              )
-              .filter(([, section]) => section.groups.length)
+          ? primarySectionsByTrial.get(trialId) ?? []
           : ([["continuous", { title: "", groups: members }]] as const);
       entries.forEach(([key, section], index) =>
         sections.push([
@@ -1947,6 +1969,10 @@ export function InventoryCatalog({
             role="group"
             aria-label="Añadir y organizar inventario"
           >
+            <button type="button" data-financial-write disabled={!canEdit || busy || !categories}
+              onClick={() => setInheritCategoriesOpen(true)}>
+              Heredar categorías
+            </button>
             <button
               type="button"
               className="inventory-action-primary"
@@ -2349,11 +2375,8 @@ export function InventoryCatalog({
                         kind === "PRIMARY" ? primaryNames : secondaryNames
                       }
                       disabled={busy || !categories}
-                      description="Busca una categoría o escribe una nueva para añadirla al catálogo."
-                      onCreate={async (name) =>
-                        createHeaderCategory(kind, name)
-                      }
-                      createLabel="Añadir categoría"
+                      explicitCreate
+                      onCreate={canEdit ? (name) => createHeaderCategory(kind, name) : undefined}
                       onError={setMessage}
                       onChange={(v) =>
                         setFilters({
@@ -3133,6 +3156,21 @@ export function InventoryCatalog({
               "Guardado. Las categorías sin ítems se consultan en «Ver categorías».",
             );
             clearFilters();
+          }}
+        />
+      )}
+      {inheritCategoriesOpen && categories && (
+        <InventoryCategoryInheritance destination={listName} sources={inventoryLists}
+          onClose={() => setInheritCategoriesOpen(false)}
+          onApply={async (sourceListId) => {
+            const next = await api("meta-ads/inventory/categories", "POST", {
+              listId, revision: categories.revision, action: "INHERIT", sourceListId,
+            }) as InventoryCategoryState;
+            const added = next.categories.length - categories.categories.length;
+            setCategories(next);
+            setMessage(added ? `${added} ${added === 1 ? "categoría añadida" : "categorías añadidas"} a «${listName}».`
+              : next.revision === categories.revision ? "Esta lista ya tiene las categorías del origen o el origen está vacío."
+                : "Se copiaron las relaciones entre categorías existentes.");
           }}
         />
       )}

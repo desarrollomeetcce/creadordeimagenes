@@ -21,6 +21,7 @@ export function InventoryMultiSelect({
   selectAll = false,
   onCreate,
   createLabel = "Crear",
+  explicitCreate = false,
   compact = false,
   description,
   categoryFilter,
@@ -50,6 +51,7 @@ export function InventoryMultiSelect({
   selectAll?: boolean;
   onCreate?: (name: string, selected: string[]) => Promise<void>;
   createLabel?: string;
+  explicitCreate?: boolean;
   compact?: boolean;
   description?: string;
 }) {
@@ -64,9 +66,12 @@ export function InventoryMultiSelect({
     [busy, setBusy] = useState(false),
     [localError, setLocalError] = useState(""),
     [position, setPosition] = useState({ top: 8, left: 8 });
+  const [creating, setCreating] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const categoryInput = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
-    if (open) search.current?.focus({ preventScroll: true });
-  }, [open]);
+    if (open) (creating ? categoryInput : search).current?.focus({ preventScroll: true });
+  }, [open, creating]);
   const filtered = open
     ? searchOptions(options, query, (o) => o.searchLabel ?? o.label)
     : [];
@@ -85,6 +90,23 @@ export function InventoryMultiSelect({
     try {
       await onChange(next);
     } catch (e) {
+      onError?.((e as Error).message);
+    } finally {
+      setBusy(false);
+      pending.current = false;
+    }
+  };
+  const create = async (name: string) => {
+    if (!onCreate || pending.current || !name.trim()) return;
+    pending.current = true;
+    setLocalError("");
+    setBusy(true);
+    try {
+      await onCreate(name.trim(), draft);
+      popover.current?.hidePopover();
+      setQuery("");
+    } catch (e) {
+      setLocalError((e as Error).message);
       onError?.((e as Error).message);
     } finally {
       setBusy(false);
@@ -122,6 +144,8 @@ export function InventoryMultiSelect({
           setQuery("");
           setLocalError("");
           setDraft(values);
+          setCreating(false);
+          setCategoryName("");
         }}
       >
         <span>{text || placeholder}</span>
@@ -188,6 +212,26 @@ export function InventoryMultiSelect({
             {filtered.length} coincidencia{filtered.length === 1 ? "" : "s"}
           </small>
         )}
+        {explicitCreate && onCreate && (
+          creating ? (
+            <form className="inventory-category-create-inline" onSubmit={(event) => {
+              event.preventDefault();
+              void create(categoryName);
+            }}>
+              <label>
+                Nombre de la categoría
+                <input ref={categoryInput} value={categoryName} maxLength={80} required
+                  disabled={busy || disabled} onChange={(event) => setCategoryName(event.target.value)} />
+              </label>
+              <div className="row">
+                <button type="submit" disabled={busy || disabled || !categoryName.trim()}>Guardar categoría</button>
+                <button type="button" disabled={busy} onClick={() => { setLocalError(""); setCreating(false); }}>Cancelar</button>
+              </div>
+            </form>
+          ) : (
+            <button type="button" disabled={busy || disabled} onClick={() => setCreating(true)}>+ Agregar categoría</button>
+          )
+        )}
         <fieldset disabled={busy || disabled} aria-label={label}>
           {selectAll && !all && (
             <label>
@@ -234,7 +278,7 @@ export function InventoryMultiSelect({
           ))}
           {!filtered.length && <p role="status">Sin coincidencias</p>}
         </fieldset>
-        {onCreate &&
+        {!explicitCreate && onCreate &&
           query.trim() &&
           !options.some(
             (o) =>
@@ -244,22 +288,7 @@ export function InventoryMultiSelect({
             <button
               type="button"
               disabled={busy || disabled}
-              onClick={async () => {
-                if (pending.current) return;
-                pending.current = true;
-                setBusy(true);
-                try {
-                  await onCreate(query.trim(), draft);
-                  popover.current?.hidePopover();
-                  setQuery("");
-                } catch (e) {
-                  setLocalError((e as Error).message);
-                  onError?.((e as Error).message);
-                } finally {
-                  setBusy(false);
-                  pending.current = false;
-                }
-              }}
+              onClick={() => void create(query)}
             >
               + {createLabel} «{query.trim()}»
             </button>

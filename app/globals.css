@@ -1935,6 +1935,11 @@ select option, select optgroup { background:var(--surface); color:var(--ink); }
 .inventory-new-row .inventory-draft-actions { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
 .inventory-name-edit { flex: 1; min-width: 0; }
 .inventory-name-edit small { display: block; margin-top: 3px; color: var(--danger); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.inventory-category-create-inline { display: grid; gap: 6px; padding: 6px 0; }
+.inventory-category-create-inline label,
+.inventory-category-inheritance label { display: grid; gap: 5px; }
+.inventory-category-inheritance { width: min(460px, calc(100vw - 24px)); }
+.inventory-category-inheritance footer { justify-content: flex-end; margin-top: 16px; }
 .inventory-new-row .inventory-draft-actions button { padding: 4px 7px; min-height: 26px; font-size: 11px; }
 .inventory-new-row .inventory-draft-actions button[aria-label] { width: 26px; font-size: 18px; padding: 0; }
 .inventory-new-row small[role=alert] { display: block; margin-top: 5px; color: var(--ink); }

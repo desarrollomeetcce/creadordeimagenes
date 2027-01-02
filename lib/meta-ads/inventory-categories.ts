@@ -4,7 +4,7 @@ import {
 } from "./inventory-membership";
 import type { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { ownerOnly } from "./financial-access";
+import { financialAccess, ownerOnly, scopePermission } from "./financial-access";
 import { AppError, demand } from "../errors";
 import { recordActivity } from "../activity";
 import { effectivenessLock } from "./effectiveness";
@@ -84,6 +84,7 @@ export async function inventoryCategories(actor: Actor, listId: string) {
   });
 }
 type Action =
+  | { action: "INHERIT"; sourceListId: string }
   | {
       action: "IMPORT";
       rows: CategoryImportRow[];
@@ -283,7 +284,55 @@ export async function saveInventoryCategories(
         409,
       );
       let affected = 0;
-      if (b.action === "IMPORT") {
+      if (b.action === "INHERIT") {
+        demand(b.sourceListId !== b.listId, "Elige otra lista de inventario.");
+        const access = await financialAccess(actor, tx);
+        demand(scopePermission(access, "TAB:" + b.listId) === "EDIT", "Necesitas permiso de edición en la lista de destino.", 403);
+        demand(scopePermission(access, "TAB:" + b.sourceListId), "La lista de origen no está compartida contigo.", 403);
+        demand(await tx.metaEffectivenessSheet.findFirst({
+          where: { id: b.sourceListId, kind: "INVENTORY", archivedAt: null },
+          select: { id: true },
+        }), "Lista de origen no disponible.", 404);
+        const [source, sourceRelations] = await Promise.all([
+          tx.metaInventoryCategory.findMany({
+            where: { sheetId: b.sourceListId },
+            select: { id: true, name: true, kind: true },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
+          }),
+          tx.metaInventoryCategoryRelation.findMany({
+            where: { primary: { sheetId: b.sourceListId }, secondary: { sheetId: b.sourceListId } },
+            select: { primaryId: true, secondaryId: true },
+          }),
+        ]);
+        const keyOf = (c: { kind: string; name: string }) => `${c.kind}|${categoryIdentity(c.name)}`;
+        const targetIds = new Map(before.categories.map((c) => [keyOf(c), c.id]));
+        const missing = new Map<string, (typeof source)[number]>();
+        for (const category of source) {
+          const key = keyOf(category);
+          if (!targetIds.has(key) && !missing.has(key)) missing.set(key, category);
+        }
+        demand(before.categories.length + missing.size <= 1000, "Se admiten hasta 1000 categorías por lista.");
+        const created = missing.size ? await tx.metaInventoryCategory.createManyAndReturn({
+          data: [...missing.values()].map(({ name, kind }) => ({
+            sheetId: b.listId, kind, name, key: categoryIdentity(name),
+          })),
+          select: { id: true, name: true, kind: true },
+        }) : [];
+        for (const category of created) targetIds.set(keyOf(category), category.id);
+        const copiedIds = new Map(source.map((category) => [category.id, targetIds.get(keyOf(category))!]));
+        const relations = sourceRelations.map(({ primaryId, secondaryId }) => ({
+          primaryId: copiedIds.get(primaryId)!, secondaryId: copiedIds.get(secondaryId)!,
+        }));
+        let linked = 0;
+        for (let start = 0; start < relations.length; start += 5000) {
+          const result = await tx.metaInventoryCategoryRelation.createMany({
+            data: relations.slice(start, start + 5000), skipDuplicates: true,
+          });
+          linked += result.count;
+        }
+        if (!created.length && !linked) return before;
+        affected = created.length;
+      } else if (b.action === "IMPORT") {
         let rows: CategoryImportRow[];
         try {
           rows = categoryRows(b.rows.map((r) => [r.primary, r.secondary]));
@@ -829,6 +878,7 @@ export async function saveInventoryCategories(
           detail: {
             action: b.action,
             affected,
+            ...(b.action === "INHERIT" ? { sourceListId: b.sourceListId } : {}),
             ...(b.action === "DELETE" ? { categoryId: b.categoryId } : {}),
             ...(b.action === "ASSIGN_BULK"
               ? { kind: b.kind, names: b.names, ids: b.ids }

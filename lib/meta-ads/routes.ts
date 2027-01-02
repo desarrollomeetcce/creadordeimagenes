@@ -570,6 +570,7 @@ export async function metaRoutes(
     const ids = z.array(z.string().min(1).max(100)).min(1).max(1000);
     const b = z
       .discriminatedUnion("action", [
+        z.object({ ...base, action: z.literal("INHERIT"), sourceListId: z.string().min(1).max(100) }).strict(),
         z
           .object({
             ...base,

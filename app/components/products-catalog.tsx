@@ -1008,6 +1008,9 @@ export function ProductsCatalog({
         <InventoryCatalog
           key={special!.id}
           listId={special!.id}
+          listName={special!.name}
+          inventoryLists={moduleSpecials.filter((list) => list.kind === "INVENTORY" && list.id !== special!.id && permission("TAB:" + list.id))}
+          canEdit={canEdit}
           initialTop={initialTop}
           tables={orderedTables}
           initialTableId={table?.id ?? ""}
