@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 /** Commits on Enter/Tab/blur, keeps failed drafts, and freezes the edit's revision. */
 export function EffectivenessCell({
   value,
@@ -16,11 +16,12 @@ export function EffectivenessCell({
   manual = false,
   placeholder,
   onOpen,
+  inlineError = false,
 }: {
   value: string;
   label: string;
   onSave: (value: string) => Promise<void>;
-  onError: (message: string) => void;
+  onError?: (message: string) => void;
   type?: "text" | "number";
   list?: string;
   onPaste?: (text: string) => boolean;
@@ -31,9 +32,12 @@ export function EffectivenessCell({
   manual?: boolean;
   placeholder?: string;
   onOpen?: () => void;
+  inlineError?: boolean;
 }) {
   const [draft, setDraft] = useState(value),
-    [state, setState] = useState<"idle" | "saving" | "error">("idle");
+    [state, setState] = useState<"idle" | "saving" | "error">("idle"),
+    [error, setError] = useState("");
+  const errorId = useId();
   const input = useRef<HTMLInputElement>(null),
     focused = useRef(false),
     dirty = useRef(false),
@@ -48,6 +52,11 @@ export function EffectivenessCell({
       action.current = onSave;
     }
   }, [value, onSave]);
+  const reportError = (message: string) => {
+    setState("error");
+    setError(message);
+    onError?.(message);
+  };
   const commit = async () => {
     if (escape.current) {
       escape.current = false;
@@ -55,8 +64,7 @@ export function EffectivenessCell({
     }
     if (!dirty.current || pending.current) return;
     if (!input.current?.checkValidity()) {
-      setState("error");
-      onError(`${label}: revisa el valor.`);
+      reportError(`${label}: revisa el valor.`);
       return;
     }
     pending.current = true;
@@ -67,13 +75,13 @@ export function EffectivenessCell({
       saved.current = draft.trim();
       setState("idle");
     } catch (e) {
-      setState("error");
-      onError(e instanceof Error ? e.message : "No se pudo guardar la celda.");
+      reportError(e instanceof Error ? e.message : "No se pudo guardar la celda.");
     } finally {
       pending.current = false;
     }
   };
-  return (
+  const showError = inlineError && state === "error";
+  const field = (
     <input
       ref={input}
       className="sheet-cell"
@@ -86,6 +94,7 @@ export function EffectivenessCell({
       placeholder={placeholder}
       aria-label={label}
       aria-invalid={state === "error" || undefined}
+      aria-describedby={showError ? errorId : undefined}
       title={
         hint ??
         (state === "saving"
@@ -111,6 +120,7 @@ export function EffectivenessCell({
       onChange={(e) => {
         setDraft(e.target.value);
         dirty.current = e.target.value !== saved.current;
+        if (inlineError && state === "error") setState("idle");
       }}
       onBlur={() => {
         focused.current = false;
@@ -140,4 +150,10 @@ export function EffectivenessCell({
       }}
     />
   );
+  return inlineError ? (
+    <div className="inventory-name-edit">
+      {field}
+      {showError && <small id={errorId} role="alert">{error}</small>}
+    </div>
+  ) : field;
 }

@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { searchOptions } from "../../lib/search";
 import type { SheetOption } from "./sheet-search-select";
 const key = (s: string) =>
@@ -64,6 +64,9 @@ export function InventoryMultiSelect({
     [busy, setBusy] = useState(false),
     [localError, setLocalError] = useState(""),
     [position, setPosition] = useState({ top: 8, left: 8 });
+  useLayoutEffect(() => {
+    if (open) search.current?.focus({ preventScroll: true });
+  }, [open]);
   const filtered = open
     ? searchOptions(options, query, (o) => o.searchLabel ?? o.label)
     : [];
@@ -136,12 +139,9 @@ export function InventoryMultiSelect({
           ...position,
           maxHeight: `calc(100dvh - ${position.top + 8}px)`,
         }}
-        onToggle={(e) => {
-          setOpen(e.newState === "open");
-          if (e.newState === "open")
-            search.current?.focus({ preventScroll: true });
-        }}
+        onToggle={(e) => setOpen(e.newState === "open")}
       >
+        {open && <>
         {categoryFilter && (
           <label className="inventory-dropdown-category">
             Filtrar por categoría
@@ -328,6 +328,7 @@ export function InventoryMultiSelect({
           </p>
         )}
         {busy && <small role="status">Guardando…</small>}
+        </>}
       </div>
     </>
   );

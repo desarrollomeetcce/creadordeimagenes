@@ -835,9 +835,13 @@ export function InventoryCatalog({
   const syllabiByName = useMemo(()=>new Map(
     categories?.items?.map((i) => [i.name, i.syllabi ?? []]),
   ),[categories?.items]);
-  const directoryNames = [
+  const directoryNames = useMemo(() => [
     ...new Set(categories?.categories.map((c) => c.name) ?? []),
-  ].sort((a, b) => a.localeCompare(b, "es"));
+  ].sort((a, b) => a.localeCompare(b, "es")), [categories?.categories]);
+  const categoryPickerOptions = useMemo(() => directoryNames.map((name) => ({
+    value: name,
+    label: name,
+  })), [directoryNames]);
   const categoryFilterNames = (values: string[]) => [
     ...new Set(
       values.flatMap((value) => {
@@ -1489,10 +1493,7 @@ export function InventoryCatalog({
                 targetIds: g.links.map((a) => a.id),
               });
             }}
-            options={directoryNames.map((name) => ({
-              value: name,
-              label: name,
-            }))}
+            options={categoryPickerOptions}
             disabled={busy || !categories}
             all={false}
             onChange={async (names) => {
@@ -1519,7 +1520,7 @@ export function InventoryCatalog({
     items: { inventoryId: string; expectedName: string }[];
   } | null>(null);
   const visibleIds = visible.flatMap((g) => g.links.map((a) => a.id)),
-    selectedVisible = visibleIds.filter((id) => selected.includes(id)),
+    selectedVisible = visibleIds.filter((id) => selectedSet.has(id)),
     selectedGroups = visible.filter((g) =>
       g.links.some((a) => selectedSet.has(a.id)),
     ).length;
@@ -2799,15 +2800,19 @@ export function InventoryCatalog({
                             <EffectivenessCell
                               label={`Nombre de inventario ${g.name}`}
                               value={g.name}
-                              onError={setMessage}
+                              inlineError
                               onSave={async (value) => {
+                                if (!value) throw new Error("Escribe el nombre del diplomado.");
+                                if (value.length > 150) throw new Error("El nombre admite hasta 150 caracteres.");
                                 await api("meta-ads/inventory/rename", "POST", {
                                   listId,
                                   expectedName: g.name,
-                                  name: value.trim(),
+                                  name: value,
                                   ids: g.links.map((a) => a.id),
                                 });
-                                await Promise.all([onChanged(), reloadCategories()]);
+                                await Promise.all([onChanged(), reloadCategories()]).catch(() => {
+                                  setMessage("Nombre guardado. No se pudo actualizar la vista. Recarga para ver el cambio.");
+                                });
                               }}
                             />
                           </div>
